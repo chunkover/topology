@@ -2,6 +2,7 @@ package dev.chunkover.topology.fabric
 
 import com.mojang.brigadier.Command
 import dev.chunkover.topology.loader.BlockEntityLifecycleEpochTracker
+import dev.chunkover.topology.loader.BlockEntityMembershipRevision
 import dev.chunkover.topology.loader.ChunkSnapshotRevision
 import dev.chunkover.topology.loader.NativeFfmRuntimeControl
 import dev.chunkover.topology.loader.OwnerThreadCommitProtocol
@@ -381,6 +382,39 @@ public class TopologyFabricEntrypoint : ModInitializer {
         ): Long? = synchronized(blockEntityEpochTrackers) {
             blockEntityEpochTrackers[server]?.currentEpoch(dimension, chunkX, chunkZ)
         }
+
+        /**
+         * Captures the adapter's conservative Block Entity membership token.
+         * Live instances use identity plus observed lifecycle invalidation;
+         * pending entries use copied persisted NBT. This is not full
+         * BLOCK_ENTITIES revision coverage.
+         */
+        @JvmStatic
+        public fun captureBlockEntityMembershipRevision(
+            level: ServerLevel,
+            chunk: LevelChunk,
+        ): BlockEntityMembershipRevision? =
+            FabricBlockEntityMembershipAdapter.captureTracked(
+                level,
+                chunk,
+                level.dimension().identifier().toString(),
+                blockEntityEpochTracker(level.server),
+            )
+
+        /** Revalidates a token captured by [captureBlockEntityMembershipRevision]. */
+        @JvmStatic
+        public fun matchesBlockEntityMembershipRevision(
+            level: ServerLevel,
+            chunk: LevelChunk,
+            revision: BlockEntityMembershipRevision,
+        ): Boolean =
+            FabricBlockEntityMembershipAdapter.matchesTracked(
+                level,
+                chunk,
+                level.dimension().identifier().toString(),
+                blockEntityEpochTracker(level.server),
+                revision,
+            )
 
         @JvmStatic
         public fun onBlockEntityMarkedChanged(level: ServerLevel, position: BlockPos) {
