@@ -47,8 +47,10 @@ impl WorkerMetrics {
 
     fn finish_task(&self, elapsed_ns: u64, panicked: bool) {
         self.active_tasks.fetch_sub(1, Ordering::Relaxed);
-        self.total_task_time_ns.fetch_add(elapsed_ns, Ordering::Relaxed);
-        self.max_task_time_ns.fetch_max(elapsed_ns, Ordering::Relaxed);
+        self.total_task_time_ns
+            .fetch_add(elapsed_ns, Ordering::Relaxed);
+        self.max_task_time_ns
+            .fetch_max(elapsed_ns, Ordering::Relaxed);
         if panicked {
             self.tasks_panicked.fetch_add(1, Ordering::Relaxed);
         } else {
@@ -84,7 +86,9 @@ pub(crate) struct SchedulerMetrics {
 impl SchedulerMetrics {
     pub(crate) fn new(worker_count: usize) -> Self {
         Self {
-            workers: (0..worker_count).map(|_| WorkerMetrics::default()).collect(),
+            workers: (0..worker_count)
+                .map(|_| WorkerMetrics::default())
+                .collect(),
             ..Self::default()
         }
     }
