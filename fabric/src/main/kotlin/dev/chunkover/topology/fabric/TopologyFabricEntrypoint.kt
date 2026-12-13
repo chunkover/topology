@@ -225,7 +225,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
         workerCount: Int,
         val levels: MutableMap<String, MutableSet<Pair<Int, Int>>> = linkedMapOf(),
     ) : AutoCloseable {
-        private val generations = ConcurrentHashMap<Triple<String, Int, Int>, AtomicLong>()
+        private val generations = ConcurrentHashMap<Triple<String, Int, Int>, Long>()
+        private val generationSequence = AtomicLong()
         private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
         private val threadIds = AtomicInteger()
         private val bridgeThreads = minOf(workerCount, 4).coerceAtLeast(1)
@@ -242,15 +243,15 @@ public class TopologyFabricEntrypoint : ModInitializer {
         )
 
         fun markChunkLoaded(dimension: String, x: Int, z: Int) {
-            generations.computeIfAbsent(Triple(dimension, x, z)) { AtomicLong() }.incrementAndGet()
+            generations[Triple(dimension, x, z)] = generationSequence.incrementAndGet()
         }
 
         fun invalidateChunkGeneration(dimension: String, x: Int, z: Int) {
-            generations.computeIfAbsent(Triple(dimension, x, z)) { AtomicLong() }.incrementAndGet()
+            generations.remove(Triple(dimension, x, z))
         }
 
         fun chunkGeneration(dimension: String, x: Int, z: Int): Long? =
-            generations[Triple(dimension, x, z)]?.get()
+            generations[Triple(dimension, x, z)]
 
         fun isCurrentChunkGeneration(dimension: String, x: Int, z: Int, expected: Long): Boolean =
             !closed.get() && chunkGeneration(dimension, x, z) == expected
@@ -277,6 +278,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             executor.shutdownNow()
             var failure: Throwable? = null
             runCatching { lifecycle.close() }.onFailure { failure = it }
+            generations.clear()
             runCatching {
                 if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
                     error("Topology FFM submission executor did not terminate")
