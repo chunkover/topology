@@ -236,6 +236,28 @@ class OwnerThreadCommitProtocolTest {
     }
 
     @Test
+    fun compositeProviderRevalidatesExactBlockStateSnapshot() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val composite = CompositeChunkRevision.of(ChunkSnapshotRevision(5, intArrayOf(8, 9)))
+        var commits = 0
+
+        val result = protocol.commitIfCurrent(
+            composite,
+            currentGeneration = { 5 },
+            currentBlockStateIds = { intArrayOf(8, 10) },
+            operation = { commits++ },
+        )
+
+        assertEquals(OwnerThreadCommitResult.STALE, result)
+        assertEquals(0, commits)
+        assertEquals(
+            setOf(ChunkRevisionComponent.BLOCK_STATES),
+            composite.coverage.missingFor(setOf(ChunkRevisionComponent.BLOCK_STATES))
+                .let { if (it.isEmpty()) setOf(ChunkRevisionComponent.BLOCK_STATES) else emptySet() },
+        )
+    }
+
+    @Test
     fun compositeRevisionChecksAllSupplementalGuardsBeforeCommit() {
         val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
         val composite = CompositeChunkRevision.of(ChunkSnapshotRevision(2, intArrayOf(4)))
