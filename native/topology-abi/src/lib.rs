@@ -430,6 +430,39 @@ mod tests {
     }
 
     #[test]
+    fn rejects_null_pointers_and_overflowing_y_ranges() {
+        let input = [1_u32, 2];
+        let mut output = [TopologyColumnSummary {
+            x: 0,
+            z: 0,
+            top_y: 0,
+            has_top: 0,
+            non_air_blocks: 0,
+        }; 1];
+        assert_eq!(
+            topology_chunk_summarize(ptr::null(), 1, 1, 1, 1, 0, output.as_mut_ptr(), 1),
+            STATUS_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            topology_chunk_summarize(input.as_ptr(), 1, 1, 1, 1, 0, ptr::null_mut(), 1),
+            STATUS_INVALID_ARGUMENT
+        );
+        assert_eq!(
+            topology_chunk_summarize(
+                input.as_ptr(),
+                2,
+                1,
+                1,
+                2,
+                i32::MAX,
+                output.as_mut_ptr(),
+                1
+            ),
+            STATUS_INVALID_ARGUMENT
+        );
+    }
+
+    #[test]
     fn rejects_bad_snapshot_lengths_and_overlapping_buffers() {
         let mut buffer = [0_u32; 16];
         assert_eq!(
