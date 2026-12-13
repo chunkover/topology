@@ -1,6 +1,6 @@
 # Native runtime ABI contract (draft)
 
-**Status:** Draft; no exported ABI is implemented yet.  
+**Status:** Experimental v1 implementation in Rust; JVM downcall binding is not implemented yet.  
 **Scope:** The first in-process JVM-to-Rust control boundary only.  
 **Date:** 2026-12-13
 
@@ -21,7 +21,18 @@ The initial ABI should remain scalar-only and avoid borrowed strings, buffers, c
 
 The handle is process-local, opaque, non-zero on success, and valid only for the lifetime of the loaded native library instance. It must not be persisted, sent over IPC, or interpreted by callers. Rust's current RuntimeHandle is a u64 wrapper and remains the source of truth.
 
-The create operation needs an unambiguous error representation without an output pointer. Candidate encoding: reserve the high byte of a u64 result for a status code and the low 56 bits for the handle; status zero means success, and a zero handle is never valid. This limits handles to 56 bits. This encoding is a proposal, not yet an accepted compatibility promise.
+Create returns a packed u64: the high byte is the status code and the low 56 bits are the handle. Status zero means success; a zero handle is never valid. This limits handles to 56 bits. This encoding is experimental v1 and may change before a stable release.
+
+## Exported symbols
+
+The Rust crate `topology-abi` exports these symbols:
+
+- `topology_abi_version() -> u32`
+- `topology_runtime_create(worker_count: u32) -> u64`
+- `topology_runtime_cancel(handle: u64) -> i32`
+- `topology_runtime_destroy(handle: u64) -> i32`
+
+The ABI crate is isolated from `topology-runtime`, which retains the workspace-level `unsafe_code = forbid` policy. The exported signatures use fixed-width scalar values only. Every entry point contains Rust panics with `catch_unwind`; this assumes the library is built with unwinding enabled rather than `panic=abort`.
 
 ## Status model
 
@@ -81,4 +92,4 @@ A scalar-only signature reduces memory-safety surface but does not remove the ne
 7. Verify no panic crosses the ABI and all errors map deterministically.
 8. Run Rust format, tests, Clippy, Kotlin tests, and native integration tests.
 
-Until these checks pass, NativeRuntimeApi remains an injectable contract, not a production bridge.
+The Rust scalar ABI now exists and has unit coverage, but until the JVM loading/downcall integration checks pass, NativeRuntimeApi remains an injectable contract rather than a production bridge.
