@@ -17,7 +17,8 @@ import java.nio.file.Path;
  */
 public final class NativeFfmBindings implements AutoCloseable {
     private final Arena arena;
-    private final MethodHandle abiVersion;\n    private final MethodHandle chunkSummarize;
+    private final MethodHandle abiVersion;
+    private final MethodHandle chunkSummarize;
     private final MethodHandle create;
     private final MethodHandle worldCreate;
     private final MethodHandle dimensionCreate;
@@ -172,7 +173,8 @@ public final class NativeFfmBindings implements AutoCloseable {
     public record ChunkColumnSummary(
             int x, int z, boolean hasTop, int topY, long nonAirBlocks
     ) {}
-\n    public synchronized int cancel(long handle) {
+
+    public synchronized int cancel(long handle) {
         checkOpen();
         try {
             return (int) cancel.invokeExact(handle);
