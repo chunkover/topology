@@ -234,8 +234,7 @@ mod tests {
         let mut graph = TaskGraph::new();
         let task_id = graph.add_task_with_access(TaskAccess::new().write(resource.id()));
         let task_resource = Arc::clone(&resource);
-        let mut tasks: BTreeMap<TaskId, ContextTask> =
-            BTreeMap::new();
+        let mut tasks: BTreeMap<TaskId, ContextTask> = BTreeMap::new();
         tasks.insert(
             task_id,
             Box::new(move |context| {
@@ -258,8 +257,7 @@ mod tests {
         let task_resource = Arc::clone(&resource);
         let rejected = Arc::new(AtomicUsize::new(0));
         let task_rejected = Arc::clone(&rejected);
-        let mut tasks: BTreeMap<TaskId, ContextTask> =
-            BTreeMap::new();
+        let mut tasks: BTreeMap<TaskId, ContextTask> = BTreeMap::new();
         tasks.insert(
             task_id,
             Box::new(move |context| {
