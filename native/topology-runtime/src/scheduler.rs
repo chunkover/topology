@@ -222,6 +222,137 @@ impl Scheduler {
         Ok(completed)
     }
 
+    /// Executes a graph dynamically while enforcing each task's declared Resource capabilities.
+    ///
+    /// Tasks are released as soon as their dependency and resource-conflict
+    /// predecessors complete. The scoped Rayon execution keeps graph access
+    /// declarations borrowed for the duration of the call; a TaskContext cannot
+    /// outlive its task invocation.
+    pub fn execute_graph_dynamic_with_context(
+        &self,
+        graph: &TaskGraph,
+        mut tasks: BTreeMap<TaskId, ContextTask>,
+    ) -> Result<Vec<TaskId>, SchedulerError> {
+        use std::collections::BTreeSet;
+        use std::sync::mpsc;
+
+        let dependencies = graph
+            .scheduling_dependencies()
+            .map_err(SchedulerError::Graph)?;
+        let expected: BTreeSet<_> = graph.task_ids().into_iter().collect();
+        let supplied: BTreeSet<_> = tasks.keys().copied().collect();
+        if let Some(missing) = expected.difference(&supplied).next() {
+            return Err(SchedulerError::MissingTask(*missing));
+        }
+        if let Some(unexpected) = supplied.difference(&expected).next() {
+            return Err(SchedulerError::UnexpectedTask(*unexpected));
+        }
+
+        let mut remaining: BTreeMap<_, _> = dependencies
+            .iter()
+            .map(|(task, deps)| (*task, deps.len()))
+            .collect();
+        let mut dependents: BTreeMap<TaskId, Vec<TaskId>> = BTreeMap::new();
+        for (task, deps) in &dependencies {
+            for dependency in deps {
+                dependents.entry(*dependency).or_default().push(*task);
+            }
+        }
+        let mut ready: BTreeSet<_> = remaining
+            .iter()
+            .filter_map(|(task, count)| (*count == 0).then_some(*task))
+            .collect();
+        let (event_tx, event_rx) = mpsc::channel::<DynamicEvent>();
+        let mut completed = Vec::with_capacity(graph.task_count());
+        let mut active = 0usize;
+        let mut panic_task = None;
+
+        self.pool.scope(|scope| {
+            while let Some(id) = ready.pop_first() {
+                let task = tasks.remove(&id).expect("task set validated");
+                let access = graph.task_access(id).expect("task access must exist");
+                let events = event_tx.clone();
+                scope.spawn(move |_| {
+                    let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        task(TaskContext::new(access));
+                    }))
+                    .is_ok()
+                    {
+                        DynamicEvent::Completed(id)
+                    } else {
+                        DynamicEvent::Panicked(id)
+                    };
+                    let _ = events.send(event);
+                });
+                active += 1;
+            }
+
+            while active > 0 {
+                match event_rx.recv() {
+                    Ok(DynamicEvent::Completed(id)) => {
+                        active -= 1;
+                        completed.push(id);
+                        if panic_task.is_none() {
+                            if let Some(children) = dependents.get(&id) {
+                                for child in children {
+                                    let count =
+                                        remaining.get_mut(child).expect("dependent exists");
+                                    *count -= 1;
+                                    if *count == 0 {
+                                        ready.insert(*child);
+                                    }
+                                }
+                            }
+                            while let Some(next) = ready.pop_first() {
+                                let task = tasks.remove(&next).expect("task set validated");
+                                let access = graph
+                                    .task_access(next)
+                                    .expect("task access must exist");
+                                let events = event_tx.clone();
+                                scope.spawn(move |_| {
+                                    let event = if std::panic::catch_unwind(
+                                        std::panic::AssertUnwindSafe(|| {
+                                            task(TaskContext::new(access));
+                                        }),
+                                    )
+                                    .is_ok()
+                                    {
+                                        DynamicEvent::Completed(next)
+                                    } else {
+                                        DynamicEvent::Panicked(next)
+                                    };
+                                    let _ = events.send(event);
+                                });
+                                active += 1;
+                            }
+                        }
+                    }
+                    Ok(DynamicEvent::Panicked(id)) => {
+                        active -= 1;
+                        if panic_task.is_none() {
+                            panic_task = Some(id);
+                        }
+                    }
+                    Err(_) => {
+                        panic_task.get_or_insert(TaskId(usize::MAX));
+                        break;
+                    }
+                }
+            }
+        });
+
+        if let Some(task) = panic_task {
+            if task.index() == usize::MAX {
+                return Err(SchedulerError::PoolBuild(
+                    "dynamic worker event channel closed".into(),
+                ));
+            }
+            return Err(SchedulerError::TaskPanicked(task));
+        }
+        debug_assert_eq!(completed.len(), graph.task_count());
+        Ok(completed)
+    }
+
     /// Executes independent tasks in parallel and waits for the entire batch.
     /// Results retain input order. Each task is consumed exactly once.
     pub fn execute_batch<T>(&self, tasks: Vec<Box<dyn FnOnce() -> T + Send>>) -> Vec<T>
