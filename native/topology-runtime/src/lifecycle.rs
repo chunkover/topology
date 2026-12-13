@@ -516,28 +516,19 @@ mod tests {
         assert_eq!(dimension.chunk_count().unwrap(), 1);
     }
 
-    fn region_closed_after_chunk_unload(
-        dimension: &DimensionContext,
-        x: i32,
-        z: i32,
-    ) -> bool {
-        dimension
-            .get_region_for_chunk(x, z)
-            .unwrap()
-            .is_none()
-    }
-
     #[test]
     fn unloading_chunk_unregisters_and_revokes_old_context() {
         let world = WorldContext::new();
         let dimension = world.create_dimension("minecraft:overworld").unwrap();
         let old = dimension.get_or_create_chunk(1, 2).unwrap();
+        let old_region = dimension.get_region_for_chunk(1, 2).unwrap().unwrap();
         let old_epoch = old.epoch_domain().snapshot().unwrap();
 
         assert!(dimension.unload_chunk(1, 2).unwrap());
         assert!(old.is_closed());
+        assert!(old_region.is_closed());
         assert!(!old_epoch.is_current().unwrap());
-        assert!(region_closed_after_chunk_unload(&dimension, 1, 2));
+        assert!(dimension.get_region_for_chunk(1, 2).unwrap().is_none());
         assert!(!dimension.unload_chunk(1, 2).unwrap());
 
         let replacement = dimension.get_or_create_chunk(1, 2).unwrap();
