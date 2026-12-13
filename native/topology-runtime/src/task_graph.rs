@@ -50,9 +50,7 @@ impl TaskGraph {
         task: TaskId,
         dependency: TaskId,
     ) -> Result<(), TaskGraphError> {
-        if !self.dependencies.contains_key(&task)
-            || !self.dependencies.contains_key(&dependency)
-        {
+        if !self.dependencies.contains_key(&task) || !self.dependencies.contains_key(&dependency) {
             return Err(TaskGraphError::UnknownDependency { task, dependency });
         }
         self.dependencies
@@ -103,9 +101,7 @@ impl TaskGraph {
                 completed_count += 1;
                 if let Some(children) = dependents.get(completed) {
                     for child in children {
-                        let count = remaining
-                            .get_mut(child)
-                            .expect("dependent task must exist");
+                        let count = remaining.get_mut(child).expect("dependent task must exist");
                         *count -= 1;
                         if *count == 0 {
                             next_ready.push_back(*child);
