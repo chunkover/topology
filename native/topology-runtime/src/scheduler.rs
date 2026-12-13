@@ -789,22 +789,32 @@ mod tests {
         let (started_tx, started_rx) = mpsc::channel();
         let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce(CancellationToken) + Send>> =
             BTreeMap::new();
-        tasks.insert(task, Box::new(move |token| {
-            started_tx.send(()).unwrap();
-            while !token.is_cancelled() { std::thread::yield_now(); }
-        }));
+        tasks.insert(
+            task,
+            Box::new(move |token| {
+                started_tx.send(()).unwrap();
+                while !token.is_cancelled() {
+                    std::thread::yield_now();
+                }
+            }),
+        );
 
         let running_scheduler = Arc::clone(&scheduler);
         let runner = std::thread::spawn(move || {
             running_scheduler.execute_graph_dynamic_cancellable(
-                &graph, tasks, CancellationToken::new()
+                &graph,
+                tasks,
+                CancellationToken::new(),
             )
         });
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
 
         let stopping_scheduler = Arc::clone(&scheduler);
         let shutdown = std::thread::spawn(move || stopping_scheduler.shutdown());
-        assert!(matches!(runner.join().unwrap(), Err(SchedulerError::Cancelled)));
+        assert!(matches!(
+            runner.join().unwrap(),
+            Err(SchedulerError::Cancelled)
+        ));
         shutdown.join().unwrap();
         assert!(scheduler.is_shutdown());
         assert!(scheduler.is_cancelled());
