@@ -80,8 +80,9 @@ impl SchedulerTrace {
         task_index: usize,
         worker_index: Option<usize>,
         kind: SchedulerEventKind,
+        dispatched_at_ns: Option<u64>,
     ) -> u64 {
-        self.record_with_related(task_index, None, worker_index, kind, None)
+        self.record_with_related(task_index, None, worker_index, kind, dispatched_at_ns)
     }
 
     fn record_with_related(
