@@ -88,7 +88,6 @@ impl RegionId {
     }
 }
 
-
 /// Errors returned by region-scoped chunk ownership operations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RegionOwnershipError {
@@ -104,11 +103,21 @@ impl std::fmt::Display for RegionOwnershipError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Closed => formatter.write_str("region is closed"),
-            Self::ForeignDimension => formatter.write_str("chunk belongs to another dimension"),
-            Self::OutsideRegion => formatter.write_str("chunk does not belong to this region"),
-            Self::WrongOwner => formatter.write_str("chunk lease is not owned by this region"),
-            Self::Poisoned => formatter.write_str("region ownership gate was poisoned"),
-            Self::Chunk(error) => write!(formatter, "chunk ownership operation failed: {error}"),
+            Self::ForeignDimension => {
+                formatter.write_str("chunk belongs to another dimension")
+            }
+            Self::OutsideRegion => {
+                formatter.write_str("chunk does not belong to this region")
+            }
+            Self::WrongOwner => {
+                formatter.write_str("chunk lease is not owned by this region")
+            }
+            Self::Poisoned => {
+                formatter.write_str("region ownership gate was poisoned")
+            }
+            Self::Chunk(error) => {
+                write!(formatter, "chunk ownership operation failed: {error}")
+            }
         }
     }
 }
@@ -133,6 +142,7 @@ pub struct RegionContext {
     loaded_chunks: AtomicUsize,
     closed: AtomicBool,
     ownership_gate: Mutex<()>,
+}
 
 impl RegionContext {
     pub(crate) fn new(
