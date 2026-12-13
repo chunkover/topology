@@ -1,16 +1,16 @@
 # Chunk snapshot transfer boundary
 
-**Status:** Experimental ABI v3 bulk transfer, Java 25 FFM downcall, and opt-in Fabric live-chunk extraction are implemented. CI passes. Asynchronous scheduling, epoch validation, and world-state commit are not implemented.
+**Status:** Experimental ABI v4 bulk transfer and scheduler-backed compute are implemented. Fabric captures live chunk snapshots on the server thread, dispatches FFM from a bounded background executor, and rejects results invalidated by chunk unload/reload. CI passes. General world-state mutation/commit is not implemented.
 
 ## Decision
 
-Do not transfer block-state IDs through one FFM call per cell, and do not serialize the hot path through Cap'n Proto. ABI v3 exposes one bounded bulk operation that receives caller-owned FFM memory for the duration of a synchronous downcall. The ABI copies the input into Rust-owned memory before scheduling work and writes a compact result array into a caller-provided output segment.
+Do not transfer block-state IDs through one FFM call per cell, and do not serialize the hot path through Cap'n Proto. ABI v4 exposes a bounded bulk operation that receives caller-owned FFM memory for the duration of a synchronous downcall. The ABI copies the input into Rust-owned memory before scheduling work and writes a compact result array into a caller-provided output segment. The scheduler-backed entrypoint executes a task on the runtime's persistent Rust Scheduler/Rayon pool.
 
 This keeps the Minecraft objects and all live world ownership on the JVM, avoids long-lived cross-language aliases, and amortizes FFM call overhead.
 
 ## Exported operation
 
-Exported C ABI signature:
+Synchronous synthetic-data operation:
 
 ```c
 int32_t topology_chunk_summarize(
@@ -26,6 +26,28 @@ int32_t topology_chunk_summarize(
 ```
 
 `TopologyColumnSummary` is a fixed-layout C struct containing X/Z coordinates, a top-Y value, an explicit has-top flag, and a non-air count. Do not use Rust enum, bool, or native usize layout in the ABI.
+
+
+The live-chunk operation additionally receives the runtime handle, native dimension handle, and signed chunk coordinates:
+
+```c
+int32_t topology_chunk_summarize_scheduled(
+    uint64_t runtime,
+    uint64_t dimension,
+    int32_t chunk_x,
+    int32_t chunk_z,
+    const uint32_t *block_state_ids,
+    uint32_t block_count,
+    uint32_t width,
+    uint32_t depth,
+    uint32_t height,
+    int32_t min_y,
+    TopologyColumnSummary *output,
+    uint32_t output_capacity
+);
+```
+
+The ABI call is synchronous at the FFM boundary, but the Fabric adapter invokes it from a bounded executor (up to four bridge threads, queue capacity 16). The native operation submits the actual compute closure to the persistent runtime Scheduler; Rayon parallelizes the column kernel inside that scheduler task. Queue saturation is rejected rather than accumulating unbounded pending snapshots.
 
 The caller must provide:
 - non-null, suitably aligned input/output segments for non-empty buffers;
@@ -50,13 +72,19 @@ The command is deliberately manual: it does not scan chunks on load or add work 
 
 ## Lifecycle and stale results
 
-This first bulk operation is synchronous and pure: it does not mutate Minecraft state or retain a chunk reference. The current command is synchronous and read-only, so it has no stale-result commit path. Any later asynchronous task API must carry a JVM-generated chunk generation/epoch and reject results if the chunk unloads or changes before commit. Any world mutation must occur on the owning Minecraft thread after revalidation.
+The native runtime resolves the currently loaded chunk context and captures its epoch when the task graph is admitted. The chunk's cancellation token is linked to dimension/world lifecycle cancellation. Unload advances the epoch and cancels the token; the task publishes its result only through `TaskContext::commit_if_current`. A missing chunk or stale/cancelled computation returns an ABI status instead of a successful result.
+
+On the JVM side, the Fabric adapter tracks only currently loaded chunk coordinates using a monotonic generation sequence. It captures that generation with the snapshot and compares it again when the background computation completes. Unload removes the current generation; a reload receives a different sequence value. Results from the previous lifecycle are therefore discarded before a completion message is posted to the server thread.
+
+The current command remains read-only. The result notification is marshalled back to the Minecraft server thread, but there is no general world-state mutation/commit path yet. Native code never receives a Minecraft object. Before adding any mutating workload, Topology must add snapshot revision validation for arbitrary vanilla/mod block changes and perform all mutations on the owning Minecraft thread.
 
 ## Validation gates
 
 - Rust tests for pointer validation, alignment, undersized output, dimension overflow, and exact input length.
 - JVM FFM integration test with a known synthetic snapshot and expected ordered summaries (implemented; CI passing).
+- Scheduler-backed ABI/FFM test against a registered chunk context, including rejection after unload (implemented; CI passing).
 - Empty and maximum-size input boundary tests.
 - Verify the native function retains no caller pointer after return.
-- Run Rust format/tests/Clippy and Java 25 FFM integration tests.
+- Run Rust format/tests/Clippy and Java 25 FFM integration tests (passing in CI run 49082906974).
+- Add deterministic unload/reload-during-compute race tests.
 - The live Fabric extraction path is compiled in CI; a dedicated/integrated server launch and in-game command run remain required before claiming runtime validation.
