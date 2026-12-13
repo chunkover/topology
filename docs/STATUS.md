@@ -32,7 +32,7 @@ The eight product principles are documented and accepted as design requirements.
 ## Not implemented yet
 
 - Live Minecraft 26.4 dedicated/integrated-server launch and in-game command/event-order verification.
-- General owner-thread world-state commit protocol with snapshot revision checks and revalidation before mutation. The current result is read-only and only its notification is posted to the server thread.
+- General world-state mutation API and complete revision coverage for block entities, entities, biomes, lighting, scheduled ticks, and mod-owned state. The reusable owner-thread gate currently validates block-state snapshots and protects read-only result publication; it is not yet a general mutation transaction.
 - General mutation revision hooks for every vanilla/MOD chunk mutation, including block entities, biomes, lighting, and other non-block-state data. The current read-only command instead performs an exact full block-state snapshot comparison on the server thread before publishing its result.
 - Actual chunk generation, lighting, fluid, entity, block-entity, redstone, or other vanilla game workload execution.
 - Integration of multiple Minecraft task types into region DAGs and cross-region dependencies.
