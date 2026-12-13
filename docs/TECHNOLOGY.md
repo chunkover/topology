@@ -35,14 +35,13 @@ Elixir is not part of the initial runtime or tick path. It may be reconsidered f
 
 ## Decision summary
 
-The chosen direction is Kotlin + Java + Rust, with ASM, Rayon, FFM/JNI, and Cap'n Proto used for distinct purposes. Elixir is deferred. The initial JVM baseline is Java 25, matching the target Minecraft 26.x generation. The exact Minecraft patch, mappings, and loader integration strategy remain open until the game adapter matrix is selected.
+The chosen direction is Kotlin + Java + Rust, with ASM, Rayon, FFM/JNI, and Cap'n Proto used for distinct purposes. Elixir is deferred. The initial JVM baseline is Java 25, matching the target Minecraft 26.x generation. The first concrete integration matrix is Minecraft 26.4, Java 25, Fabric Loader 0.20.1, Fabric API 0.169.3+26.4, official Mojang names, Loom 1.19.7, and Gradle 9.8.1. This first adapter is dedicated-server lifecycle-only.
 
 ## Native runtime ownership boundary
 
 The Rust crate includes a process-local `RuntimeHost` that creates,
 tracks, cancels, and shuts down independent Scheduler instances through
-opaque integer handles. The isolated `topology-abi` crate exports the scalar
-C ABI for ABI version, create, cancel, and destroy. The core
+opaque integer handles. The isolated `topology-abi` crate exports scalar C ABI operations for runtime, world, dimension, and chunk lifecycle. The core
 `topology-runtime` crate retains the workspace-level `unsafe_code = forbid`
 policy.
 
@@ -51,16 +50,14 @@ Function & Memory API (FFM), with native access explicitly enabled at process
 startup (for example, `--enable-native-access=ALL-UNNAMED` for the current
 classpath-based loader). A Java helper owns the shared FFM Arena and
 MethodHandles; Kotlin exposes the typed control API and tracks handles owned
-by that library instance. This currently connects the scalar runtime-control
-operations only. It does not yet forward world/dimension/chunk lifecycle
-events, which remain behind the separate lifecycle-capable API contract.
+by that library instance. The current ABI v2 also forwards world/dimension/chunk lifecycle operations using opaque integer handles and signed coordinates; Minecraft objects and strings remain on the JVM side.
 
 
 ## Native ABI draft
 
-The experimental JVM/native control surface is specified in `docs/interop/NATIVE-ABI.md`. It is intentionally limited to ABI version, runtime creation, cancellation, and destruction with scalar values and opaque handles. It is not an accepted ABI stability commitment.
+The experimental JVM/native control and lifecycle surface is specified in `docs/interop/NATIVE-ABI.md`. It uses scalar values and opaque handles only; it is not an accepted ABI stability commitment.
 
 
 ## Experimental native ABI implementation
 
-The scalar ABI is implemented in the separate `topology-abi` crate. This isolates exported symbol attributes from the core runtime crate, which retains `unsafe_code = forbid`. The ABI exposes version/create/cancel/destroy only; it carries no Minecraft objects, pointers, strings, or task payloads. Java 25 FFM downcalls now invoke these symbols in integration tests. Cross-platform packaging and lifecycle-event ABI operations are still outstanding.
+The scalar ABI is implemented in the separate `topology-abi` crate. This isolates exported symbol attributes from the core runtime crate, which retains `unsafe_code = forbid`. The ABI exposes runtime, world, dimension, and chunk lifecycle operations; it carries no Minecraft objects, pointers, strings, or task payloads. Java 25 FFM downcalls invoke these symbols in integration tests. A Fabric 26.4 dedicated-server adapter now forwards real server-level and chunk lifecycle events. Cross-platform packaging, client hooks, and game-state task adapters remain outstanding.
