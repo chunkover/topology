@@ -1,4 +1,4 @@
-use crate::{CancellationToken, EpochDomain, EpochError};
+use crate::{CancellationToken, ChunkContext, EpochDomain, EpochError};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,7 +21,7 @@ impl std::fmt::Display for LifecycleError {
             Self::WorldClosed => formatter.write_str("world context is closed"),
             Self::DimensionClosed => formatter.write_str("dimension context is closed"),
             Self::DuplicateDimension(id) => write!(formatter, "dimension {id} already exists"),
-            Self::Poisoned => formatter.write_str("world dimension registry was poisoned"),
+            Self::Poisoned => formatter.write_str("world or dimension registry was poisoned"),
             Self::Epoch(error) => write!(formatter, "lifecycle epoch operation failed: {error}"),
         }
     }
@@ -107,6 +107,7 @@ impl WorldContext {
             cancellation,
             local_cancellation,
             closed: AtomicBool::new(false),
+            chunks: Mutex::new(BTreeMap::new()),
         });
         state
             .dimensions
@@ -178,12 +179,16 @@ impl WorldContext {
 }
 
 /// Owns lifecycle state for one dimension within a world.
+///
+/// The chunk map is the canonical registry: while a chunk is loaded, every
+/// lookup for its signed coordinates returns the same Arc-backed context.
 pub struct DimensionContext {
     id: String,
     epoch: EpochDomain,
     cancellation: CancellationToken,
     local_cancellation: CancellationToken,
     closed: AtomicBool,
+    chunks: Mutex<BTreeMap<(i32, i32), Arc<ChunkContext>>>,
 }
 
 impl DimensionContext {
@@ -205,16 +210,86 @@ impl DimensionContext {
         self.cancellation.clone()
     }
 
-    /// Closes this dimension and invalidates all work captured in its old epoch.
+    /// Returns the canonical context for a loaded chunk, creating it if absent.
+    ///
+    /// The registry lock serializes concurrent creation and dimension closure.
+    pub fn get_or_create_chunk(
+        self: &Arc<Self>,
+        x: i32,
+        z: i32,
+    ) -> Result<Arc<ChunkContext>, LifecycleError> {
+        let mut chunks = self.chunks.lock().map_err(|_| LifecycleError::Poisoned)?;
+        if self.is_closed() {
+            return Err(LifecycleError::DimensionClosed);
+        }
+
+        if let Some(existing) = chunks.get(&(x, z)) {
+            if !existing.is_closed() {
+                return Ok(Arc::clone(existing));
+            }
+            chunks.remove(&(x, z));
+        }
+
+        let chunk = Arc::new(ChunkContext::new(self, x, z)?);
+        chunks.insert((x, z), Arc::clone(&chunk));
+        Ok(chunk)
+    }
+
+    /// Returns the currently registered chunk context, if it is loaded.
+    pub fn get_chunk(&self, x: i32, z: i32) -> Result<Option<Arc<ChunkContext>>, LifecycleError> {
+        let chunks = self.chunks.lock().map_err(|_| LifecycleError::Poisoned)?;
+        if self.is_closed() {
+            return Err(LifecycleError::DimensionClosed);
+        }
+        Ok(chunks.get(&(x, z)).filter(|chunk| !chunk.is_closed()).cloned())
+    }
+
+    /// Unloads and unregisters a chunk before another context can be created at its coordinates.
+    pub fn unload_chunk(&self, x: i32, z: i32) -> Result<bool, LifecycleError> {
+        let mut chunks = self.chunks.lock().map_err(|_| LifecycleError::Poisoned)?;
+        if self.is_closed() {
+            return Err(LifecycleError::DimensionClosed);
+        }
+        let Some(chunk) = chunks.remove(&(x, z)) else {
+            return Ok(false);
+        };
+        // Close while holding the registry lock so reacquisition cannot overlap
+        // the old context's ownership revocation.
+        chunk.unload()?;
+        Ok(true)
+    }
+
+    /// Returns the number of currently registered chunks.
+    pub fn chunk_count(&self) -> Result<usize, LifecycleError> {
+        let chunks = self.chunks.lock().map_err(|_| LifecycleError::Poisoned)?;
+        Ok(chunks.len())
+    }
+
+    /// Closes this dimension and all registered chunks, invalidating old work.
     ///
     /// This does not unload the parent world or sibling dimensions.
     pub fn close(&self) -> Result<(), LifecycleError> {
-        if self.closed.swap(true, Ordering::AcqRel) {
-            return Ok(());
-        }
+        let chunks = {
+            let mut registry = self.chunks.lock().map_err(|_| LifecycleError::Poisoned)?;
+            if self.closed.swap(true, Ordering::AcqRel) {
+                return Ok(());
+            }
+            std::mem::take(&mut *registry).into_values().collect::<Vec<_>>()
+        };
+
         self.local_cancellation.cancel();
-        self.epoch.advance()?;
-        Ok(())
+        let mut first_error = self.epoch.advance().err().map(LifecycleError::from);
+        for chunk in chunks {
+            if let Err(error) = chunk.unload() {
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
+            }
+        }
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 
     /// Returns whether this dimension has been closed.
@@ -227,6 +302,8 @@ impl DimensionContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Barrier;
+    use std::thread;
 
     #[test]
     fn unloading_dimension_cancels_only_that_dimension_and_invalidates_its_epoch() {
@@ -303,5 +380,96 @@ mod tests {
         assert!(!child_token.is_cancelled());
         world.unload().unwrap();
         assert!(child_token.is_cancelled());
+    }
+
+    #[test]
+    fn chunk_lookup_returns_one_canonical_context_per_coordinate() {
+        let world = WorldContext::new();
+        let dimension = world.create_dimension("minecraft:overworld").unwrap();
+
+        let first = dimension.get_or_create_chunk(-2, 7).unwrap();
+        let second = dimension.get_or_create_chunk(-2, 7).unwrap();
+
+        assert!(Arc::ptr_eq(&first, &second));
+        assert_eq!(dimension.chunk_count().unwrap(), 1);
+        assert!(Arc::ptr_eq(
+            &dimension.get_chunk(-2, 7).unwrap().unwrap(),
+            &first
+        ));
+    }
+
+    #[test]
+    fn concurrent_chunk_lookup_creates_only_one_context() {
+        let world = WorldContext::new();
+        let dimension = world.create_dimension("minecraft:overworld").unwrap();
+        let barrier = Arc::new(Barrier::new(8));
+        let threads = (0..8)
+            .map(|_| {
+                let dimension = Arc::clone(&dimension);
+                let barrier = Arc::clone(&barrier);
+                thread::spawn(move || {
+                    barrier.wait();
+                    dimension.get_or_create_chunk(12, -9).unwrap()
+                })
+            })
+            .collect::<Vec<_>>();
+        let chunks = threads
+            .into_iter()
+            .map(|thread| thread.join().unwrap())
+            .collect::<Vec<_>>();
+
+        assert!(chunks.iter().all(|chunk| Arc::ptr_eq(chunk, &chunks[0])));
+        assert_eq!(dimension.chunk_count().unwrap(), 1);
+    }
+
+    #[test]
+    fn unloading_chunk_unregisters_and_revokes_old_context() {
+        let world = WorldContext::new();
+        let dimension = world.create_dimension("minecraft:overworld").unwrap();
+        let old = dimension.get_or_create_chunk(1, 2).unwrap();
+        let old_epoch = old.epoch_domain().snapshot().unwrap();
+
+        assert!(dimension.unload_chunk(1, 2).unwrap());
+        assert!(old.is_closed());
+        assert!(!old_epoch.is_current().unwrap());
+        assert!(!dimension.unload_chunk(1, 2).unwrap());
+
+        let replacement = dimension.get_or_create_chunk(1, 2).unwrap();
+        assert!(!Arc::ptr_eq(&old, &replacement));
+        assert_eq!(dimension.chunk_count().unwrap(), 1);
+    }
+
+    #[test]
+    fn closing_dimension_drains_and_closes_all_chunks() {
+        let world = WorldContext::new();
+        let dimension = world.create_dimension("minecraft:overworld").unwrap();
+        let first = dimension.get_or_create_chunk(0, 0).unwrap();
+        let second = dimension.get_or_create_chunk(1, 0).unwrap();
+
+        dimension.close().unwrap();
+
+        assert!(first.is_closed());
+        assert!(second.is_closed());
+        assert_eq!(dimension.chunk_count().unwrap(), 0);
+        assert!(matches!(
+            dimension.get_or_create_chunk(2, 0),
+            Err(LifecycleError::DimensionClosed)
+        ));
+        assert!(matches!(
+            dimension.get_chunk(0, 0),
+            Err(LifecycleError::DimensionClosed)
+        ));
+    }
+
+    #[test]
+    fn distinct_dimensions_have_distinct_chunk_contexts() {
+        let world = WorldContext::new();
+        let overworld = world.create_dimension("minecraft:overworld").unwrap();
+        let nether = world.create_dimension("minecraft:the_nether").unwrap();
+        let first = overworld.get_or_create_chunk(0, 0).unwrap();
+        let second = nether.get_or_create_chunk(0, 0).unwrap();
+
+        assert_ne!(first.access_resource_id(), second.access_resource_id());
+        assert_ne!(first.id(), second.id());
     }
 }
