@@ -17,6 +17,7 @@ The project combines a Kotlin/Java JVM integration layer with a Rust native runt
 - [Compatibility strategy](docs/COMPATIBILITY.md)
 - [Performance and validation](docs/PERFORMANCE.md)
 - [Roadmap](docs/ROADMAP.md)
+- [Implementation status](docs/STATUS.md)
 - [Architecture decision records](docs/decisions/README.md)
 
 ## Guiding principles
