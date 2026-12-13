@@ -448,16 +448,7 @@ mod tests {
             STATUS_INVALID_ARGUMENT
         );
         assert_eq!(
-            topology_chunk_summarize(
-                input.as_ptr(),
-                2,
-                1,
-                1,
-                2,
-                i32::MAX,
-                output.as_mut_ptr(),
-                1
-            ),
+            topology_chunk_summarize(input.as_ptr(), 2, 1, 1, 2, i32::MAX, output.as_mut_ptr(), 1),
             STATUS_INVALID_ARGUMENT
         );
     }
