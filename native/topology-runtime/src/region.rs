@@ -141,11 +141,18 @@ impl RegionContext {
         z: i32,
         layout: RegionLayout,
     ) -> Result<Self, LifecycleError> {
-        let owner_id = NEXT_REGION_OWNER_ID
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-                current.checked_add(1)
-            })
-            .map_err(|_| LifecycleError::RegionOwnerIdExhausted)?;
+        let owner_id = loop {
+            let current = NEXT_REGION_OWNER_ID.load(Ordering::Relaxed);
+            let next = current
+                .checked_add(1)
+                .ok_or(LifecycleError::RegionOwnerIdExhausted)?;
+            if NEXT_REGION_OWNER_ID
+                .compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+            {
+                break current;
+            }
+        };
 
         Ok(Self {
             id: RegionId {
