@@ -25,8 +25,8 @@ class TopologyWorkloadEventsTest {
         val second = WorkloadRegistry()
 
         TopologyWorkloadEvents.register(callback).use {
-            TopologyWorkloadEvents.registerInto(first, failures::add)
-            TopologyWorkloadEvents.registerInto(second, failures::add)
+            TopologyWorkloadEvents.registerInto(first) { failures.add(it); Unit }
+            TopologyWorkloadEvents.registerInto(second) { failures.add(it); Unit }
         }
 
         assertTrue(failures.isEmpty())
@@ -34,7 +34,7 @@ class TopologyWorkloadEventsTest {
         assertEquals(listOf("example.mod-workload"), second.snapshot().map { it.id })
 
         val afterRemoval = WorkloadRegistry()
-        TopologyWorkloadEvents.registerInto(afterRemoval, failures::add)
+        TopologyWorkloadEvents.registerInto(afterRemoval) { failures.add(it); Unit }
         assertTrue(afterRemoval.snapshot().isEmpty())
 
         first.close()
@@ -61,7 +61,7 @@ class TopologyWorkloadEventsTest {
 
         TopologyWorkloadEvents.register(failing).use {
             TopologyWorkloadEvents.register(succeeding).use {
-                TopologyWorkloadEvents.registerInto(registry, failures::add)
+                TopologyWorkloadEvents.registerInto(registry) { failures.add(it); Unit }
             }
         }
 
