@@ -170,7 +170,7 @@ impl Scheduler {
                             tasks: &mut BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
                             active: &mut usize| {
             while *active < max_in_flight {
-                    let Some(id) = ready.pop_first() else { break };
+                let Some(id) = ready.pop_first() else { break };
                 let task = tasks.remove(&id).expect("task set validated");
                 let events = event_tx.clone();
                 self.pool.spawn(move || {
@@ -397,7 +397,7 @@ impl Scheduler {
              tasks: &mut BTreeMap<TaskId, Box<dyn FnOnce(CancellationToken) + Send>>,
              active: &mut usize| {
                 while *active < max_in_flight && !cancellation.is_cancelled() {
-                let Some(id) = ready.pop_first() else { break };
+                    let Some(id) = ready.pop_first() else { break };
                     let task = tasks.remove(&id).expect("task set validated");
                     let events = event_tx.clone();
                     let task_token = cancellation.clone();
