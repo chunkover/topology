@@ -55,3 +55,5 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 The initial JVM scaffold currently uses a provisional Java 21 toolchain. This is a bootstrap choice, not a finalized Minecraft support commitment. The supported Minecraft and Java matrix must be decided before game integration.
 
 A regression was identified in the context-aware dynamic executor: it blocked inside `ThreadPool::scope` while waiting for a worker event. With one configured worker, the coordinator occupied the only worker and deadlocked. The implementation now submits owned capability snapshots to the persistent pool and waits from the caller thread; CI is being rerun to validate the fix.
+
+- Added bounded FIFO mailbox batch draining for region dispatch loops; batches are removed atomically, byte budgets are reclaimed on dequeue, and closed mailboxes reject drains. This remains a transport primitive: handler execution and scheduler admission are not yet coupled.
