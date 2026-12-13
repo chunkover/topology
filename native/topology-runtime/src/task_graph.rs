@@ -50,7 +50,9 @@ impl TaskGraph {
         task: TaskId,
         dependency: TaskId,
     ) -> Result<(), TaskGraphError> {
-        if !self.dependencies.contains_key(&task) || !self.dependencies.contains_key(&dependency) {
+        if !self.dependencies.contains_key(&task)
+            || !self.dependencies.contains_key(&dependency)
+        {
             return Err(TaskGraphError::UnknownDependency { task, dependency });
         }
         self.dependencies
@@ -101,7 +103,9 @@ impl TaskGraph {
                 completed_count += 1;
                 if let Some(children) = dependents.get(completed) {
                     for child in children {
-                        let count = remaining.get_mut(child).expect("dependent task must exist");
+                        let count = remaining
+                            .get_mut(child)
+                            .expect("dependent task must exist");
                         *count -= 1;
                         if *count == 0 {
                             next_ready.push_back(*child);
@@ -144,8 +148,14 @@ mod tests {
         graph.add_dependency(compute, snapshot).unwrap();
         graph.add_dependency(commit, compute).unwrap();
 
-        assert_eq!(graph.topological_order().unwrap(), vec![snapshot, compute, commit]);
-        assert_eq!(graph.execution_levels().unwrap(), vec![vec![snapshot], vec![compute], vec![commit]]);
+        assert_eq!(
+            graph.topological_order().unwrap(),
+            vec![snapshot, compute, commit]
+        );
+        assert_eq!(
+            graph.execution_levels().unwrap(),
+            vec![vec![snapshot], vec![compute], vec![commit]]
+        );
     }
 
     #[test]
@@ -156,7 +166,10 @@ mod tests {
         let third = graph.add_task();
         graph.add_dependency(third, first).unwrap();
 
-        assert_eq!(graph.execution_levels().unwrap(), vec![vec![first, second], vec![third]]);
+        assert_eq!(
+            graph.execution_levels().unwrap(),
+            vec![vec![first, second], vec![third]]
+        );
     }
 
     #[test]
@@ -167,7 +180,10 @@ mod tests {
 
         assert_eq!(
             graph.add_dependency(known, unknown),
-            Err(TaskGraphError::UnknownDependency { task: known, dependency: unknown })
+            Err(TaskGraphError::UnknownDependency {
+                task: known,
+                dependency: unknown
+            })
         );
     }
 
