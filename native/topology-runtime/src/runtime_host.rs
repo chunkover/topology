@@ -142,7 +142,9 @@ impl RuntimeHost {
     }
 
     fn ensure_open(state: &LifecycleState) -> Result<(), RuntimeHostError> {
-        if state.closed { return Err(RuntimeHostError::RuntimeClosed); }
+        if state.closed {
+            return Err(RuntimeHostError::RuntimeClosed);
+        }
         Ok(())
     }
 
@@ -197,9 +199,9 @@ impl RuntimeHost {
             .worlds
             .get(&world)
             .ok_or(RuntimeHostError::UnknownWorld(world))?;
-        let dimension_id = format!("topology:dimension/{world}/{}", state.next_handle);
-        let context = world_context.context.create_dimension(dimension_id)?;
         let handle = Self::allocate_child_handle(&mut state)?;
+        let dimension_id = format!("topology:dimension/{world}/{handle}");
+        let context = world_context.context.create_dimension(dimension_id)?;
         state
             .dimensions
             .insert(handle, DimensionEntry { world, context });
@@ -239,6 +241,7 @@ impl RuntimeHost {
             .lifecycle
             .lock()
             .map_err(|_| RuntimeHostError::Poisoned)?;
+        Self::ensure_open(&state)?;
         let dimension = state
             .dimensions
             .get(&dimension)
@@ -283,7 +286,11 @@ impl RuntimeHost {
         world: u64,
     ) -> Result<(), RuntimeHostError> {
         let entry = self.entry(runtime)?;
-        let mut state = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
+        let mut state = entry
+            .lifecycle
+            .lock()
+            .map_err(|_| RuntimeHostError::Poisoned)?;
+        Self::ensure_open(&state)?;
         let world_entry = state
             .worlds
             .get(&world)
@@ -316,7 +323,9 @@ impl RuntimeHost {
         let mut first_error = None;
         for world in lifecycle.worlds.values() {
             if let Err(error) = world.context.unload() {
-                if first_error.is_none() { first_error = Some(error); }
+                if first_error.is_none() {
+                    first_error = Some(error);
+                }
             }
         }
         lifecycle.dimensions.clear();
