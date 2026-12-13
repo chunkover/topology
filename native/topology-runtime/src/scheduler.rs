@@ -93,17 +93,7 @@ impl Scheduler {
         graph: &TaskGraph,
         mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
     ) -> Result<Vec<TaskId>, SchedulerError> {
-        let levels = graph.execution_levels().map_err(SchedulerError::Graph)?;
-        for task_id in graph.task_ids() {
-            if !tasks.contains_key(&task_id) {
-                return Err(SchedulerError::MissingTask(task_id));
-            }
-        }
-        let graph_task_ids = graph.task_ids();
-        if let Some(unexpected) = tasks.keys().find(|task| !graph_task_ids.contains(*task)) {
-            return Err(SchedulerError::UnexpectedTask(*unexpected));
-        }
-
+        let levels = validate_task_set(graph, &tasks)?;
         let mut completed = Vec::with_capacity(graph.task_count());
         for level in levels {
             let wave: Vec<_> = level
@@ -117,6 +107,82 @@ impl Scheduler {
         Ok(completed)
     }
 }
+
+
+/// A single-threaded reference executor for deterministic tests and debugging.
+///
+/// It uses the same dependency and access-conflict waves as Scheduler, but
+/// executes every task sequentially in ascending task-ID order within a wave.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct DeterministicExecutor;
+
+impl DeterministicExecutor {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self
+    }
+
+    pub fn execute_graph(
+        &self,
+        graph: &TaskGraph,
+        mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
+    ) -> Result<Vec<TaskId>, SchedulerError> {
+        let levels = validate_task_set(graph, &tasks)?;
+        let mut completed = Vec::with_capacity(graph.task_count());
+
+        for level in levels {
+            for task_id in level {
+                tasks.remove(&task_id).expect("task set validated")();
+                completed.push(task_id);
+            }
+        }
+
+        Ok(completed)
+    }
+}
+
+fn validate_task_set(
+    graph: &TaskGraph,
+    tasks: &BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
+) -> Result<Vec<Vec<TaskId>>, SchedulerError> {
+    let levels = graph.execution_levels().map_err(SchedulerError::Graph)?;
+    let graph_task_ids = graph.task_ids();
+
+    for task_id in &graph_task_ids {
+        if !tasks.contains_key(task_id) {
+            return Err(SchedulerError::MissingTask(*task_id));
+        }
+    }
+
+    if let Some(unexpected) = tasks.keys().find(|task| !graph_task_ids.contains(*task)) {
+        return Err(SchedulerError::UnexpectedTask(*unexpected));
+    }
+
+    Ok(levels)
+}
+
+
+    #[test]
+    fn deterministic_executor_runs_tasks_in_stable_order() {
+        let executor = DeterministicExecutor::new();
+        let mut graph = TaskGraph::new();
+        let first = graph.add_task();
+        let second = graph.add_task();
+        let third = graph.add_task();
+
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>> = BTreeMap::new();
+        for (task_id, label) in [(first, 1), (second, 2), (third, 3)] {
+            let events = Arc::clone(&events);
+            tasks.insert(task_id, Box::new(move || events.lock().unwrap().push(label)));
+        }
+
+        assert_eq!(
+            executor.execute_graph(&graph, tasks).unwrap(),
+            vec![first, second, third]
+        );
+        assert_eq!(*events.lock().unwrap(), vec![1, 2, 3]);
+    }
 
 #[cfg(test)]
 mod tests {
