@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::{DimensionContext, LifecycleError, Scheduler, SchedulerError, WorldContext};
+use crate::{ChunkContext, DimensionContext, LifecycleError, Scheduler, SchedulerError, WorldContext};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RuntimeHandle(u64);
@@ -25,6 +25,7 @@ pub enum RuntimeHostError {
     UnknownHandle(RuntimeHandle),
     UnknownWorld(u64),
     UnknownDimension(u64),
+    UnknownChunk { x: i32, z: i32 },
     HandleSpaceExhausted,
     Poisoned,
     Scheduler(SchedulerError),
@@ -43,6 +44,7 @@ impl std::fmt::Display for RuntimeHostError {
             Self::UnknownDimension(handle) => {
                 write!(formatter, "unknown dimension handle {handle}")
             }
+            Self::UnknownChunk { x, z } => write!(formatter, "chunk {x},{z} is not loaded"),
             Self::HandleSpaceExhausted => formatter.write_str("runtime handle space exhausted"),
             Self::Poisoned => formatter.write_str("runtime host registry lock poisoned"),
             Self::Scheduler(error) => write!(formatter, "scheduler error: {error}"),
@@ -211,6 +213,36 @@ impl RuntimeHost {
             .dimensions
             .insert(handle, DimensionEntry { world, context });
         Ok(handle)
+    }
+
+    /// Runs an operation with the active scheduler and a retained loaded-chunk context.
+    /// The lifecycle lock is released before the operation starts; the Arc keeps
+    /// the old chunk generation alive while unload invalidates its epoch/token.
+    pub fn with_chunk_and_scheduler<T>(
+        &self,
+        runtime: RuntimeHandle,
+        dimension: u64,
+        x: i32,
+        z: i32,
+        operation: impl FnOnce(&Scheduler, &ChunkContext) -> T,
+    ) -> Result<T, RuntimeHostError> {
+        let entry = self.entry(runtime)?;
+        let chunk = {
+            let state = entry
+                .lifecycle
+                .lock()
+                .map_err(|_| RuntimeHostError::Poisoned)?;
+            Self::ensure_open(&state)?;
+            let dimension_entry = state
+                .dimensions
+                .get(&dimension)
+                .ok_or(RuntimeHostError::UnknownDimension(dimension))?;
+            dimension_entry
+                .context
+                .get_chunk(x, z)?
+                .ok_or(RuntimeHostError::UnknownChunk { x, z })?
+        };
+        Ok(operation(&entry.scheduler, &chunk))
     }
 
     pub fn load_chunk(
