@@ -4,7 +4,7 @@
 
 The project combines a Kotlin/Java JVM integration layer with a Rust native runtime. It is intended to grow into an independent modding platform with its own APIs and carefully scoped compatibility layers for existing ecosystems.
 
-> **Status:** early architecture and bootstrap stage. The design documents describe goals and proposed interfaces, not completed capabilities. No performance claims or compatibility guarantees are made yet.
+> **Status:** early implementation stage. The Rust scheduler foundation and an experimental Java 25 FFM control bridge (runtime create/cancel/destroy) are implemented and tested in CI. Minecraft lifecycle hooks, game integration, compatibility layers, and performance claims are not ready; no compatibility or performance guarantees are made.
 
 ## Documentation
 
@@ -31,6 +31,12 @@ The project combines a Kotlin/Java JVM integration layer with a Rust native runt
 7. Measure improvements against reproducible baselines on representative hardware.
 8. Retain scalar and portable fallbacks for hardware-specific optimizations.
 
+## Build requirements
+
+- Java 25 (JDK), including FFM native access enabled at runtime for the current classpath-based loader: `--enable-native-access=ALL-UNNAMED`.
+- Gradle 9.8.1 or newer within the supported Kotlin Gradle Plugin compatibility range (CI currently validates with Gradle 9.8.1 and Kotlin 2.5.0).
+- Rust stable toolchain with Cargo.
+
 ## Initial implementation boundary
 
-The first implementation milestone is a buildable multi-language workspace and a minimal JVM/native bridge boundary. It does **not** attempt to parallelize arbitrary Minecraft world mutation. Minecraft-version-specific hooks, mappings, loader integration, and compatibility targets must be selected and validated before invasive game integration begins.
+The multi-language workspace and scalar JVM/native control bridge are implemented. The current FFM bridge can create, cancel, and destroy Rust Scheduler runtimes; it does not yet forward world/dimension/chunk lifecycle events. It does **not** attempt to parallelize arbitrary Minecraft world mutation. Minecraft-version-specific hooks, mappings, loader integration, and compatibility targets must be selected and validated before invasive game integration begins.
