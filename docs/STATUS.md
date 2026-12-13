@@ -59,3 +59,8 @@ ADR-0006 formalizes SIMD as a first-class optimization target, GPU compute as a 
 ## Current native/JVM boundary
 
 ABI v4 exposes lifecycle operations, a synchronous synthetic-data summary function, and an epoch-aware scheduler-backed summary function. The Fabric adapter captures live block-state IDs on the Minecraft server thread. A bounded JVM executor invokes the synchronous FFM downcall off-thread; the native ABI copies input into Rust-owned storage, obtains the active chunk context, and executes the summary task on the runtime's persistent Scheduler/Rayon pool. The native task observes chunk cancellation and only publishes its local result if its captured epoch remains current. The JVM posts completion to the server thread, then the owner-thread commit gate checks the chunk's load generation, recaptures the full block-state snapshot for exact comparison, and invokes the read-only publication action only when the revision is current. No Minecraft object or callback crosses the ABI, and native workers never mutate live world state.
+
+
+## Fabric GameTest foundation
+
+An isolated `topology-gametest` source set is configured through Fabric Loom. Its first server GameTest places a vanilla stone block in the test structure, obtains the actual `LevelChunk`, calls the production `FabricChunkSnapshotAdapter`, and checks the full-height snapshot length and the stone state ID at its Y/Z/X-major offset. The CI workflow compiles the GameTest Java source and processes its separate mod metadata. The workflow does not launch the GameTest server: Minecraft EULA acceptance is intentionally not automated, and runtime execution, Mixin application, Block Entity fixtures, and unload/reload integration tests remain pending.
