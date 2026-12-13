@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::{ChunkContext, DimensionContext, LifecycleError, Scheduler, SchedulerError, WorldContext};
+use crate::{
+    ChunkContext, DimensionContext, LifecycleError, Scheduler, SchedulerError, WorldContext,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RuntimeHandle(u64);
