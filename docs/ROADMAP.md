@@ -9,7 +9,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Define parallel-safety and compatibility principles.
 - [x] Establish initial Kotlin/Java Gradle and Rust Cargo workspace skeletons.
 - [x] Add CI workflows for Rust formatting/tests/Clippy and Kotlin tests.
-- [ ] Confirm CI passes and fix any failures.
+- [x] Confirm CI passes for Rust formatting/tests/Clippy and Kotlin Gradle tests.
 
 ## Phase 1 — JVM loader foundation
 
