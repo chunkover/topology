@@ -56,7 +56,7 @@ impl RegionTaskContext {
 /// chunk resource, or add_task_with_access for tasks touching multiple
 /// chunks/resources. Region labels provide execution context; they do not
 /// infer hidden accesses or make arbitrary game callbacks thread-safe.
-#[derive(Debug, Default, Clone)]
+#[derive(Default, Clone)]
 pub struct RegionTaskGraph {
     graph: TaskGraph,
     regions: BTreeMap<TaskId, Arc<RegionContext>>,
@@ -73,10 +73,13 @@ impl RegionTaskGraph {
         &mut self,
         region: &Arc<RegionContext>,
         access: TaskAccess,
-    ) -> TaskId {
+    ) -> Result<TaskId, RegionOwnershipError> {
+        if region.is_closed() {
+            return Err(RegionOwnershipError::Closed);
+        }
         let task = self.graph.add_task_with_access(access);
         self.regions.insert(task, Arc::clone(region));
-        task
+        Ok(task)
     }
 
     /// Adds a task that accesses one chunk resource in the specified mode.
@@ -91,6 +94,9 @@ impl RegionTaskGraph {
         if region.is_closed() {
             return Err(RegionOwnershipError::Closed);
         }
+        if chunk.is_closed() {
+            return Err(RegionOwnershipError::Closed);
+        }
         if chunk.id().dimension_id() != region.id().dimension_id() {
             return Err(RegionOwnershipError::ForeignDimension);
         }
@@ -103,7 +109,7 @@ impl RegionTaskGraph {
 
         let mut access = TaskAccess::new();
         access.insert(chunk.access_resource_id(), mode);
-        Ok(self.add_task_with_access(region, access))
+        self.add_task_with_access(region, access)
     }
 
     /// Adds a prerequisite edge between region tasks.
@@ -163,7 +169,7 @@ impl Scheduler {
 
         let mut context_tasks = BTreeMap::new();
         for (task_id, operation) in tasks {
-                let region = graph
+            let region = graph
                 .region_context(task_id)
                 .expect("validated region task must have a region")
                 .clone();
@@ -201,9 +207,11 @@ mod tests {
         let mut graph = RegionTaskGraph::new();
         let first = graph
             .add_chunk_task(&region, &first_chunk, AccessMode::Write)
+            .unwrap()
             .unwrap();
         let second = graph
             .add_chunk_task(&region, &second_chunk, AccessMode::Write)
+            .unwrap()
             .unwrap();
         assert_eq!(graph.task_count(), 2);
         assert_eq!(graph.region_id(first), Some(region.id()));
@@ -232,6 +240,62 @@ mod tests {
 
         assert_eq!(completed.len(), 2);
         assert_eq!(observed.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn independent_chunk_tasks_in_one_region_can_run_concurrently() {
+        use std::sync::Barrier;
+
+        let world = WorldContext::new();
+        let dimension = world.create_dimension("minecraft:overworld").unwrap();
+        let first_chunk = dimension.get_or_create_chunk(0, 0).unwrap();
+        let second_chunk = dimension.get_or_create_chunk(1, 0).unwrap();
+        let region = dimension.get_region_for_chunk(0, 0).unwrap().unwrap();
+
+        let mut graph = RegionTaskGraph::new();
+        let first = graph
+            .add_chunk_task(&region, &first_chunk, AccessMode::Write)
+            .unwrap()
+            .unwrap();
+        let second = graph
+            .add_chunk_task(&region, &second_chunk, AccessMode::Write)
+            .unwrap()
+            .unwrap();
+        let barrier = Arc::new(Barrier::new(2));
+        let first_barrier = Arc::clone(&barrier);
+        let second_barrier = Arc::clone(&barrier);
+        let mut tasks: BTreeMap<TaskId, RegionTask> = BTreeMap::new();
+        tasks.insert(first, Box::new(move |_| first_barrier.wait()));
+        tasks.insert(second, Box::new(move |_| second_barrier.wait()));
+
+        let scheduler = Scheduler::new(2).unwrap();
+        assert_eq!(
+            scheduler.execute_region_graph_dynamic(&graph, tasks).unwrap().len(),
+            2
+        );
+    }
+
+    #[test]
+    fn rejects_execution_when_a_region_closed_after_graph_construction() {
+        let world = WorldContext::new();
+        let dimension = world.create_dimension("minecraft:overworld").unwrap();
+        let chunk = dimension.get_or_create_chunk(0, 0).unwrap();
+        let region = dimension.get_region_for_chunk(0, 0).unwrap().unwrap();
+        let mut graph = RegionTaskGraph::new();
+        let task = graph
+            .add_chunk_task(&region, &chunk, AccessMode::Write)
+            .unwrap()
+            .unwrap();
+        dimension.unload_chunk(0, 0).unwrap();
+
+        let mut tasks: BTreeMap<TaskId, RegionTask> = BTreeMap::new();
+        tasks.insert(task, Box::new(|_| panic!("closed region task must not run")));
+        let scheduler = Scheduler::new(1).unwrap();
+
+        assert!(matches!(
+            scheduler.execute_region_graph_dynamic(&graph, tasks),
+            Err(SchedulerError::RegionClosed(task_id)) if task_id == task
+        ));
     }
 
     #[test]
