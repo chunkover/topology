@@ -100,8 +100,7 @@ impl WorldContext {
         }
 
         let local_cancellation = CancellationToken::new();
-        let cancellation =
-            CancellationToken::linked(&self.cancellation, &local_cancellation);
+        let cancellation = CancellationToken::linked(&self.cancellation, &local_cancellation);
         let dimension = Arc::new(DimensionContext {
             id: dimension_id.clone(),
             epoch: EpochDomain::new(),
@@ -109,7 +108,9 @@ impl WorldContext {
             local_cancellation,
             closed: AtomicBool::new(false),
         });
-        state.dimensions.insert(dimension_id, Arc::clone(&dimension));
+        state
+            .dimensions
+            .insert(dimension_id, Arc::clone(&dimension));
         Ok(dimension)
     }
 
