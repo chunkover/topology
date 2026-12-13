@@ -29,8 +29,8 @@ impl std::error::Error for ResourceAccessError {}
 /// A context only authorizes access through Resource methods. It does not
 /// protect data that a task accesses through some other alias or API.
 #[derive(Debug, Clone)]
-pub struct TaskContext {
-    access: TaskAccess,
+pub struct TaskContext<'a> {
+    access: &'a TaskAccess,
 }
 
 impl TaskContext {
@@ -68,7 +68,7 @@ impl<T> Resource<T> {
         self.id
     }
 
-    pub fn read<'a>(&'a self, context: &TaskContext) -> Result<RwLockReadGuard<'a, T>, ResourceAccessError> {
+    pub fn read<'a>(&'a self, context: &TaskContext<'_>) -> Result<RwLockReadGuard<'a, T>, ResourceAccessError> {
         if !context.permits_read(self.id) {
             return Err(ResourceAccessError::UndeclaredRead(self.id));
         }
