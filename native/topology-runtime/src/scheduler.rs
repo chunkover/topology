@@ -3,6 +3,7 @@ use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
+use std::sync::{Condvar, Mutex};
 
 enum DynamicEvent {
     Completed(TaskId),
@@ -22,6 +23,7 @@ pub enum SchedulerError {
     UnexpectedTask(TaskId),
     TaskPanicked(TaskId),
     Cancelled,
+    Shutdown,
 }
 
 impl std::fmt::Display for SchedulerError {
@@ -50,11 +52,38 @@ impl std::fmt::Display for SchedulerError {
                 write!(formatter, "task {} panicked during execution", task.index())
             }
             Self::Cancelled => formatter.write_str("task graph execution was cancelled"),
+            Self::Shutdown => formatter.write_str("scheduler has been shut down"),
         }
     }
 }
 
 impl std::error::Error for SchedulerError {}
+
+#[derive(Default)]
+struct LifecycleState {
+    shutdown: bool,
+    active_executions: usize,
+}
+
+#[derive(Default)]
+struct Lifecycle {
+    state: Mutex<LifecycleState>,
+    idle: Condvar,
+}
+
+struct ExecutionGuard<'a> {
+    lifecycle: &'a Lifecycle,
+}
+
+impl Drop for ExecutionGuard<'_> {
+    fn drop(&mut self) {
+        let mut state = self.lifecycle.state.lock().expect("lifecycle mutex poisoned");
+        state.active_executions -= 1;
+        if state.active_executions == 0 {
+            self.lifecycle.idle.notify_all();
+        }
+    }
+}
 
 /// A bounded worker pool for caller-owned compute tasks.
 ///
@@ -64,6 +93,7 @@ impl std::error::Error for SchedulerError {}
 pub struct Scheduler {
     pool: ThreadPool,
     worker_count: NonZeroUsize,
+    lifecycle: Lifecycle,
 }
 
 impl Scheduler {
@@ -77,7 +107,36 @@ impl Scheduler {
             .build()
             .map_err(|error| SchedulerError::PoolBuild(error.to_string()))?;
 
-        Ok(Self { pool, worker_count })
+        Ok(Self { pool, worker_count, lifecycle: Lifecycle::default() })
+    }
+
+    fn begin_execution(&self) -> Result<ExecutionGuard<'_>, SchedulerError> {
+        let mut state = self.lifecycle.state.lock().expect("lifecycle mutex poisoned");
+        if state.shutdown {
+            return Err(SchedulerError::Shutdown);
+        }
+        state.active_executions += 1;
+        Ok(ExecutionGuard { lifecycle: &self.lifecycle })
+    }
+
+    /// Prevents new work from starting and waits for all accepted executions to drain.
+    ///
+    /// This operation is idempotent. It does not forcibly interrupt running tasks;
+    /// callers that need bounded shutdown latency must signal their own cancellation
+    /// tokens before calling shutdown. Do not call this from inside one of this
+    /// scheduler's tasks, because shutdown waits for that task's execution to finish.
+    pub fn shutdown(&self) {
+        let mut state = self.lifecycle.state.lock().expect("lifecycle mutex poisoned");
+        state.shutdown = true;
+        while state.active_executions != 0 {
+            state = self.lifecycle.idle.wait(state).expect("lifecycle mutex poisoned");
+        }
+    }
+
+    /// Returns whether shutdown has been requested.
+    #[must_use]
+    pub fn is_shutdown(&self) -> bool {
+        self.lifecycle.state.lock().expect("lifecycle mutex poisoned").shutdown
     }
 
     /// Returns the configured number of worker threads.
@@ -95,6 +154,7 @@ impl Scheduler {
         graph: &TaskGraph,
         mut tasks: BTreeMap<TaskId, ContextTask>,
     ) -> Result<Vec<TaskId>, SchedulerError> {
+        let _execution = self.begin_execution()?;
         let levels = validate_task_ids(graph, tasks.keys().copied())?;
         let mut completed = Vec::with_capacity(graph.task_count());
 
@@ -129,6 +189,7 @@ impl Scheduler {
         graph: &TaskGraph,
         mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
     ) -> Result<Vec<TaskId>, SchedulerError> {
+        let _execution = self.begin_execution()?;
         use std::collections::BTreeSet;
         use std::sync::mpsc;
 
@@ -255,6 +316,7 @@ impl Scheduler {
         mut tasks: BTreeMap<TaskId, ContextTask>,
         cancellation: CancellationToken,
     ) -> Result<Vec<TaskId>, SchedulerError> {
+        let _execution = self.begin_execution()?;
         use std::collections::BTreeSet;
         use std::sync::mpsc;
 
@@ -378,6 +440,7 @@ impl Scheduler {
         mut tasks: BTreeMap<TaskId, Box<dyn FnOnce(CancellationToken) + Send>>,
         cancellation: CancellationToken,
     ) -> Result<Vec<TaskId>, SchedulerError> {
+        let _execution = self.begin_execution()?;
         use std::collections::BTreeSet;
         use std::sync::mpsc;
 
@@ -483,12 +546,15 @@ impl Scheduler {
 
     /// Executes independent tasks in parallel and waits for the entire batch.
     /// Results retain input order. Each task is consumed exactly once.
-    pub fn execute_batch<T>(&self, tasks: Vec<Box<dyn FnOnce() -> T + Send>>) -> Vec<T>
+    pub fn execute_batch<T>(
+        &self,
+        tasks: Vec<Box<dyn FnOnce() -> T + Send>>,
+    ) -> Result<Vec<T>, SchedulerError>
     where
         T: Send,
     {
-        self.pool
-            .install(|| tasks.into_par_iter().map(|task| task()).collect())
+        let _execution = self.begin_execution()?;
+        Ok(self.pool.install(|| tasks.into_par_iter().map(|task| task()).collect()))
     }
 
     /// Executes a task graph in dependency-ordered parallel waves.
@@ -502,6 +568,7 @@ impl Scheduler {
         graph: &TaskGraph,
         mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
     ) -> Result<Vec<TaskId>, SchedulerError> {
+        let _execution = self.begin_execution()?;
         let levels = validate_task_set(graph, &tasks)?;
         let mut completed = Vec::with_capacity(graph.task_count());
         for level in levels {
@@ -577,6 +644,54 @@ mod tests {
     use crate::{Resource, TaskAccess};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn shutdown_rejects_new_executions_and_is_idempotent() {
+        let scheduler = Scheduler::new(1).unwrap();
+        scheduler.shutdown();
+        scheduler.shutdown();
+        assert!(scheduler.is_shutdown());
+
+        let result = scheduler.execute_batch::<()>(Vec::new());
+        assert!(matches!(result, Err(SchedulerError::Shutdown)));
+
+        let graph = TaskGraph::new();
+        let result = scheduler.execute_graph(&graph, BTreeMap::new());
+        assert!(matches!(result, Err(SchedulerError::Shutdown)));
+    }
+
+    #[test]
+    fn shutdown_waits_for_accepted_execution_to_drain() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let scheduler = Arc::new(Scheduler::new(1).unwrap());
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let running_scheduler = Arc::clone(&scheduler);
+
+        let execution = std::thread::spawn(move || {
+            running_scheduler.execute_batch(vec![Box::new(move || {
+                started_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+            })])
+        });
+
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let shutdown_scheduler = Arc::clone(&scheduler);
+        let (shutdown_tx, shutdown_rx) = mpsc::channel();
+        let shutdown = std::thread::spawn(move || {
+            shutdown_scheduler.shutdown();
+            shutdown_tx.send(()).unwrap();
+        });
+
+        assert!(shutdown_rx.recv_timeout(Duration::from_millis(50)).is_err());
+        release_tx.send(()).unwrap();
+        execution.join().unwrap().unwrap();
+        shutdown_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        shutdown.join().unwrap();
+        assert!(scheduler.is_shutdown());
+    }
 
     #[test]
     fn deterministic_executor_runs_tasks_in_stable_order() {
