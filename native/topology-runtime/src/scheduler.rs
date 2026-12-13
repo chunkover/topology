@@ -21,6 +21,7 @@ pub enum SchedulerError {
     Graph(TaskGraphError),
     MissingTask(TaskId),
     UnexpectedTask(TaskId),
+    RegionClosed(TaskId),
     TaskPanicked(TaskId),
     Cancelled,
     Shutdown,
@@ -48,6 +49,9 @@ impl std::fmt::Display for SchedulerError {
                     "executable supplied for unknown task {}",
                     task.index()
                 )
+            }
+            Self::RegionClosed(task) => {
+                write!(formatter, "region for task {} is closed", task.index())
             }
             Self::TaskPanicked(task) => {
                 write!(formatter, "task {} panicked during execution", task.index())
