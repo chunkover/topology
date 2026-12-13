@@ -241,7 +241,10 @@ impl RuntimeHost {
         dimension: u64,
     ) -> Result<(), RuntimeHostError> {
         let entry = self.entry(runtime)?;
-        let mut state = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
+        let mut state = entry
+            .lifecycle
+            .lock()
+            .map_err(|_| RuntimeHostError::Poisoned)?;
         let dimension_entry = state
             .dimensions
             .get(&dimension)
@@ -253,7 +256,9 @@ impl RuntimeHost {
             .worlds
             .get(&world)
             .ok_or(RuntimeHostError::UnknownWorld(world))?;
-        world_context.context.unload_dimension(dimension_entry.context.id())?;
+        world_context
+            .context
+            .unload_dimension(dimension_entry.context.id())?;
         state.dimensions.remove(&dimension);
         Ok(())
     }
@@ -270,7 +275,9 @@ impl RuntimeHost {
             .get(&world)
             .ok_or(RuntimeHostError::UnknownWorld(world))?;
         world_entry.context.unload()?;
-        state.dimensions.retain(|_, dimension| dimension.world != world);
+        state
+            .dimensions
+            .retain(|_, dimension| dimension.world != world);
         state.worlds.remove(&world);
         Ok(())
     }
