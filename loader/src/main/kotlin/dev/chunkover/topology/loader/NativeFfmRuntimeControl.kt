@@ -3,7 +3,7 @@ package dev.chunkover.topology.loader
 import java.nio.file.Path
 
 /**
- * Java 25 FFM implementation of the experimental Topology ABI v3.
+ * Java 25 FFM implementation of the experimental Topology ABI v4.
  *
  * Runtime, world, dimension, and chunk lifecycle calls cross the ABI using
  * opaque integer handles and signed chunk coordinates. Minecraft string IDs
@@ -24,8 +24,8 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeApi, Auto
 
 
     /**
-     * Runs the native bounded column-summary kernel over a copied dense
-     * snapshot. This is a compute primitive, not yet wired to Minecraft chunks.
+     * Runs the native bounded column-summary kernel directly. Intended for
+     * isolated ABI tests; live Fabric work uses the scheduler-backed operation.
      */
     @Synchronized
     public fun summarizeChunk(
@@ -37,6 +37,53 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeApi, Auto
     ): List<NativeChunkColumnSummary> {
         checkOpen()
         val summaries = bindings.summarizeChunk(blockStateIds, width, depth, height, minY)
+        return summaries.map {
+            NativeChunkColumnSummary(
+                x = it.x,
+                z = it.z,
+                topNonAirY = if (it.hasTop) it.topY else null,
+                nonAirBlocks = it.nonAirBlocks,
+            )
+        }
+    }
+
+    /**
+     * Submits copied snapshot data to the persistent native scheduler for a
+     * currently loaded chunk. The native chunk epoch/cancellation token rejects
+     * work invalidated by unload while the computation is running.
+     *
+     * The FFM downcall is synchronous; callers must invoke it from a bounded
+     * background executor, never from the Minecraft server thread.
+     */
+    public fun summarizeChunkScheduled(
+        worldId: String,
+        dimensionId: String,
+        chunkX: Int,
+        chunkZ: Int,
+        blockStateIds: IntArray,
+        width: Int,
+        depth: Int,
+        height: Int,
+        minY: Int,
+    ): List<NativeChunkColumnSummary> {
+        val handles = synchronized(this) {
+            checkOpen()
+            val entry = dimensions.entries.singleOrNull {
+                it.key.second == worldId && it.key.third == dimensionId
+            } ?: error("native dimension is not loaded: $dimensionId")
+            entry.key.first to entry.value
+        }
+        val summaries = bindings.summarizeChunkScheduled(
+            handles.first,
+            handles.second,
+            chunkX,
+            chunkZ,
+            blockStateIds,
+            width,
+            depth,
+            height,
+            minY,
+        )
         return summaries.map {
             NativeChunkColumnSummary(
                 x = it.x,
