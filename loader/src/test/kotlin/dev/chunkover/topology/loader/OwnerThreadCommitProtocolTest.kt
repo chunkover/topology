@@ -224,6 +224,42 @@ class OwnerThreadCommitProtocolTest {
     }
 
     @Test
+    fun rejectsReentrantCommitFromAdditionalRevisionValidation() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val revision = ChunkSnapshotRevision(1, intArrayOf(7))
+        var commits = 0
+
+        assertFailsWith<IllegalStateException> {
+            protocol.commitIfCurrent(
+                revision,
+                currentGeneration = { 1 },
+                currentBlockStateIds = { intArrayOf(7) },
+                additionalRevisionIsCurrent = {
+                    protocol.commitIfCurrent(
+                        revision,
+                        currentGeneration = { 1 },
+                        currentBlockStateIds = { intArrayOf(7) },
+                        operation = { commits++ },
+                    )
+                    true
+                },
+                operation = { commits++ },
+            )
+        }
+        assertEquals(0, commits)
+
+        // The guard is released after failure, so a later independent attempt works.
+        val recovered = protocol.commitIfCurrent(
+            revision,
+            currentGeneration = { 1 },
+            currentBlockStateIds = { intArrayOf(7) },
+            operation = { commits++ },
+        )
+        assertEquals(OwnerThreadCommitResult.COMMITTED, recovered)
+        assertEquals(1, commits)
+    }
+
+    @Test
     fun propagatesCommitFailureWithoutReportingSuccess() {
         val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
         val revision = ChunkSnapshotRevision(1, intArrayOf(7))
