@@ -234,7 +234,7 @@ pub extern "C" fn topology_chunk_summarize(
             x: summary.x,
             z: summary.z,
             top_y: summary.top_non_air_y.unwrap_or(0),
-            has_top: u32::from(summary.top_non_air_y.is_some()),
+            has_top: if summary.top_non_air_y.is_some() { 1 } else { 0 },
             non_air_blocks: summary.non_air_blocks,
         }).collect();
 
