@@ -13,7 +13,7 @@ A workload must declare all revision components it depends on. The commit gate r
 | Component | Current capture | Current revalidation | Eligible today |
 |---|---|---|---|
 | `BLOCK_STATES` | Full chunk block-state ID array on server thread | Exact full-array comparison on server thread | Read-only block-state summary only |
-| `BLOCK_ENTITIES` | None | None | No |
+| `BLOCK_ENTITIES` | No block-entity content snapshot. Fabric lifecycle events advance a per-chunk membership epoch on insert/remove only. | Membership-epoch comparison is available as an invalidation signal; internal block-entity data is not observed. | No |
 | `FLUIDS` | None | None | No |
 | `BIOMES` | None | None | No |
 | `LIGHTING` | None | None | No |
@@ -22,6 +22,20 @@ A workload must declare all revision components it depends on. The commit gate r
 | `MOD_OWNED_STATE` | None | None | No |
 
 The current block-state capture uses the Minecraft chunk's block-state access path and copies primitive raw IDs. It does not retain a live chunk reference in native code.
+
+## Block-entity lifecycle audit (Minecraft 26.4 / Fabric API 0.169.3+26.4)
+
+The pinned Fabric API source provides `ServerBlockEntityEvents.BLOCK_ENTITY_LOAD` and `BLOCK_ENTITY_UNLOAD`. The event interface explicitly says load fires after the entity is in the level but its data may not yet be loaded; unload fires while it is still present. In the Fabric implementation, the server `LevelChunk` mixin fires load after a changed map insertion and unload around replacement/removal paths. The lifecycle implementation also emits unload notifications for block entities remaining in chunks during chunk and level unload.
+
+Topology now subscribes to these events and advances a bounded-to-loaded-chunks per-chunk lifecycle epoch. The tracker starts when the chunk-load event is observed and is removed on chunk/level unload. This catches observed block-entity membership changes after tracking begins, and tests verify epoch advancement, unload/reload invalidation, and cleanup.
+
+**This is not `BLOCK_ENTITIES` coverage.** The event API does not report internal NBT/data mutations. Fabric's own attachment API documentation requires mutable BlockEntity attachments to call `BlockEntity.setChanged()` so persistence/update behavior occurs; that convention is useful evidence for future hooks, but it does not prove every third-party BlockEntity implementation obeys it. Topology therefore does not yet intercept `setChanged`, does not snapshot block-entity data, and does not mark `BLOCK_ENTITIES` as supported.
+
+Pinned upstream implementation sources:
+- [ServerBlockEntityEvents.java](https://github.com/FabricMC/fabric-api/blob/013e6114992cf78077009dda3988b3c56a1a44b8/fabric-lifecycle-events-v1/src/main/java/net/fabricmc/fabric/api/event/lifecycle/v1/ServerBlockEntityEvents.java)
+- [Server LevelChunkMixin.java](https://github.com/FabricMC/fabric-api/blob/013e6114992cf78077009dda3988b3c56a1a44b8/fabric-lifecycle-events-v1/src/main/java/net/fabricmc/fabric/mixin/event/lifecycle/server/LevelChunkMixin.java)
+- [LifecycleEventsImpl.java](https://github.com/FabricMC/fabric-api/blob/013e6114992cf78077009dda3988b3c56a1a44b8/fabric-lifecycle-events-v1/src/main/java/net/fabricmc/fabric/impl/event/lifecycle/LifecycleEventsImpl.java)
+- [AttachmentTarget.java](https://github.com/FabricMC/fabric-api/blob/013e6114992cf78077009dda3988b3c56a1a44b8/fabric-data-attachment-api-v1/src/main/java/net/fabricmc/fabric/api/attachment/v1/AttachmentTarget.java)
 
 ## Mutation-hook policy
 
