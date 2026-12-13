@@ -1,6 +1,6 @@
 # Roadmap
 
-This roadmap is directional. Milestones are gated by evidence and may be reordered. SIMD and GPU are explicit product capabilities, but they must follow working game-data adapters and reproducible benchmarks rather than being implemented as disconnected demos.
+This roadmap is directional. Milestones are gated by evidence and may be reordered. SIMD and GPU are explicit product capabilities, but they must follow working game-data adapters and reproducible benchmarks rather than being implemented as disconnected demos. The eight product principles are defined in [Product principles](PRODUCT-PRINCIPLES.md).
 
 ## Phase 0 — Specification and workspace bootstrap
 - [x] Establish project mission, scope, and initial architecture.
@@ -9,6 +9,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Establish initial Kotlin/Java Gradle and Rust Cargo workspace skeletons.
 - [x] Add CI workflows for Rust formatting/tests/Clippy and Kotlin tests.
 - [x] Confirm CI passes for Rust formatting/tests/Clippy and Kotlin Gradle tests.
+- [x] Adopt eight product principles and explicit non-promises.
 
 ## Phase 1 — JVM loader foundation
 - [x] Select Java 25 as the initial JVM baseline for the Minecraft 26.x generation.
@@ -17,6 +18,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [ ] Implement metadata discovery, dependency validation, lifecycle, and diagnostics.
 - [ ] Add ASM transformation infrastructure with transformation tests.
 - [ ] Launch an unmodified client and dedicated server through the development environment.
+- [ ] Build explicit compatibility-level conformance tests for the initial Fabric target.
 
 ## Phase 2 — Native boundary
 - [x] Implement a minimal Rust native library and process-local runtime host.
@@ -29,11 +31,13 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [ ] Benchmark bridge overhead and batched calls.
 - [ ] Add a scalar native kernel and equivalence tests.
 
-## Phase 3 — Scheduler and observability foundation
+## Phase 3 — Scheduler, determinism, and observability foundation
 - [x] Add deterministic dependency graph, bounded Rayon execution, access sets, conflict-aware scheduling, and dynamic ready queue.
 - [x] Add capability-checked task contexts, cancellation, epochs, and lifecycle shutdown.
 - [ ] Add configurable admission/backpressure and scheduler telemetry.
 - [ ] Add deterministic replay/trace support for scheduler decisions.
+- [ ] Define per-kernel determinism classes and numeric equivalence policies.
+- [ ] Add bounded metrics, trace retention, diagnostic export, and instrumentation-overhead benchmarks.
 - [ ] Extend ownership enforcement to Minecraft state adapters and eliminate unsafe alternate aliases.
 - [ ] Evaluate Rayon for isolated data-parallel kernels.
 
@@ -77,12 +81,14 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [ ] Validate integrated-server resource arbitration.
 - [ ] Expand only where correctness and measured benefit justify it.
 
-## Phase 9 — Platform and ecosystem optimization
+## Phase 9 — Platform, reliability, and ecosystem maturation
 - [ ] Add Windows/macOS FFM runtime validation and native library packaging/extraction.
 - [ ] Evaluate NUMA-aware placement, cache locality, work-stealing policy, CPU affinity, and asynchronous I/O using representative large-server workloads.
-- [ ] Stabilize first-party API and documentation.
-- [ ] Build example mods and compatibility test suites.
+- [ ] Define supported fault boundaries, safe fallback behavior, and actionable failure diagnostics.
+- [ ] Add stress tests for shutdown, unload, cancellation, queue saturation, native errors, GPU device loss, and save/load integrity.
+- [ ] Stabilize first-party API and document versioning/deprecation policy.
+- [ ] Build example mods, API conformance suites, and published compatibility matrices.
 - [ ] Add existing-loader adapters one at a time, with published compatibility levels.
 
 ## Release gates
-No stable release until installation, upgrade, crash reporting, world-save integrity, supported version matrix, API stability policy, and compatibility limitations are documented and tested. No SIMD/GPU capability is considered supported until its fallback and correctness paths are validated in real workloads.
+No stable release until installation, upgrade, crash reporting, world-save integrity, supported version matrix, API stability policy, and compatibility limitations are documented and tested. No SIMD/GPU capability is considered supported until its fallback and correctness paths are validated in real workloads. Observability, determinism, and reliability claims must have corresponding tests and documented scopes.
