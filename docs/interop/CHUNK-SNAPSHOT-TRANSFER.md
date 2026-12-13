@@ -78,6 +78,10 @@ On the JVM side, the Fabric adapter tracks only currently loaded chunk coordinat
 
 The current command remains read-only. The reusable `OwnerThreadCommitProtocol` is a publication gate, not yet a general mutation commit protocol. It captures the designated owner thread, rejects off-thread calls, checks generation before reading current state, lazily compares the exact block-state snapshot, and invokes the supplied short publication action only when current: it validates block-state IDs only and does not cover block entities, entities, biomes, lighting, scheduled ticks, or other mod-owned state. It also requires a second full chunk scan on the server thread, so it is a correctness-first manual integration step rather than a performance optimization. Native code never receives a Minecraft object. Before adding any mutating workload, Topology must define complete per-workload revision coverage and perform all mutations on the owning Minecraft thread.
 
+## Revision coverage
+
+See [Chunk revision coverage contract](CHUNK-REVISION-COVERAGE.md) for the component matrix, mutation-hook requirements, and workload eligibility rules. The current revision token covers block-state IDs only; chunk lifecycle events are not mutation hooks.
+
 ## Validation gates
 
 - Rust tests for pointer validation, alignment, undersized output, dimension overflow, and exact input length.
