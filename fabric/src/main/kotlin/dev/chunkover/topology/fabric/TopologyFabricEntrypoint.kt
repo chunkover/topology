@@ -89,7 +89,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
                                         runCatching {
                                             state.commitProtocol.commitIfCurrent(
                                                 revision = revision,
-                                                currentGeneration = state.chunkGeneration(dimension, chunkX, chunkZ),
+                                                currentGeneration = { state.chunkGeneration(dimension, chunkX, chunkZ) },
                                                 currentBlockStateIds = { FabricChunkSnapshotAdapter.capture(level, chunk) },
                                             ) {
                                                 val nonAirBlocks = summaries.sumOf { it.nonAirBlocks }
