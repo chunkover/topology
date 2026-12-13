@@ -14,6 +14,9 @@ public class ChunkSnapshotRevision(
     public val generation: Long,
     private val blockStateIds: IntArray,
 ) {
+    /** State domains represented by this exact snapshot. */
+    public val coverage: ChunkRevisionCoverage = ChunkRevisionCoverage.BLOCK_STATES_ONLY
+
     init {
         require(generation > 0) { "chunk generation must be positive" }
     }
