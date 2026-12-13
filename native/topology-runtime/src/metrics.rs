@@ -39,20 +39,14 @@ impl WorkerMetrics {
         }
     }
 
-    fn begin_task(&self, worker_index: Option<usize>) {
+    fn begin_task(&self) {
         self.tasks_started.fetch_add(1, Ordering::Relaxed);
-        if let Some(worker) = worker_index.and_then(|index| self.workers.get(index)) {
-            worker.begin_task();
-        }
         let active = self.active_tasks.fetch_add(1, Ordering::Relaxed) + 1;
         self.peak_active_tasks.fetch_max(active, Ordering::Relaxed);
     }
 
-    fn finish_task(&self, elapsed_ns: u64, panicked: bool, worker_index: Option<usize>) {
+    fn finish_task(&self, elapsed_ns: u64, panicked: bool) {
         self.active_tasks.fetch_sub(1, Ordering::Relaxed);
-        if let Some(worker) = worker_index.and_then(|index| self.workers.get(index)) {
-            worker.finish_task(elapsed_ns, panicked);
-        }
         self.total_task_time_ns.fetch_add(elapsed_ns, Ordering::Relaxed);
         self.max_task_time_ns.fetch_max(elapsed_ns, Ordering::Relaxed);
         if panicked {
@@ -115,18 +109,22 @@ impl SchedulerMetrics {
         }
     }
 
-    fn begin_task(&self) {
+    fn begin_task(&self, worker_index: Option<usize>) {
         self.tasks_started.fetch_add(1, Ordering::Relaxed);
+        if let Some(worker) = worker_index.and_then(|index| self.workers.get(index)) {
+            worker.begin_task();
+        }
         let active = self.active_tasks.fetch_add(1, Ordering::Relaxed) + 1;
         self.peak_active_tasks.fetch_max(active, Ordering::Relaxed);
     }
 
-    fn finish_task(&self, elapsed_ns: u64, panicked: bool) {
+    fn finish_task(&self, elapsed_ns: u64, panicked: bool, worker_index: Option<usize>) {
         self.active_tasks.fetch_sub(1, Ordering::Relaxed);
-        self.total_task_time_ns
-            .fetch_add(elapsed_ns, Ordering::Relaxed);
-        self.max_task_time_ns
-            .fetch_max(elapsed_ns, Ordering::Relaxed);
+        if let Some(worker) = worker_index.and_then(|index| self.workers.get(index)) {
+            worker.finish_task(elapsed_ns, panicked);
+        }
+        self.total_task_time_ns.fetch_add(elapsed_ns, Ordering::Relaxed);
+        self.max_task_time_ns.fetch_max(elapsed_ns, Ordering::Relaxed);
         if panicked {
             self.tasks_panicked.fetch_add(1, Ordering::Relaxed);
         } else {
