@@ -1,0 +1,13 @@
+[package]
+name = "topology-abi"
+version = "0.1.0"
+description = "Narrow scalar C ABI for the Topology native runtime"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+topology-runtime = { path = "../topology-runtime" }
