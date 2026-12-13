@@ -195,7 +195,7 @@ pub extern "C" fn topology_chunk_summarize(
             Some(count) if count <= u32::MAX as usize => count,
             _ => return STATUS_INVALID_ARGUMENT,
         };
-        if block_count as usize != expected || output_capacity as usize < columns {
+        if width > u16::MAX as u32 || depth > u16::MAX as u32 || height > u16::MAX as u32\n            || min_y.checked_add(height.saturating_sub(1) as i32).is_none() {\n            return STATUS_INVALID_ARGUMENT;\n        }\n        if block_count as usize != expected || output_capacity as usize < columns {
             return STATUS_INVALID_ARGUMENT;
         }
         if (block_state_ids as usize) % mem::align_of::<u32>() != 0
@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn rejects_bad_snapshot_lengths_and_overlapping_buffers() {
         let mut buffer = [0_u32; 16];
-        assert_eq!(topology_chunk_summarize(buffer.as_ptr(), 3, 2, 1, 2, 0, buffer.as_mut_ptr().cast(), 2), STATUS_INVALID_ARGUMENT);
+        assert_eq!(topology_chunk_summarize(buffer.as_ptr(), 4, 2, 1, 2, 0, buffer.as_mut_ptr().cast(), 2), STATUS_INVALID_ARGUMENT);
         let mut output = [TopologyColumnSummary { x: 0, z: 0, top_y: 0, has_top: 0, non_air_blocks: 0 }; 2];
         assert_eq!(topology_chunk_summarize(buffer.as_ptr(), 3, 2, 1, 2, 0, output.as_mut_ptr(), 2), STATUS_INVALID_ARGUMENT);
         assert_eq!(topology_chunk_summarize(buffer.as_ptr(), 4, 2, 1, 2, 0, output.as_mut_ptr(), 1), STATUS_INVALID_ARGUMENT);
