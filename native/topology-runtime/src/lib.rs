@@ -1,19 +1,103 @@
-//! Topology's native runtime foundation.
-//!
-//! The runtime currently provides a dependency graph and a bounded Rayon
-//! executor for independent, caller-owned tasks. It does not access Minecraft
-//! objects or make arbitrary game callbacks safe for concurrent execution.
+# Runtime and scheduling
 
-mod cancellation;
-mod epoch;
-mod lifecycle;
-mod resource;
-mod scheduler;
-mod task_graph;
+## Purpose
 
-pub use cancellation::CancellationToken;
-pub use epoch::{EpochDomain, EpochError, EpochToken};
-pub use lifecycle::{DimensionContext, LifecycleError, WorldContext};
-pub use resource::{Resource, ResourceAccessError, TaskContext};
-pub use scheduler::{ContextTask, DeterministicExecutor, Scheduler, SchedulerError};
-pub use task_graph::{AccessMode, ResourceId, TaskAccess, TaskGraph, TaskGraphError, TaskId};
+The native runtime is the performance core of Topology. It provides bounded task execution, dependency-aware scheduling, work distribution, and selected native kernels. It does not make arbitrary Minecraft callbacks safe to run concurrently.
+
+## Proposed components
+
+- **Executor:** owns worker lifecycle, task admission, shutdown, and backpressure.
+- **Task graph:** represents tasks and their read/write dependencies.
+- **Work distribution:** balances independent tasks; work stealing is a candidate strategy.
+- **Priority and budgets:** distinguish latency-sensitive client work from throughput-oriented background work.
+- **Ownership manager:** tracks exclusive or shared access to data partitions.
+- **Batch interface:** minimizes JVM/native boundary crossings.
+- **Diagnostics:** queue depth, task duration, wait time, worker utilization, and failures.
+
+## Implemented initial executor
+
+The current Rust crate exposes a deterministic task graph and a bounded Rayon worker pool.
+
+- `TaskGraph::execution_levels` groups tasks into deterministic waves. Every prerequisite of a task is in an earlier wave, and conflicting declared resource accesses are separated into different waves.
+- `TaskAccess` declares per-resource read or write access using opaque `ResourceId` values. Read/read is compatible; any access involving a write conflicts. If one task declares both read and write for a resource, write takes precedence.
+- Conflict handling is deterministic and conservative: ready tasks are considered in ascending task-ID order, and a conflicting task is deferred to a later wave.
+- `Scheduler::execute_graph` accepts one `FnOnce` closure per graph task, validates the closure set before starting, executes each wave in parallel, and waits for that wave before advancing.
+- `Scheduler::execute_batch` remains available for independent homogeneous-result batches and returns `Result` so it can reject submissions after shutdown.
+- `DeterministicExecutor` executes the same validated graph waves serially in task-ID order. It provides a reproducible reference path for tests and debugging; it is not intended as the production throughput path.
+- `Resource<T>` stores protected data behind an `RwLock` and exposes reads/writes only when a task supplies the matching `TaskContext` capability. Context-aware graph tasks receive permissions derived from their declarations; each context owns an immutable snapshot of its task's access declaration. The context is deliberately !Send, so it cannot be moved into detached cross-thread work after the scheduler considers the task complete.
+- The context-aware API is opt-in. The original closure-only graph API remains available for generic tasks and does not enforce resource capabilities. The resource API protects access made through `Resource`; it cannot police unrelated aliases, interior-mutability handles embedded in T, or external state. Prefer moving owned data into Resource and avoid alternate mutable aliases.
+- `TaskGraph::scheduling_dependencies` derives a stable acyclic dependency plan by adding serialization edges for conflicting access declarations without reversing original prerequisite order.
+- `Scheduler::execute_graph_dynamic` submits ready closure-only tasks to the scheduler's persistent, bounded Rayon pool. `Scheduler::execute_graph_dynamic_with_context` provides the same ready-queue behavior for `ContextTask` closures and constructs each `TaskContext` from that task's graph-owned access declaration inside a task submitted to the persistent Rayon pool. Its cancellable variant, `execute_graph_dynamic_with_context_cancellable`, exposes the shared cooperative cancellation signal through `TaskContext::is_cancelled()`. The coordinator waits outside the pool, so even a one-worker scheduler can make progress. It dispatches newly-ready dependents as soon as their prerequisites complete, without waiting for unrelated tasks. Both APIs validate the complete task set before dispatch, serialize conflicting declared accesses, and return observed completion order (which is not deterministic across runs).
+- The caller thread coordinates completion events while Rayon workers execute tasks; no per-invocation OS worker pool is created. Dynamic execution admits at most twice the configured worker count at a time, bounding scheduler-owned in-flight work even when the graph contains a very large ready frontier. Capability contexts own an Arc-backed access snapshot and are !Send to prevent escaping to detached threads. On task panic, no new tasks are submitted and already-running tasks are drained before returning `SchedulerError::TaskPanicked`.
+- Dynamic execution contains task panics and returns `SchedulerError::TaskPanicked`; already-running tasks are allowed to finish, while tasks not yet dispatched are not run. Dynamic dispatch applies a fixed admission window of `2 * worker_count` queued-or-running tasks. The window is refilled as completion events arrive; configurable limits remain unimplemented.
+- `CancellationToken` is a clonable cooperative signal. Linked tokens observe multiple independent sources without coupling ownership. `Scheduler::cancel()` requests scheduler-wide cancellation; both cancellable dynamic graph APIs combine it with the caller-provided token, stop dispatching after cancellation is observed, drain already-submitted work, and return `SchedulerError::Cancelled`. Context-aware level-synchronous tasks also receive a token that observes scheduler-wide cancellation, but that API does not itself abort or change its success result. Tasks must poll `is_cancelled()` and return promptly; arbitrary closures cannot be forcibly interrupted. Batch and closure-only level-synchronous execution remain non-cancellable.
+- `execute_graph` and `execute_graph_with_context` remain level-synchronous APIs. Both closure-only and capability-checked dynamic APIs use the ready queue.
+- Scheduler lifecycle is explicit: `shutdown()` atomically closes admission, requests scheduler-wide cooperative cancellation, and waits for every accepted execution call to finish; repeated calls are safe. Calls begun after shutdown return `SchedulerError::Shutdown` (including batch execution). Cancellation is cooperative and does not forcibly interrupt task closures; non-cancellable work must still return naturally. Calling shutdown from one of the scheduler's own tasks would wait on itself and is unsupported.
+
+This is a generic executor primitive, not a Minecraft integration. Access sets are declarations, not memory protection: the runtime cannot yet enforce that closures only touch declared resources, and it cannot infer hidden reads, writes, aliases, or mod side effects. Empty access sets therefore mean the caller asserts independence from all resources tracked by this graph. Incorrect declarations can still cause data races or semantic bugs.
+
+## Lifecycle epochs and validated commits
+
+- `EpochDomain` represents one lifecycle boundary, such as a world instance or dimension. Work captures an `EpochToken` with `snapshot()` before it starts.
+- Advancing the domain with `advance()` invalidates all previously captured tokens. A token from another domain is not interchangeable, even when numeric generations match.
+- Workers may compute against immutable snapshots, but mutations that publish results must pass through `EpochDomain::commit_if_current` or the equivalent `EpochToken::commit_if_current`. Both check generation while holding the domain lock across the short commit closure. Validation and publication are therefore linearizable against generation advancement.
+- `Scheduler::execute_graph_dynamic_with_context_epoch` and its cancellable counterpart capture one token before dispatch and attach that same generation to every `TaskContext`, including tasks released later. Contexts expose `epoch_generation()`, `epoch_token()`, and `commit_if_current()`. A context without epoch-aware execution has no token and its `commit_if_current` returns `Ok(None)` without running the closure.
+- Epoch-aware execution does not automatically cancel tasks when a domain advances. It lets compute finish while making stale publication fail. Pair it with cooperative cancellation when early termination is desirable. The caller remains responsible for advancing the domain at lifecycle boundaries.
+- Commit closures must remain short and must not call `advance()` on the same domain. A panic inside a commit closure poisons the epoch lock; subsequent operations return `EpochError::Poisoned`.
+- Epochs complement cancellation: cancellation asks work to stop; epochs prevent stale work from publishing even if it did not stop in time. World unload, dimension replacement, and server restart integrations must advance the relevant domain before releasing or replacing state.
+- This primitive does not yet bind tokens to Minecraft objects, automatically cancel task graphs, or protect mutations that bypass `commit_if_current`. Integration code must route externally visible world mutations through validated commits.
+
+## World and dimension lifecycle scopes
+
+- `WorldContext` represents one loaded world instance. Create a new context for each load, even when reopening the same save. It owns a world epoch, a world cancellation source, and a registry of active dimension contexts.
+- `WorldContext::create_dimension` creates a named `DimensionContext`. Empty and duplicate identifiers are rejected. A dimension cancellation token observes both its own local cancellation and cancellation of its parent world.
+- `WorldContext::unload_dimension` removes and closes one dimension. Its local cancellation is signalled and its epoch advances; sibling dimensions remain active.
+- `WorldContext::unload` closes admission for new dimensions, signals world cancellation, advances the world epoch, and closes every registered dimension. It is idempotent. Call it before releasing or replacing world-owned state.
+- A dimension can be closed independently with `DimensionContext::close`. Existing handles remain closed; they are not silently reactivated if a dimension with the same identifier is later created.
+- To submit work for a dimension, pass its cancellation token and epoch domain to `Scheduler::execute_graph_dynamic_with_context_epoch_cancellable`. For world-scoped work, use the world context's corresponding accessors. The scheduler also links its own shutdown/cancellation source.
+- These types are lifecycle primitives only. They do not observe Minecraft unload events, hold Minecraft world objects, serialize access to game state, or automatically submit/cancel work. The future JVM adapter must call unload methods at the correct game lifecycle boundary and route task publication through the supplied epoch-aware `TaskContext`.
+
+Example dimension-scoped submission:
+
+```rust
+let epoch = dimension.epoch_domain();
+let cancellation = dimension.cancellation_token();
+scheduler.execute_graph_dynamic_with_context_epoch_cancellable(
+    &graph,
+    tasks,
+    cancellation,
+    &epoch,
+)?;
+```
+
+## Rayon
+
+Rayon is a strong candidate for data-parallel Rust workloads and scoped parallel iterators. It should not be treated as the complete game scheduler. Minecraft tasks have ordering, ownership, latency, and lifecycle constraints that need a higher-level model. The runtime may use Rayon internally for kernels whose input/output boundaries are explicit.
+
+## Scheduling model
+
+A task should declare:
+- the data it reads;
+- the data it writes;
+- the partition or resource it owns;
+- prerequisites and ordering constraints;
+- whether it is latency-sensitive;
+- cancellation and failure behavior.
+
+The scheduler may run tasks concurrently only when their declared access sets do not conflict and required dependencies have completed. The level-synchronous APIs conservatively separate conflicts into waves; the dynamic API encodes the same conflict ordering as additional DAG edges and releases work as soon as possible. The context-aware API adds capability checks and per-resource read/write locks for Resource values, but this is not a universal ownership system for arbitrary Minecraft objects. Unknown or legacy operations stay on the established serialized execution path.
+
+## Region scheduling
+
+Spatial regions are a useful first ownership strategy, inspired by regionized server designs. They are not a universal solution: entities can cross boundaries, redstone and fluids can span boundaries, and mods may access global state. Boundary interactions need explicit handoff, ordering, or serialized handling. Region size and scheduling policy must be measured rather than hard-coded as universally optimal.
+
+## Tick semantics
+
+Minecraft's tick behavior is observable. Parallel execution must preserve required happens-before relationships and avoid exposing partially updated state. The project will document any intentional semantic differences. Deterministic ordering is preferred when it does not erase the benefit of parallelism.
+
+## Client scheduling
+
+Client work has frame deadlines and responsiveness constraints. The scheduler must distinguish frame-critical tasks from background preparation and must never let background saturation starve input, rendering submission, or networking.
+
+## Resource management
+
+Worker count should be configurable and bounded. Defaults should account for the JVM, integrated server, rendering, operating-system work, and available processors rather than blindly creating one worker per reported logical CPU. Shutdown, world unload, dimension change, and server stop must cancel or drain tasks safely.
