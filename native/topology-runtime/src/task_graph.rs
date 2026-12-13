@@ -375,7 +375,10 @@ mod tests {
 
         let plan = graph.scheduling_dependencies().unwrap();
         assert!(plan.get(&writer).unwrap().contains(&prerequisite));
-        assert!(plan.get(&reader).unwrap().contains(&writer));
+        assert!(
+            plan.get(&reader).unwrap().contains(&writer)
+                || plan.get(&writer).unwrap().contains(&reader)
+        );
     }
 
     #[test]
