@@ -54,7 +54,7 @@ The Rust side owns native scheduling machinery and selected computational kernel
 
 ### Minecraft adapters
 
-Version-specific code isolates mappings, internal method signatures, lifecycle hooks, and changes in Minecraft internals. Core scheduling code must not depend directly on game classes. The loader defines a version-neutral RuntimeBridge lifecycle contract and RuntimeLifecycle coordinator. The Fabric 26.4 server-side adapter forwards server-level and chunk lifecycle events using identifiers and coordinates. This is lifecycle wiring only: no Minecraft game data is currently snapshotted into native memory.
+Version-specific code isolates mappings, internal method signatures, lifecycle hooks, and changes in Minecraft internals. Core scheduling code must not depend directly on game classes. The loader defines a version-neutral RuntimeBridge lifecycle contract and RuntimeLifecycle coordinator. The Fabric 26.4 server-side adapter forwards server-level and chunk lifecycle events using identifiers and coordinates. The opt-in `/topology analyze-chunk` path additionally copies a bounded block-state ID snapshot on the server thread for detached native read-only computation. It does not provide general mutation hooks or broad game-data coverage; see [Chunk revision coverage](interop/CHUNK-REVISION-COVERAGE.md).
 
 ## Execution boundary
 
