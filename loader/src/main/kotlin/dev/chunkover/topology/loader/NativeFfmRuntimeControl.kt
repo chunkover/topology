@@ -38,7 +38,12 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeApi, Auto
         checkOpen()
         val summaries = bindings.summarizeChunk(blockStateIds, width, depth, height, minY)
         return summaries.map {
-            NativeChunkColumnSummary(it.x, it.z, if (it.hasTop) it.topY else null, it.nonAirBlocks)
+            NativeChunkColumnSummary(
+                x = it.x,
+                z = it.z,
+                topNonAirY = if (it.hasTop) it.topY else null,
+                nonAirBlocks = it.nonAirBlocks,
+            )
         }
     }
 
@@ -187,7 +192,14 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeApi, Auto
 }
 
 /** A stable ABI status returned by a native control operation. */
-public data class NativeChunkColumnSummary(\n    public val x: Int,\n    public val z: Int,\n    public val topNonAirY: Int?,\n    public val nonAirBlocks: Long,\n)\n\npublic class NativeRuntimeStatusException(
+public data class NativeChunkColumnSummary(
+    public val x: Int,
+    public val z: Int,
+    public val topNonAirY: Int?,
+    public val nonAirBlocks: Long,
+)
+
+public class NativeRuntimeStatusException(
     public val operation: String,
     public val status: Int,
 ) : IllegalStateException("Topology native $operation failed with ABI status $status")
