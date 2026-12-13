@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "topology",
+  "version": "${version}",
+  "name": "Topology",
+  "description": "A parallel runtime foundation for Minecraft Java Edition.",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.chunkover.topology.fabric.TopologyFabricEntrypoint"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.4",
+    "java": ">=25",
+    "fabric-api": ">=0.169.3"
+  }
+}
