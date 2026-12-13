@@ -178,6 +178,24 @@ class OwnerThreadCommitProtocolTest {
     }
 
     @Test
+    fun propagatesAdditionalRevisionFailureWithoutRunningCommit() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val revision = ChunkSnapshotRevision(1, intArrayOf(7))
+        var commits = 0
+
+        assertFailsWith<IllegalStateException> {
+            protocol.commitIfCurrent(
+                revision = revision,
+                currentGeneration = { 1 },
+                currentBlockStateIds = { intArrayOf(7) },
+                additionalRevisionIsCurrent = { error("revision capture failed") },
+                operation = { commits++ },
+            )
+        }
+        assertEquals(0, commits)
+    }
+
+    @Test
     fun propagatesCommitFailureWithoutReportingSuccess() {
         val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
         val revision = ChunkSnapshotRevision(1, intArrayOf(7))
