@@ -22,7 +22,19 @@ Potential compatibility targets, in a staged order, are:
 3. NeoForge.
 4. Forge.
 
-This is a proposed investigation order, not a promise or a finalized commitment. The first concrete target should be selected after evaluating technical feasibility, ecosystem value, licensing, and maintenance burden. Compatibility may be implemented through adapters, remapping, or loader integration; it must not rely on pretending that different loader APIs are identical.
+The first concrete development target is now Minecraft 26.4 with Fabric Loader 0.20.1 and Fabric API 0.169.3+26.4, using Mojang's unobfuscated names. The initial Fabric adapter is dedicated-server lifecycle-only: it forwards server-level and chunk load/unload notifications into Topology's lifecycle registry. It does not yet load arbitrary Fabric mods, provide Fabric API compatibility, hook client events, or make legacy callbacks parallel-safe. Quilt, NeoForge, and Forge remain future investigations. Compatibility may be implemented through adapters, remapping, or loader integration; it must not rely on pretending that different loader APIs are identical.
+
+## Current development matrix
+
+| Component | Initial target | Current integration level |
+|---|---|---|
+| Minecraft | 26.4 | Version-specific compilation target |
+| Java | 25+ | Build/runtime baseline |
+| Fabric Loader | 0.20.1 | Mod entrypoint dependency |
+| Fabric API | 0.169.3+26.4 | Server lifecycle and chunk events |
+| Environment | Dedicated server | Lifecycle forwarding only; no parallel game-state access |
+
+This matrix is a development target, not a stable compatibility promise. Client and integrated-server hooks have not been implemented.
 
 ## Compatibility levels
 
