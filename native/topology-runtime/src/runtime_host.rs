@@ -6,7 +6,7 @@
 //! policy implicitly.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::{Scheduler, SchedulerError};
 
@@ -51,7 +51,7 @@ impl From<SchedulerError> for RuntimeHostError {
 }
 
 struct RuntimeEntry {
-    scheduler: Scheduler,
+    scheduler: Arc<Scheduler>,
 }
 
 struct HostState {
@@ -84,7 +84,7 @@ impl RuntimeHost {
             return Err(RuntimeHostError::InvalidWorkerCount);
         }
         // Build outside the registry lock: pool creation may be relatively expensive.
-        let scheduler = Scheduler::new(worker_count)?;
+        let scheduler = Arc::new(Scheduler::new(worker_count)?);
         let mut state = self.state.lock().map_err(|_| RuntimeHostError::Poisoned)?;
         let raw = state.next_handle;
         state.next_handle = raw.checked_add(1).ok_or(RuntimeHostError::HandleSpaceExhausted)?;
@@ -98,12 +98,17 @@ impl RuntimeHost {
         handle: RuntimeHandle,
         operation: impl FnOnce(&Scheduler) -> T,
     ) -> Result<T, RuntimeHostError> {
-        let state = self.state.lock().map_err(|_| RuntimeHostError::Poisoned)?;
-        let entry = state
-            .runtimes
-            .get(&handle)
-            .ok_or(RuntimeHostError::UnknownHandle(handle))?;
-        Ok(operation(&entry.scheduler))
+        let scheduler = {
+            let state = self.state.lock().map_err(|_| RuntimeHostError::Poisoned)?;
+            Arc::clone(
+                &state
+                    .runtimes
+                    .get(&handle)
+                    .ok_or(RuntimeHostError::UnknownHandle(handle))?
+                    .scheduler,
+            )
+        };
+        Ok(operation(&scheduler))
     }
 
     pub fn cancel(&self, handle: RuntimeHandle) -> Result<(), RuntimeHostError> {
