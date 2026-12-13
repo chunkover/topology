@@ -632,6 +632,34 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_executor_bounds_in_flight_admission() {
+        use std::thread;
+        use std::time::Duration;
+
+        let scheduler = Scheduler::new(2).unwrap();
+        let mut graph = TaskGraph::new();
+        let running = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>> = BTreeMap::new();
+
+        for _ in 0..32 {
+            let id = graph.add_task();
+            let running = Arc::clone(&running);
+            let peak = Arc::clone(&peak);
+            tasks.insert(id, Box::new(move || {
+                let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(now, Ordering::SeqCst);
+                thread::sleep(Duration::from_millis(2));
+                running.fetch_sub(1, Ordering::SeqCst);
+            }));
+        }
+
+        scheduler.execute_graph_dynamic(&graph, tasks).unwrap();
+        assert!(peak.load(Ordering::SeqCst) <= scheduler.worker_count() * 2);
+        assert!(peak.load(Ordering::SeqCst) > 1);
+    }
+
+    #[test]
     fn rejects_zero_workers() {
         assert!(matches!(
             Scheduler::new(0),
