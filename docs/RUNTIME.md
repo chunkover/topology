@@ -70,6 +70,27 @@ scheduler.execute_graph_dynamic_with_context_epoch_cancellable(
 )?;
 ```
 
+## Chunk lifecycle and access declarations
+
+- `ChunkId` identifies a chunk by dimension identifier and signed chunk coordinates. Coordinates are not restricted to non-negative values.
+- `ChunkContext::new(&DimensionContext, x, z)` creates a chunk-scoped lifecycle handle only while its parent dimension is active. The handle owns a chunk epoch, a local cancellation source, and a unique opaque access resource ID.
+- A chunk cancellation token observes both local chunk unload and parent-dimension/world cancellation. Calling `ChunkContext::unload` signals local cancellation and advances the chunk epoch; repeated unload calls are safe.
+- Use `chunk.access_resource_id()` with `TaskAccess::read` or `TaskAccess::write` to declare scheduling conflicts for tasks that operate on that chunk. Distinct chunk contexts receive distinct resource IDs, so independent chunks can remain eligible for parallel execution.
+- This is an explicit scheduling declaration, not automatic ownership enforcement. It does not register chunks in a dimension-wide map, detect duplicate handles for the same coordinates, intercept Minecraft chunk access, or prove that cross-chunk operations are safe. Callers must keep one authoritative context per loaded chunk and declare every relevant cross-chunk/global resource as well.
+- Chunk-scoped publication should use the chunk epoch. Work that also depends on the dimension lifetime should additionally use the dimension epoch (or dimension cancellation token); a chunk epoch alone does not represent every parent lifecycle boundary.
+
+Example:
+
+```rust
+let chunk = ChunkContext::new(&dimension, chunk_x, chunk_z)?;
+let chunk_resource = chunk.access_resource_id();
+let mut access = TaskAccess::new();
+access.write(chunk_resource);
+// Add this access declaration to the task before scheduling it.
+```
+
+These primitives are not connected to Minecraft's chunk load/unload callbacks yet.
+
 ## Rayon
 
 Rayon is a strong candidate for data-parallel Rust workloads and scoped parallel iterators. It should not be treated as the complete game scheduler. Minecraft tasks have ordering, ownership, latency, and lifecycle constraints that need a higher-level model. The runtime may use Rayon internally for kernels whose input/output boundaries are explicit.
