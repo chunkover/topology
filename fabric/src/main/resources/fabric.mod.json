@@ -14,6 +14,7 @@
     "fabricloader": ">=0.20.1",
     "minecraft": "26.4",
     "java": ">=25",
-    "fabric-api": ">=0.169.3"
+    "fabric-api": ">=0.169.3",
+    "fabric-language-kotlin": ">=1.14.4+kotlin.2.5.0"
   }
 }
