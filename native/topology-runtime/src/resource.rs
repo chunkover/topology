@@ -38,7 +38,7 @@ impl std::error::Error for ResourceAccessError {}
 ///
 /// A context only authorizes access through Resource methods. It does not
 /// protect data that a task accesses through some other alias or API.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct TaskContext<'a> {
     access: &'a TaskAccess,
 }
