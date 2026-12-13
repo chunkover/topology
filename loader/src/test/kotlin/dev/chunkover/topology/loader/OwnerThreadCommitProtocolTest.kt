@@ -206,6 +206,55 @@ class OwnerThreadCommitProtocolTest {
     }
 
     @Test
+    fun compositeRevisionCombinesGuardsWithoutIncreasingCoverage() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val base = ChunkSnapshotRevision(1, intArrayOf(7))
+        var commits = 0
+        var secondGuardCalls = 0
+        val composite = CompositeChunkRevision.of(base)
+            .withSupplementalCheck { true }
+            .withSupplementalCheck { secondGuardCalls++; false }
+
+        assertEquals(
+            setOf(ChunkRevisionComponent.BLOCK_ENTITIES),
+            composite.coverage.missingFor(setOf(
+                ChunkRevisionComponent.BLOCK_STATES,
+                ChunkRevisionComponent.BLOCK_ENTITIES,
+            )),
+        )
+
+        val result = protocol.commitIfCurrent(
+            composite,
+            currentGeneration = { 1 },
+            currentBlockStateIds = { intArrayOf(7) },
+            operation = { commits++ },
+        )
+
+        assertEquals(OwnerThreadCommitResult.STALE, result)
+        assertEquals(1, secondGuardCalls)
+        assertEquals(0, commits)
+    }
+
+    @Test
+    fun compositeRevisionChecksAllSupplementalGuardsBeforeCommit() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val composite = CompositeChunkRevision.of(ChunkSnapshotRevision(2, intArrayOf(4)))
+            .withSupplementalCheck { true }
+            .withSupplementalCheck { true }
+        var commits = 0
+
+        val result = protocol.commitIfCurrent(
+            composite,
+            currentGeneration = { 2 },
+            currentBlockStateIds = { intArrayOf(4) },
+            operation = { commits++ },
+        )
+
+        assertEquals(OwnerThreadCommitResult.COMMITTED, result)
+        assertEquals(1, commits)
+    }
+
+    @Test
     fun propagatesAdditionalRevisionFailureWithoutRunningCommit() {
         val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
         val revision = ChunkSnapshotRevision(1, intArrayOf(7))
