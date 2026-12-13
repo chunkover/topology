@@ -6,12 +6,14 @@
 
 mod cancellation;
 mod epoch;
+mod lifecycle;
 mod resource;
 mod scheduler;
 mod task_graph;
 
 pub use cancellation::CancellationToken;
 pub use epoch::{EpochDomain, EpochError, EpochToken};
+pub use lifecycle::{DimensionContext, LifecycleError, WorldContext};
 pub use resource::{Resource, ResourceAccessError, TaskContext};
 pub use scheduler::{ContextTask, DeterministicExecutor, Scheduler, SchedulerError};
 pub use task_graph::{AccessMode, ResourceId, TaskAccess, TaskGraph, TaskGraphError, TaskId};
