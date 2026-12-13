@@ -23,11 +23,13 @@ A workload must declare all revision components it depends on. The commit gate r
 
 The current block-state capture uses the Minecraft chunk's block-state access path and copies primitive raw IDs. It does not retain a live chunk reference in native code.
 
-## Composite revision tokens
+## Composite revision tokens and trusted providers
 
-`CompositeChunkRevision` groups the authoritative `ChunkSnapshotRevision` with zero or more supplemental invalidation predicates. The commit protocol evaluates these predicates in the same owner-thread validation window as the base block-state snapshot. A false predicate rejects publication as `STALE`; a thrown exception aborts the attempt and is propagated without running the operation.
+`CompositeChunkRevision` groups trusted revision providers with zero or more supplemental invalidation predicates. The provider contract (`ChunkRevisionProvider`) is sealed and module-internal, so external callers cannot implement a provider that claims arbitrary component coverage. The only implementation today is `BlockStateRevisionProvider`, which delegates to the exact `ChunkSnapshotRevision` generation and full-array comparison.
 
-The composite's coverage is exactly the base token's coverage. Supplemental predicates cannot add components, satisfy `BLOCK_ENTITIES`, or make an unsupported workload eligible. This is intentionally a composition mechanism for conservative invalidation checks, not yet a general multi-provider revision bundle. A future provider must supply its own immutable token, audited write coverage, deterministic revalidation, and tests before it can contribute coverage.
+The commit protocol evaluates provider validation and supplemental predicates in the same owner-thread validation window. A false predicate rejects publication as `STALE`; a thrown exception aborts the attempt and is propagated without running the operation.
+
+Coverage is derived from the components reported by trusted providers. Supplemental predicates cannot add components, satisfy `BLOCK_ENTITIES`, or make an unsupported workload eligible. This is now a provider-based composition boundary, but it is not yet a multi-domain revision bundle: only block states have a concrete provider. A future provider must pair an immutable typed token with audited write coverage, deterministic owner-thread revalidation, and mutation-path tests before it can contribute coverage.
 
 ## Block-entity lifecycle audit (Minecraft 26.4 / Fabric API 0.169.3+26.4)
 
