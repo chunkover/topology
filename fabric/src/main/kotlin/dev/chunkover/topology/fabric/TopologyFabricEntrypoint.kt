@@ -378,11 +378,12 @@ public class TopologyFabricEntrypoint : ModInitializer {
 
         override fun close() {
             if (!closed.compareAndSet(false, true)) return
+            // Do not destroy the native runtime while any JVM worker may still
+            // be inside an FFM downcall. A failed worker drain intentionally
+            // leaves the native runtime open rather than risking use-after-close.
+            workloadCoordinator.close()
             var failure: Throwable? = null
-            runCatching { workloadCoordinator.close() }.onFailure { failure = it }
-            runCatching { lifecycle.close() }.onFailure { next ->
-                if (failure == null) failure = next else failure?.addSuppressed(next)
-            }
+            runCatching { lifecycle.close() }.onFailure { failure = it }
             generations.clear()
             blockEntityLifecycleEpochs.clear()
             failure?.let { throw IllegalStateException("failed to close Topology server state", it) }
