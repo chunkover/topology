@@ -1,4 +1,6 @@
 use crate::{AccessMode, ResourceId, TaskAccess};
+use std::marker::PhantomData;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
@@ -41,11 +43,17 @@ impl std::error::Error for ResourceAccessError {}
 #[derive(Debug)]
 pub struct TaskContext {
     access: Arc<TaskAccess>,
+    // A capability must remain on the task's worker and cannot be moved into
+    // detached cross-thread work after the scheduler considers the task done.
+    _not_send: PhantomData<Rc<()>>,
 }
 
 impl TaskContext {
     pub(crate) fn new(access: Arc<TaskAccess>) -> Self {
-        Self { access }
+        Self {
+            access,
+            _not_send: PhantomData,
+        }
     }
 
     fn permits_read(&self, id: ResourceId) -> bool {
