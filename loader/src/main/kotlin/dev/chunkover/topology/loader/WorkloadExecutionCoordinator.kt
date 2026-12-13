@@ -176,8 +176,11 @@ public class WorkloadExecutionCoordinator(
                             }
                         } catch (failure: Throwable) {
                             task.fail(failure)
-                            runCatching { onFailure(failure) }
-                                .onFailure(failure::addSuppressed)
+                            try {
+                                onFailure(failure)
+                            } catch (callbackFailure: Throwable) {
+                                failure.addSuppressed(callbackFailure)
+                            }
                         } finally {
                             permits.release()
                         }
