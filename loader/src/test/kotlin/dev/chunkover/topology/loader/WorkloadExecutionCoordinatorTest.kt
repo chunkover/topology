@@ -1,0 +1,155 @@
+package dev.chunkover.topology.loader
+
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class WorkloadExecutionCoordinatorTest {
+    private fun definition(
+        computer: WorkloadComputer<Int, Int> = WorkloadComputer { it * 2 },
+    ) = WorkloadDefinition(
+        descriptor = WorkloadDescriptor(
+            id = "topology.test-workload",
+            requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
+            determinism = WorkloadDeterminism.BITWISE,
+        ),
+        snapshotProvider = WorkloadSnapshotProvider<Int, Int> { context ->
+            WorkloadCapture(
+                context,
+                CompositeChunkRevision.of(
+                    ChunkSnapshotRevision(1, intArrayOf(context)),
+                ),
+            )
+        },
+        computer = computer,
+    )
+
+    @Test
+    fun computesOffThreadAndPublishesOnlyWhenOwnerDrains() {
+        val owner = Thread.currentThread()
+        val computed = CountDownLatch(1)
+        val published = mutableListOf<Int>()
+        val coordinator = WorkloadExecutionCoordinator(owner, workerCount = 1, queueCapacity = 2)
+        try {
+            val result = coordinator.submit(
+                definition(WorkloadComputer {
+                    computed.countDown()
+                    it * 3
+                }),
+                context = 7,
+                isCurrent = { true },
+                publish = published::add,
+            )
+            val accepted = assertIs<WorkloadSubmission.Accepted<Int>>(result)
+            assertTrue(computed.await(5, TimeUnit.SECONDS))
+            assertEquals(WorkloadTaskState.COMPLETED, accepted.task.state)
+            assertEquals(emptyList(), published)
+            assertEquals(1, coordinator.drainCompletions())
+            assertEquals(listOf(21), published)
+            assertEquals(WorkloadTaskState.PUBLISHED, accepted.task.state)
+        } finally {
+            coordinator.close()
+        }
+    }
+
+    @Test
+    fun staleResultsAreDiscardedOnOwnerThread() {
+        val computed = CountDownLatch(1)
+        val published = mutableListOf<Int>()
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), 1, 1)
+        try {
+            val result = coordinator.submit(
+                definition(WorkloadComputer {
+                    computed.countDown()
+                    it + 1
+                }),
+                9,
+                isCurrent = { false },
+                publish = published::add,
+            )
+            val task = assertIs<WorkloadSubmission.Accepted<Int>>(result).task
+            assertTrue(computed.await(5, TimeUnit.SECONDS))
+            coordinator.drainCompletions()
+            assertEquals(WorkloadTaskState.STALE, task.state)
+            assertEquals(emptyList(), published)
+        } finally {
+            coordinator.close()
+        }
+    }
+
+    @Test
+    fun rejectsSubmissionWhenOutstandingCapacityIsExhausted() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), 1, 1)
+        try {
+            val blocking = definition(WorkloadComputer {
+                started.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                it
+            })
+            val first = coordinator.submit(blocking, 1, { true }, {})
+            assertIs<WorkloadSubmission.Accepted<Int>>(first)
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            assertEquals(
+                WorkloadSubmission.SATURATED,
+                coordinator.submit(definition(), 2, { true }, {}),
+            )
+        } finally {
+            release.countDown()
+            coordinator.close()
+        }
+    }
+
+    @Test
+    fun rejectsCaptureFromNonOwnerThread() {
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), 1, 1)
+        try {
+            val failure = AtomicReference<Throwable?>()
+            val thread = Thread {
+                try {
+                    coordinator.submit(definition(), 1, { true }, {})
+                } catch (error: Throwable) {
+                    failure.set(error)
+                }
+            }
+            thread.start()
+            thread.join()
+            assertIs<IllegalStateException>(failure.get())
+        } finally {
+            coordinator.close()
+        }
+    }
+
+    @Test
+    fun cancellationBeforeExecutionSkipsComputation() {
+        val computed = CountDownLatch(1)
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), 1, 1)
+        try {
+            val result = coordinator.submit(
+                definition(WorkloadComputer {
+                    computed.countDown()
+                    it
+                }),
+                3,
+                { true },
+                {},
+            )
+            val task = assertIs<WorkloadSubmission.Accepted<Int>>(result).task
+            task.requestCancellation()
+            // A queued cancellation is cooperative; the worker dequeues and skips it.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (task.state != WorkloadTaskState.CANCELLED && System.nanoTime() < deadline) {
+                Thread.yield()
+            }
+            assertEquals(WorkloadTaskState.CANCELLED, task.state)
+            assertEquals(1L, computed.count)
+        } finally {
+            coordinator.close()
+        }
+    }
+}
