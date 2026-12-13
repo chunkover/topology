@@ -160,7 +160,10 @@ pub extern "C" fn topology_chunk_unload(runtime: u64, dimension: u64, x: i32, z:
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_dimension_destroy(runtime: u64, world: u64, dimension: u64) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
-        let runtime = match decode_runtime(runtime) { Ok(v) => v, Err(s) => return s };
+        let runtime = match decode_runtime(runtime) {
+            Ok(v) => v,
+            Err(s) => return s,
+        };
         if !valid_child_handle(world) || !valid_child_handle(dimension) {
             return STATUS_INVALID_ARGUMENT;
         }
@@ -208,7 +211,10 @@ pub extern "C" fn topology_runtime_cancel(handle: u64) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_runtime_destroy(handle: u64) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
-        let handle = match decode_runtime(handle) { Ok(v) => v, Err(s) => return s };
+        let handle = match decode_runtime(handle) {
+            Ok(v) => v,
+            Err(s) => return s,
+        };
         process_runtime_host()
             .destroy(handle)
             .map_or_else(status_for_error, |_| STATUS_OK)
