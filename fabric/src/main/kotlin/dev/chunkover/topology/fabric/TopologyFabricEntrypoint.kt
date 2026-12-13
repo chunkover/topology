@@ -79,15 +79,24 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         val chunkX = chunk.pos.x
                         val chunkZ = chunk.pos.z
                         val submission = try {
-                            state.submitChunkSummary(level, chunk, dimension) { summaries ->
-                                val nonAirBlocks = summaries.sumOf { it.nonAirBlocks }
-                                val highestBlockY = summaries.mapNotNull { it.topNonAirY }.maxOrNull()
-                                val highestText = highestBlockY?.toString() ?: "none"
-                                context.source.sendSuccess(
-                                    { Component.literal("Topology asynchronously processed chunk " + chunk.pos + ": " + nonAirBlocks + " non-air blocks; highest Y=" + highestText) },
-                                    false,
-                                )
-                            }
+                            state.submitChunkSummary(
+                                level = level,
+                                chunk = chunk,
+                                dimension = dimension,
+                                publish = { summaries ->
+                                    val nonAirBlocks = summaries.sumOf { it.nonAirBlocks }
+                                    val highestBlockY = summaries.mapNotNull { it.topNonAirY }.maxOrNull()
+                                    val highestText = highestBlockY?.toString() ?: "none"
+                                    context.source.sendSuccess(
+                                        { Component.literal("Topology asynchronously processed chunk " + chunk.pos + ": " + nonAirBlocks + " non-air blocks; highest Y=" + highestText) },
+                                        false,
+                                    )
+                                },
+                                onFailure = { failure ->
+                                    LOGGER.log(Level.WARNING, "Topology chunk workload failed", failure)
+                                    context.source.sendFailure(Component.literal("Topology chunk computation failed"))
+                                },
+                            )
                         } catch (failure: Throwable) {
                             LOGGER.log(Level.WARNING, "Unable to capture or submit Topology chunk workload", failure)
                             context.source.sendFailure(Component.literal("Topology could not submit the chunk workload"))
@@ -321,6 +330,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             chunk: LevelChunk,
             dimension: String,
             publish: (List<dev.chunkover.topology.loader.NativeChunkColumnSummary>) -> Unit,
+            onFailure: (Throwable) -> Unit = {},
         ): WorkloadSubmission<List<dev.chunkover.topology.loader.NativeChunkColumnSummary>> {
             check(!closed.get()) { "Topology server runtime is closing" }
             // Read Minecraft metadata on the owner thread. Worker computation
@@ -372,6 +382,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
                     result == OwnerThreadCommitResult.COMMITTED
                 },
                 publish = publish,
+                onFailure = onFailure,
             )
         }
 
