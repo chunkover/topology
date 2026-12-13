@@ -1,9 +1,11 @@
 package dev.chunkover.topology.fabric;
 
 import java.lang.reflect.Method;
+import java.util.Set;
 
 import dev.chunkover.topology.loader.BlockEntityMembershipRevision;
 import dev.chunkover.topology.loader.ChunkSnapshotRevision;
+import dev.chunkover.topology.loader.ChunkRevisionComponent;
 import dev.chunkover.topology.loader.OwnerThreadCommitProtocol;
 import dev.chunkover.topology.loader.OwnerThreadCommitResult;
 
@@ -127,11 +129,11 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
             new ChunkSnapshotRevision(1L, new int[] { 42 }),
             () -> 1L,
             () -> new int[] { 42 },
-            additionalRevisionIsCurrent = () ->
-                FabricBlockEntityMembershipAdapter.INSTANCE.matches(
-                    helper.getLevel(), chunk, blockEntityRevision, 9L
-                ),
-            operation = () -> published[0] = true
+            Set.of(ChunkRevisionComponent.BLOCK_STATES),
+            () -> FabricBlockEntityMembershipAdapter.INSTANCE.matches(
+                helper.getLevel(), chunk, blockEntityRevision, 9L
+            ),
+            () -> published[0] = true
         );
 
         helper.assertTrue(result == OwnerThreadCommitResult.STALE,
