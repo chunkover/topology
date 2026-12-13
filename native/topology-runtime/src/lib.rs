@@ -8,6 +8,7 @@ mod cancellation;
 mod chunk;
 mod epoch;
 mod lifecycle;
+mod metrics;
 mod message;
 mod region;
 mod region_scheduler;
@@ -20,6 +21,7 @@ pub use cancellation::CancellationToken;
 pub use chunk::{ChunkContext, ChunkId, ChunkLease, ChunkOwnershipError};
 pub use epoch::{EpochDomain, EpochError, EpochToken};
 pub use lifecycle::{DimensionContext, LifecycleError, WorldContext};
+pub use metrics::SchedulerMetricsSnapshot;
 pub use message::{
     DEFAULT_REGION_MAILBOX_CAPACITY, MAX_REGION_MAILBOX_BYTES, MAX_REGION_MESSAGE_BYTES,
     RegionMessage, RegionMessageError,
