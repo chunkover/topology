@@ -1,5 +1,6 @@
 package dev.chunkover.topology.fabric
 
+import dev.chunkover.topology.loader.BlockEntityLifecycleEpochTracker
 import dev.chunkover.topology.loader.BlockEntityMembershipRevision
 import dev.chunkover.topology.loader.BlockEntityMembershipValue
 import dev.chunkover.topology.loader.BlockEntityPosition
@@ -19,6 +20,44 @@ import net.minecraft.world.level.chunk.LevelChunk
  * not serialized and remain outside this revision's coverage.
  */
 internal object FabricBlockEntityMembershipAdapter {
+    /**
+     * Captures membership only while the chunk's lifecycle epoch remains stable.
+     * A null result means the chunk is not tracked or changed during capture.
+     */
+    fun captureTracked(
+        level: ServerLevel,
+        chunk: LevelChunk,
+        dimension: String,
+        epochs: BlockEntityLifecycleEpochTracker,
+    ): BlockEntityMembershipRevision? {
+        check(level.server.isSameThread) {
+            "Block-entity membership revisions must be captured on the server thread"
+        }
+        val before = epochs.currentEpoch(dimension, chunk.pos.x, chunk.pos.z) ?: return null
+        val revision = capture(level, chunk, before)
+        val after = epochs.currentEpoch(dimension, chunk.pos.x, chunk.pos.z)
+        return revision.takeIf { after == before }
+    }
+
+    /**
+     * Revalidates membership and its lifecycle epoch on the server thread.
+     * This is an invalidation check, not complete BLOCK_ENTITIES coverage.
+     */
+    fun matchesTracked(
+        level: ServerLevel,
+        chunk: LevelChunk,
+        dimension: String,
+        epochs: BlockEntityLifecycleEpochTracker,
+        revision: BlockEntityMembershipRevision,
+    ): Boolean {
+        check(level.server.isSameThread) {
+            "Block-entity membership revisions must be revalidated on the server thread"
+        }
+        val before = epochs.currentEpoch(dimension, chunk.pos.x, chunk.pos.z) ?: return false
+        if (!matches(level, chunk, revision, before)) return false
+        return epochs.currentEpoch(dimension, chunk.pos.x, chunk.pos.z) == before
+    }
+
     fun capture(
         level: ServerLevel,
         chunk: LevelChunk,
