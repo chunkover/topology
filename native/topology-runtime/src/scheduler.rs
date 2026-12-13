@@ -119,7 +119,11 @@ impl Scheduler {
     }
 
     fn begin_execution(&self) -> Result<ExecutionGuard<'_>, SchedulerError> {
-        let mut state = self.lifecycle.state.lock().expect("lifecycle mutex poisoned");
+        let mut state = self
+            .lifecycle
+            .state
+            .lock()
+            .expect("lifecycle mutex poisoned");
         if state.shutdown {
             return Err(SchedulerError::Shutdown);
         }
@@ -136,7 +140,11 @@ impl Scheduler {
     /// tokens before calling shutdown. Do not call this from inside one of this
     /// scheduler's tasks, because shutdown waits for that task's execution to finish.
     pub fn shutdown(&self) {
-        let mut state = self.lifecycle.state.lock().expect("lifecycle mutex poisoned");
+        let mut state = self
+            .lifecycle
+            .state
+            .lock()
+            .expect("lifecycle mutex poisoned");
         state.shutdown = true;
         while state.active_executions != 0 {
             state = self
