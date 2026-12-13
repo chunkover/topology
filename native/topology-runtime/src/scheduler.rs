@@ -1284,12 +1284,29 @@ mod tests {
         assert_eq!(
             events_for(second),
             vec![
+                SchedulerEventKind::PrerequisiteBlocked,
+                SchedulerEventKind::PrerequisiteSatisfied,
                 SchedulerEventKind::Ready,
                 SchedulerEventKind::Dispatched,
                 SchedulerEventKind::Started,
                 SchedulerEventKind::Completed,
             ]
         );
+        let prerequisite_events: Vec<_> = trace
+            .iter()
+            .filter(|event| {
+                event.task_index == second.index()
+                    && matches!(
+                        event.kind,
+                        SchedulerEventKind::PrerequisiteBlocked
+                            | SchedulerEventKind::PrerequisiteSatisfied
+                    )
+            })
+            .collect();
+        assert_eq!(prerequisite_events.len(), 2);
+        assert!(prerequisite_events.iter().all(|event| {
+            event.related_task_index == Some(first.index())
+        }));
         assert!(
             trace
                 .iter()
