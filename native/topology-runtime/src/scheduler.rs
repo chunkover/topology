@@ -162,6 +162,12 @@ fn validate_task_set(
 }
 
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
     #[test]
     fn deterministic_executor_runs_tasks_in_stable_order() {
         let executor = DeterministicExecutor::new();
@@ -183,12 +189,6 @@ fn validate_task_set(
         );
         assert_eq!(*events.lock().unwrap(), vec![1, 2, 3]);
     }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Mutex};
 
     #[test]
     fn rejects_zero_workers() {
