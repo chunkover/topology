@@ -162,7 +162,12 @@ impl RuntimeHost {
             .lock()
             .map_err(|_| RuntimeHostError::Poisoned)?;
         let handle = Self::allocate_child_handle(&mut state)?;
-        state.worlds.insert(handle, WorldEntry { context: Arc::new(WorldContext::new()) });
+        state.worlds.insert(
+            handle,
+            WorldEntry {
+                context: Arc::new(WorldContext::new()),
+            },
+        );
         Ok(handle)
     }
 
@@ -172,7 +177,10 @@ impl RuntimeHost {
         world: u64,
     ) -> Result<u64, RuntimeHostError> {
         let entry = self.entry(runtime)?;
-        let mut state = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
+        let mut state = entry
+            .lifecycle
+            .lock()
+            .map_err(|_| RuntimeHostError::Poisoned)?;
         let world_context = state
             .worlds
             .get(&world)
@@ -214,7 +222,10 @@ impl RuntimeHost {
         z: i32,
     ) -> Result<(), RuntimeHostError> {
         let entry = self.entry(runtime)?;
-        let state = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
+        let state = entry
+            .lifecycle
+            .lock()
+            .map_err(|_| RuntimeHostError::Poisoned)?;
         let dimension = state
             .dimensions
             .get(&dimension)
@@ -276,7 +287,6 @@ impl RuntimeHost {
                 .remove(&handle)
                 .ok_or(RuntimeHostError::UnknownHandle(handle))?
         };
-        entry.scheduler.shutdown();
         let mut lifecycle = entry
             .lifecycle
             .lock()
@@ -286,6 +296,8 @@ impl RuntimeHost {
         }
         lifecycle.dimensions.clear();
         lifecycle.worlds.clear();
+        drop(lifecycle);
+        entry.scheduler.shutdown();
         Ok(())
     }
 
@@ -332,7 +344,10 @@ mod tests {
         host.unload_chunk(runtime, dimension, -4, 7).unwrap();
         host.destroy_dimension(runtime, world, dimension).unwrap();
         host.destroy_world(runtime, world).unwrap();
-        assert!(matches!(host.create_dimension(runtime, world), Err(RuntimeHostError::UnknownWorld(_))));
+        assert!(matches!(
+            host.create_dimension(runtime, world),
+            Err(RuntimeHostError::UnknownWorld(_))
+        ));
         host.destroy(runtime).unwrap();
     }
 
