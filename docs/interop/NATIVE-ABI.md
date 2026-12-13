@@ -35,7 +35,13 @@ The Rust crate `topology-abi` exports these symbols:
 
 - `topology_abi_version() -> u32`
 - `topology_runtime_create(worker_count: u32) -> u64`
-- `topology_world_create(runtime: u64) -> u64`\n- `topology_dimension_create(runtime: u64, world: u64) -> u64`\n- `topology_chunk_load(runtime: u64, dimension: u64, x: i32, z: i32) -> i32`\n- `topology_chunk_unload(runtime: u64, dimension: u64, x: i32, z: i32) -> i32`\n- `topology_dimension_destroy(runtime: u64, world: u64, dimension: u64) -> i32`\n- `topology_world_destroy(runtime: u64, world: u64) -> i32`\n- `topology_runtime_cancel(handle: u64) -> i32`
+- `topology_world_create(runtime: u64) -> u64`
+- `topology_dimension_create(runtime: u64, world: u64) -> u64`
+- `topology_chunk_load(runtime: u64, dimension: u64, x: i32, z: i32) -> i32`
+- `topology_chunk_unload(runtime: u64, dimension: u64, x: i32, z: i32) -> i32`
+- `topology_dimension_destroy(runtime: u64, world: u64, dimension: u64) -> i32`
+- `topology_world_destroy(runtime: u64, world: u64) -> i32`
+- `topology_runtime_cancel(handle: u64) -> i32`
 - `topology_runtime_destroy(handle: u64) -> i32`
 
 The ABI crate is isolated from `topology-runtime`, which retains the workspace-level `unsafe_code = forbid` policy. The exported signatures use fixed-width scalar values only. Every entry point contains Rust panics with `catch_unwind`; this assumes the library is built with unwinding enabled rather than `panic=abort`.
