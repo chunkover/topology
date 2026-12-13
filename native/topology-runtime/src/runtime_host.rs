@@ -125,7 +125,7 @@ impl RuntimeHost {
                 .remove(&handle)
                 .ok_or(RuntimeHostError::UnknownHandle(handle))?
         };
-        entry.scheduler.shutdown()?;
+        entry.scheduler.shutdown();
         Ok(())
     }
 
