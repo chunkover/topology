@@ -1,0 +1,17 @@
+# Gradle
+.gradle/
+build/
+**/build/
+
+# Rust
+target/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Native build outputs
+*.so
+*.dll
+*.dylib
