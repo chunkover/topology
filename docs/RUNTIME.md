@@ -23,6 +23,7 @@ The current Rust crate exposes a deterministic task graph and a bounded Rayon wo
 - Conflict handling is deterministic and conservative: ready tasks are considered in ascending task-ID order, and a conflicting task is deferred to a later wave.
 - `Scheduler::execute_graph` accepts one `FnOnce` closure per graph task, validates the closure set before starting, executes each wave in parallel, and waits for that wave before advancing.
 - `Scheduler::execute_batch` remains available for independent homogeneous-result batches.
+- `DeterministicExecutor` executes the same validated graph waves serially in task-ID order. It provides a reproducible reference path for tests and debugging; it is not intended as the production throughput path.
 - The graph executor currently uses a level barrier. It does not yet dispatch newly-ready tasks immediately, perform conflict/access-set analysis, support cancellation, or recover from task panics.
 
 This is a generic executor primitive, not a Minecraft integration. Access sets are declarations, not memory protection: the runtime cannot yet enforce that closures only touch declared resources, and it cannot infer hidden reads, writes, aliases, or mod side effects. Empty access sets therefore mean the caller asserts independence from all resources tracked by this graph. Incorrect declarations can still cause data races or semantic bugs.
