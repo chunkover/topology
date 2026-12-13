@@ -3,6 +3,9 @@ package dev.chunkover.topology.fabric;
 import java.lang.reflect.Method;
 
 import dev.chunkover.topology.loader.BlockEntityMembershipRevision;
+import dev.chunkover.topology.loader.ChunkSnapshotRevision;
+import dev.chunkover.topology.loader.OwnerThreadCommitProtocol;
+import dev.chunkover.topology.loader.OwnerThreadCommitResult;
 
 import net.fabricmc.fabric.api.gametest.v1.CustomTestMethodInvoker;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -99,6 +102,42 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
             ),
             "changing serialized Block Entity data must invalidate its captured revision"
         );
+        helper.succeed();
+    }
+
+    @GameTest
+    public void ownerThreadCommitRejectsChangedBlockEntityRevision(GameTestHelper helper) {
+        BlockPos localChest = new BlockPos(5, 1, 5);
+        helper.setBlock(localChest, Blocks.CHEST);
+
+        BlockPos absoluteChest = helper.absolutePos(localChest);
+        LevelChunk chunk = helper.getLevel().getChunkAt(absoluteChest);
+        BlockEntityMembershipRevision blockEntityRevision =
+            FabricBlockEntityMembershipAdapter.INSTANCE.capture(helper.getLevel(), chunk, 9L);
+
+        BlockEntity blockEntity = chunk.getBlockEntity(absoluteChest);
+        helper.assertTrue(blockEntity instanceof ChestBlockEntity,
+            "chest fixture must have a live ChestBlockEntity");
+        ((ChestBlockEntity) blockEntity).setItem(0, new ItemStack(Blocks.STONE));
+
+        OwnerThreadCommitProtocol protocol =
+            new OwnerThreadCommitProtocol(Thread.currentThread());
+        boolean[] published = { false };
+        OwnerThreadCommitResult result = protocol.commitIfCurrent(
+            new ChunkSnapshotRevision(1L, new int[] { 42 }),
+            () -> 1L,
+            () -> new int[] { 42 },
+            additionalRevisionIsCurrent = () ->
+                FabricBlockEntityMembershipAdapter.INSTANCE.matches(
+                    helper.getLevel(), chunk, blockEntityRevision, 9L
+                ),
+            operation = () -> published[0] = true
+        );
+
+        helper.assertTrue(result == OwnerThreadCommitResult.STALE,
+            "a changed Block Entity NBT revision must reject owner-thread publication");
+        helper.assertTrue(!published[0],
+            "the publication action must not run when the additional revision is stale");
         helper.succeed();
     }
 
