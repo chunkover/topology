@@ -15,6 +15,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Dynamic ready-queue execution for closure-only and capability-checked `ContextTask` tasks: dependency and resource-conflict predecessors are tracked in an effective DAG, and newly-ready work is dispatched without a global wave barrier.
 - Dynamic graph tasks execute on the scheduler's persistent bounded Rayon pool; no per-invocation worker threads are created. Admission is capped at twice the configured worker count, so large ready frontiers do not flood Rayon’s submission queue. Panic handling stops further dispatch and drains already-running tasks.
 - Cooperative cancellation for closure-only and context-aware dynamic execution: clonable `CancellationToken`, task-side polling (direct token or `TaskContext::is_cancelled()`), stop-new-dispatch behavior, draining of submitted tasks, and distinct `SchedulerError::Cancelled` outcome.
+- World and dimension lifecycle scopes: `WorldContext` owns a world epoch, cancellation source, and dimension registry; `DimensionContext` owns a dimension epoch and a cancellation token linked to its parent world. Dimension unload invalidates only that dimension; world unload invalidates the world and all registered dimensions. These are explicit Rust APIs, not connected to Minecraft lifecycle hooks yet.
 - Lifecycle epoch primitive and scheduler integration: `EpochDomain` and `EpochToken` provide generation snapshots, invalidation on advance, domain-identity checks, and lock-linearized publication. Epoch-aware dynamic scheduler APIs capture one generation per graph and attach it to every `TaskContext`; tasks can inspect the generation and use `commit_if_current` to reject stale publication. Tests cover token validity, cross-domain rejection, and stale publication after an epoch advances. Minecraft world/dimension hooks are not connected yet.
 - Scheduler-wide cooperative cancellation: `Scheduler::cancel()` signals active cancellable dynamic graphs, and both closure-only and context-aware dynamic APIs combine scheduler cancellation with caller-owned tokens. Cancellation stops new dispatch and drains already-submitted work.
 - Scheduler lifecycle management: idempotent `shutdown()` closes admission, requests scheduler-wide cooperative cancellation, waits for accepted execution calls to drain, and rejects later submissions with `SchedulerError::Shutdown`. This does not forcibly interrupt non-cooperative or non-cancellable work.
@@ -39,7 +40,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - ASM transformations.
 - JNI or Java FFM bridge.
 - Minecraft-aware dependency scheduling and actual world-task execution.
-- World, entity, chunk, rendering, or physics hooks.
+- Minecraft world/dimension unload event hooks, entity/chunk/rendering/physics hooks.
 - Configurable admission limits and scheduler metrics. Dynamic graph cancellation is cooperative; running tasks must poll and return. Dynamic admission currently has a fixed `2 * worker_count` window.
 - Universal enforcement for arbitrary external aliases or legacy closure-only tasks.
 - Cap'n Proto schemas or IPC.
