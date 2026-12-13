@@ -102,12 +102,13 @@ impl Scheduler {
                 .map(|task_id| {
                     let access = graph.task_access(*task_id).expect("task access must exist");
                     let task = tasks.remove(task_id).expect("task set validated");
-                    (task, TaskContext::new(std::sync::Arc::new(access.clone())))
+                    (task, std::sync::Arc::new(access.clone()))
                 })
                 .collect();
             self.pool.install(|| {
-                wave.into_par_iter()
-                    .for_each(|(task, context)| task(context))
+                wave.into_par_iter().for_each(|(task, access)| {
+                    task(TaskContext::new(access));
+                })
             });
             completed.extend(level);
         }
