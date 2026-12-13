@@ -19,6 +19,7 @@ fabricApi {
 }
 
 dependencies {
+    testImplementation(kotlin("test"))
     minecraft("com.mojang:minecraft:26.4")
     implementation("net.fabricmc:fabric-loader:0.20.1")
     implementation("net.fabricmc.fabric-api:fabric-api:0.169.3+26.4")
