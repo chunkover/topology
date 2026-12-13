@@ -8,7 +8,7 @@ Topology has a working Rust scheduler foundation, experimental ABI v2, Java 25 F
 
 **SIMD Engine, GPU Compute Backend, and Adaptive Execution Planner are accepted roadmap targets, not implemented features.** No SIMD kernel, GPU backend, Minecraft snapshot/commit adapter, or adaptive backend dispatch is currently implemented.
 
-The eight product principles are documented and accepted as design requirements. Basic aggregate scheduler metrics and bounded dynamic execution traces (including prerequisite blocking/release and dispatch-to-start wait) are implemented. Full observability, compatibility conformance, deterministic replay, developer tooling, and reliability validation remain incomplete.
+The eight product principles are documented and accepted as design requirements. Basic aggregate scheduler metrics, per-worker task execution aggregates, and bounded dynamic execution traces (including prerequisite blocking/release, worker assignment, and dispatch-to-start wait) are implemented. Full observability, compatibility conformance, deterministic replay, developer tooling, and reliability validation remain incomplete.
 
 ## Implemented
 
@@ -27,7 +27,7 @@ The eight product principles are documented and accepted as design requirements.
 - Adaptive Execution Planner and measured CPU/SIMD/GPU crossover policies.
 - Data-oriented chunk batch storage, reusable compute buffers, and measured SoA/AoS decisions.
 - Benchmark harness and reproducible Vanilla/Topology end-to-end performance results. Existing performance documentation defines metrics and methodology only.
-- Basic aggregate scheduler task metrics and a bounded 4096-event FIFO trace across dynamic graph APIs are implemented. The trace records prerequisite blocked/satisfied edges, ready/dispatched/started/completed/panicked phases, and dispatch-to-start queue wait. Worker timelines, cancellation/backend-decision telemetry, dependency-edge origin classification, deterministic replay, and diagnostic export are not implemented.
+- Basic aggregate scheduler task metrics and a bounded 4096-event FIFO trace across dynamic graph APIs are implemented. The trace records prerequisite blocked/satisfied edges, ready/dispatched/started/completed/panicked phases, worker assignment, and dispatch-to-start queue wait. Per-worker snapshots report task counts, active/peak tasks, and execution durations. Full idle/busy timelines, cancellation/backend-decision telemetry, dependency-edge origin classification, deterministic replay, and diagnostic export are not implemented.
 - Per-kernel determinism classification and cross-backend reproducibility/equivalence suites.
 - Compatibility conformance suites and broad loading/API/behavior compatibility for existing mod ecosystems.
 - Stable public mod API, example mods, and developer-facing profiling/debugging tools.
