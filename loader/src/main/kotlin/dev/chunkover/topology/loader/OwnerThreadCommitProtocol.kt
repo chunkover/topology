@@ -25,6 +25,10 @@ public enum class OwnerThreadCommitResult {
 public class OwnerThreadCommitProtocol(
     private val ownerThread: Thread,
 ) {
+    // All entry points are restricted to one thread. This guard prevents a
+    // validation callback or publication action from recursively entering the
+    // same protocol and interleaving a second validation/commit window.
+    private var commitInProgress: Boolean = false
     public fun <T> commitIfCurrent(
         revision: ChunkSnapshotRevision,
         currentGeneration: () -> Long?,
@@ -36,32 +40,40 @@ public class OwnerThreadCommitProtocol(
         check(Thread.currentThread() === ownerThread) {
             "owner-thread commit attempted from a non-owner thread"
         }
-
-        if (!revision.coverage.supports(requiredComponents)) {
-            return OwnerThreadCommitResult.INSUFFICIENT_REVISION
+        check(!commitInProgress) {
+            "reentrant owner-thread commit attempted"
         }
 
-        val generationBeforeRead = currentGeneration()
-        if (generationBeforeRead != revision.generation) {
-            return OwnerThreadCommitResult.STALE
-        }
+        commitInProgress = true
+        try {
+            if (!revision.coverage.supports(requiredComponents)) {
+                return OwnerThreadCommitResult.INSUFFICIENT_REVISION
+            }
 
-        val currentSnapshot = currentBlockStateIds()
-        // Workload-specific immutable revisions (for example, a separately
-        // captured Block Entity NBT token) are checked inside the same owner-
-        // thread validation window. This callback must not mutate or yield.
-        if (!additionalRevisionIsCurrent()) {
-            return OwnerThreadCommitResult.STALE
-        }
+            val generationBeforeRead = currentGeneration()
+            if (generationBeforeRead != revision.generation) {
+                return OwnerThreadCommitResult.STALE
+            }
 
-        val generationAfterRead = currentGeneration()
-        if (generationAfterRead != generationBeforeRead ||
-            !revision.matches(generationAfterRead, currentSnapshot)
-        ) {
-            return OwnerThreadCommitResult.STALE
-        }
+            val currentSnapshot = currentBlockStateIds()
+            // Workload-specific immutable revisions (for example, a separately
+            // captured Block Entity membership token) are checked inside the same
+            // owner-thread validation window. This callback must not mutate or yield.
+            if (!additionalRevisionIsCurrent()) {
+                return OwnerThreadCommitResult.STALE
+            }
 
-        operation()
-        return OwnerThreadCommitResult.COMMITTED
+            val generationAfterRead = currentGeneration()
+            if (generationAfterRead != generationBeforeRead ||
+                !revision.matches(generationAfterRead, currentSnapshot)
+            ) {
+                return OwnerThreadCommitResult.STALE
+            }
+
+            operation()
+            return OwnerThreadCommitResult.COMMITTED
+        } finally {
+            commitInProgress = false
+        }
     }
 }
