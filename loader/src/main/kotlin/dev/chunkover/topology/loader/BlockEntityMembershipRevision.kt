@@ -1,22 +1,34 @@
 package dev.chunkover.topology.loader
 
 /**
+ * A platform adapter's immutable representation of one block-entity membership entry.
+ * Implementations must compare snapshots without reading mutable live world state.
+ */
+public interface BlockEntityMembershipValue {
+    public fun sameAs(other: BlockEntityMembershipValue): Boolean
+}
+
+/** Compares a live BlockEntity by reference identity, never by user-defined equals(). */
+public class IdentityBlockEntityMembershipValue(
+    private val instance: Any,
+) : BlockEntityMembershipValue {
+    override fun sameAs(other: BlockEntityMembershipValue): Boolean =
+        other is IdentityBlockEntityMembershipValue && instance === other.instance
+}
+
+/**
  * Exact revision token for block-entity membership within one loaded chunk.
  *
- * This records only which object is present at each block position. It retains
- * object references on the JVM side and compares them by identity; it does not
- * inspect, serialize, or validate any block entity's internal data.
- *
- * The caller transfers ownership of [members] as a membership snapshot. The
- * constructor copies the map structure so later map mutations cannot alter it.
- * BlockEntity instances themselves remain live objects and are never sent to
- * native code through this token.
+ * The adapter supplies values for both instantiated entities and pending packed
+ * data. The token copies the map structure; each value is responsible for holding
+ * an immutable identity or content snapshot. It does not claim that arbitrary
+ * internal BlockEntity fields are covered.
  */
 public class BlockEntityMembershipRevision internal constructor(
     public val generation: Long,
-    members: Map<BlockEntityPosition, Any>,
+    members: Map<BlockEntityPosition, BlockEntityMembershipValue>,
 ) {
-    private val members: Map<BlockEntityPosition, Any> = members.toMap()
+    private val members: Map<BlockEntityPosition, BlockEntityMembershipValue> = members.toMap()
 
     public val size: Int
         get() = members.size
@@ -26,19 +38,19 @@ public class BlockEntityMembershipRevision internal constructor(
     }
 
     /**
-     * Returns true only when the chunk generation, membership positions, and
-     * exact object identity at every position still match the captured map.
+     * Returns true only when generation, positions, and adapter-defined membership
+     * values match the captured snapshot.
      */
     public fun matches(
         currentGeneration: Long?,
-        currentMembers: Map<BlockEntityPosition, Any>,
+        currentMembers: Map<BlockEntityPosition, BlockEntityMembershipValue>,
     ): Boolean {
         if (currentGeneration != generation || currentMembers.size != members.size) {
             return false
         }
 
-        return members.all { (position, blockEntity) ->
-            currentMembers[position] === blockEntity
+        return members.all { (position, value) ->
+            currentMembers[position]?.let(value::sameAs) == true
         }
     }
 }
