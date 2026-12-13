@@ -9,22 +9,24 @@ public enum class OwnerThreadCommitResult {
 }
 
 /**
- * Serializes validation and publication on one designated owner thread.
+ * Serializes revision validation and publication on one designated owner thread.
  *
- * The current implementation is a generic commit gate: callers supply the
- * current generation and a lazy snapshot reader, then perform a short action
- * only after exact revision validation. It does not itself mutate Minecraft
- * state, track arbitrary mutation paths, or make off-thread access safe.
+ * Generation is read lazily on the owner thread, both before and after the
+ * snapshot read. This prevents a caller from accidentally passing a generation
+ * captured earlier on another path and makes the validation boundary explicit.
+ * The snapshot reader and operation are synchronous and must not yield or
+ * schedule work that can re-enter the protected state.
  *
- * Construct this on the thread that owns the protected state. The snapshot
- * reader and commit action are both invoked synchronously on that same thread.
+ * This is still a generic validation gate, not a Minecraft mutation tracker:
+ * callers are responsible for supplying a revision that covers every input
+ * read by their workload.
  */
 public class OwnerThreadCommitProtocol(
     private val ownerThread: Thread,
 ) {
     public fun <T> commitIfCurrent(
         revision: ChunkSnapshotRevision,
-        currentGeneration: Long?,
+        currentGeneration: () -> Long?,
         currentBlockStateIds: () -> IntArray,
         operation: () -> T,
     ): OwnerThreadCommitResult {
@@ -32,10 +34,16 @@ public class OwnerThreadCommitProtocol(
             "owner-thread commit attempted from a non-owner thread"
         }
 
-        if (currentGeneration != revision.generation) {
+        val generationBeforeRead = currentGeneration()
+        if (generationBeforeRead != revision.generation) {
             return OwnerThreadCommitResult.STALE
         }
-        if (!revision.matches(currentGeneration, currentBlockStateIds())) {
+
+        val currentSnapshot = currentBlockStateIds()
+        val generationAfterRead = currentGeneration()
+        if (generationAfterRead != generationBeforeRead ||
+            !revision.matches(generationAfterRead, currentSnapshot)
+        ) {
             return OwnerThreadCommitResult.STALE
         }
 
