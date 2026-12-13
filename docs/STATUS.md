@@ -27,7 +27,7 @@ The eight product principles are documented and accepted as design requirements.
 - Adaptive Execution Planner and measured CPU/SIMD/GPU crossover policies.
 - Data-oriented chunk batch storage, reusable compute buffers, and measured SoA/AoS decisions.
 - Benchmark harness and reproducible Vanilla/Topology end-to-end performance results. Existing performance documentation defines metrics and methodology only.
-- Basic aggregate scheduler task metrics (started/completed/panicked, active/peak concurrency, cumulative/max execution time) are implemented. Queue-wait metrics, bounded execution traces, deterministic replay, cancellation/backend-decision telemetry, and diagnostic export are not implemented.
+- Basic aggregate scheduler task metrics and a bounded 4096-event FIFO trace for dynamic graph execution are implemented. The trace records ready/dispatched/started/completed/panicked phases and dispatch-to-start queue wait. Per-dependency blocking reasons, worker timelines, cancellation/backend-decision telemetry, deterministic replay, and diagnostic export are not implemented.
 - Per-kernel determinism classification and cross-backend reproducibility/equivalence suites.
 - Compatibility conformance suites and broad loading/API/behavior compatibility for existing mod ecosystems.
 - Stable public mod API, example mods, and developer-facing profiling/debugging tools.
