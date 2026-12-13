@@ -30,6 +30,7 @@ public class OwnerThreadCommitProtocol(
         currentGeneration: () -> Long?,
         currentBlockStateIds: () -> IntArray,
         requiredComponents: Set<ChunkRevisionComponent> = setOf(ChunkRevisionComponent.BLOCK_STATES),
+        additionalRevisionIsCurrent: () -> Boolean = { true },
         operation: () -> T,
     ): OwnerThreadCommitResult {
         check(Thread.currentThread() === ownerThread) {
@@ -46,6 +47,13 @@ public class OwnerThreadCommitProtocol(
         }
 
         val currentSnapshot = currentBlockStateIds()
+        // Workload-specific immutable revisions (for example, a separately
+        // captured Block Entity NBT token) are checked inside the same owner-
+        // thread validation window. This callback must not mutate or yield.
+        if (!additionalRevisionIsCurrent()) {
+            return OwnerThreadCommitResult.STALE
+        }
+
         val generationAfterRead = currentGeneration()
         if (generationAfterRead != generationBeforeRead ||
             !revision.matches(generationAfterRead, currentSnapshot)
