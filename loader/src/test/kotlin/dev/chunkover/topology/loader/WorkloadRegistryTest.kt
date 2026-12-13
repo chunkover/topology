@@ -54,11 +54,15 @@ class WorkloadRegistryTest {
         assertSame(definition, registration.definition)
         assertSame(definition.descriptor, registration.descriptor)
         assertSame(definition.descriptor, registry.find("example.detached-sum"))
+        assertSame(definition, registry.findDefinition("example.detached-sum"))
+        assertEquals(listOf(definition), registry.definitionsSnapshot())
         assertEquals(0, providerCalls)
         assertEquals(0, computerCalls)
 
         registration.close()
         assertNull(registry.find("example.detached-sum"))
+        assertNull(registry.findDefinition("example.detached-sum"))
+        assertEquals(emptyList(), registry.definitionsSnapshot())
         registry.close()
     }
 
