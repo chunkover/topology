@@ -83,8 +83,8 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
         BlockPos absoluteChest = helper.absolutePos(localChest);
         LevelChunk chunk = helper.getLevel().getChunkAt(absoluteChest);
         String dimension = helper.getLevel().dimension().identifier().toString();
-        int chunkX = chunk.getPos().x;
-        int chunkZ = chunk.getPos().z;
+        int chunkX = chunk.getPos().x();
+        int chunkZ = chunk.getPos().z();
         long before = requireEpoch(helper, dimension, chunkX, chunkZ);
 
         BlockEntity blockEntity = chunk.getBlockEntity(absoluteChest);
