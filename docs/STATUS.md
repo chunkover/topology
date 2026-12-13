@@ -26,7 +26,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Single-threaded deterministic reference executor using the same dependency and access-conflict waves as the Rayon scheduler.
 - Declared per-task resource access sets with read/read compatibility and write/read or write/write conflict separation.
 - Opt-in context-aware graph execution with owned, non-Send task capability contexts and synchronized Resource<T> storage; undeclared reads/writes are rejected by Resource accessors in both level-synchronous and dynamic execution.
-- GitHub Actions CI passed for the bounded region message mailbox baseline (run #224: Rust format, all 71 unit tests, Clippy, and Kotlin/Gradle validation). This validates region layout/registry, chunk lease integration, region-labelled task execution, explicit cross-region prerequisite ordering, and FIFO mailbox lifecycle/backpressure.
+- GitHub Actions CI passed for the bounded region message mailbox and dispatcher wake-up baseline (run #231: Rust format, all 75 unit tests, Clippy, and Kotlin/Gradle validation). This validates region layout/registry, chunk lease integration, region-labelled task execution, explicit cross-region prerequisite ordering, FIFO mailbox lifecycle, payload/queued-byte limits, and Condvar wake-up on message arrival or region closure.
 - Deterministic task dependency graph:
   - stable graph-local task identifiers;
   - prerequisite edge insertion;
