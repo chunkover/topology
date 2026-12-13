@@ -17,13 +17,21 @@ pub struct RegionMessage {
 
 impl RegionMessage {
     #[must_use]
-    pub const fn sequence(&self) -> u64 { self.sequence }
+    pub const fn sequence(&self) -> u64 {
+        self.sequence
+    }
     #[must_use]
-    pub fn source(&self) -> &RegionId { &self.source }
+    pub fn source(&self) -> &RegionId {
+        &self.source
+    }
     #[must_use]
-    pub fn destination(&self) -> &RegionId { &self.destination }
+    pub fn destination(&self) -> &RegionId {
+        &self.destination
+    }
     #[must_use]
-    pub fn payload(&self) -> &[u8] { &self.payload }
+    pub fn payload(&self) -> &[u8] {
+        &self.payload
+    }
 }
 
 /// Errors from bounded region-to-region message delivery.
@@ -42,8 +50,13 @@ impl std::fmt::Display for RegionMessageError {
         match self {
             Self::Closed => formatter.write_str("source or destination region is closed"),
             Self::SameRegion => formatter.write_str("messages must target a distinct region"),
-            Self::ForeignDimension => formatter.write_str("region messages cannot cross dimensions"),
-            Self::Full { capacity } => write!(formatter, "destination mailbox is full (capacity {capacity})"),
+            Self::ForeignDimension => {
+                formatter.write_str("region messages cannot cross dimensions")
+            }
+            Self::Full { capacity } => write!(
+                formatter,
+                "destination mailbox is full (capacity {capacity})"
+            ),
             Self::SequenceExhausted => formatter.write_str("region message sequence exhausted"),
             Self::Poisoned => formatter.write_str("region mailbox lock was poisoned"),
         }
@@ -68,29 +81,62 @@ impl RegionMailbox {
     pub(crate) fn new() -> Self {
         Self {
             capacity: DEFAULT_REGION_MAILBOX_CAPACITY,
-            state: Mutex::new(MailboxState { queue: VecDeque::new(), next_sequence: 0, closed: false }),
+            state: Mutex::new(MailboxState {
+                queue: VecDeque::new(),
+                next_sequence: 0,
+                closed: false,
+            }),
         }
     }
 
-    pub(crate) fn enqueue(&self, source: &RegionId, destination: &RegionId, payload: Arc<[u8]>) -> Result<u64, RegionMessageError> {
-        let mut state = self.state.lock().map_err(|_| RegionMessageError::Poisoned)?;
-        if state.closed { return Err(RegionMessageError::Closed); }
-        if state.queue.len() >= self.capacity { return Err(RegionMessageError::Full { capacity: self.capacity }); }
+    pub(crate) fn enqueue(
+        &self,
+        source: &RegionId,
+        destination: &RegionId,
+        payload: Arc<[u8]>,
+    ) -> Result<u64, RegionMessageError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| RegionMessageError::Poisoned)?;
+        if state.closed {
+            return Err(RegionMessageError::Closed);
+        }
+        if state.queue.len() >= self.capacity {
+            return Err(RegionMessageError::Full {
+                capacity: self.capacity,
+            });
+        }
         let sequence = state.next_sequence;
-        let next_sequence = sequence.checked_add(1).ok_or(RegionMessageError::SequenceExhausted)?;
-        state.queue.push_back(RegionMessage { sequence, source: source.clone(), destination: destination.clone(), payload });
+        let next_sequence = sequence
+            .checked_add(1)
+            .ok_or(RegionMessageError::SequenceExhausted)?;
+        state.queue.push_back(RegionMessage {
+            sequence,
+            source: source.clone(),
+            destination: destination.clone(),
+            payload,
+        });
         state.next_sequence = next_sequence;
         Ok(sequence)
     }
 
     pub(crate) fn try_receive(&self) -> Result<Option<RegionMessage>, RegionMessageError> {
-        let mut state = self.state.lock().map_err(|_| RegionMessageError::Poisoned)?;
-        if state.closed { return Err(RegionMessageError::Closed); }
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| RegionMessageError::Poisoned)?;
+        if state.closed {
+            return Err(RegionMessageError::Closed);
+        }
         Ok(state.queue.pop_front())
     }
 
     pub(crate) fn pending(&self) -> Result<usize, RegionMessageError> {
-        let state = self.state.lock().map_err(|_| RegionMessageError::Poisoned)?;
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| RegionMessageError::Poisoned)?;
         Ok(state.queue.len())
     }
 
@@ -106,12 +152,27 @@ impl RegionContext {
     ///
     /// Successful return means acceptance, not processing. A full mailbox
     /// returns immediately; callers own retry and backpressure policy.
-    pub fn send_message_to(&self, destination: &RegionContext, payload: impl Into<Arc<[u8]>>) -> Result<u64, RegionMessageError> {
-        let _source_gate = self.ownership_gate.lock().map_err(|_| RegionMessageError::Poisoned)?;
-        if self.is_closed() || destination.is_closed() { return Err(RegionMessageError::Closed); }
-        if self.id() == destination.id() { return Err(RegionMessageError::SameRegion); }
-        if self.id().dimension_id() != destination.id().dimension_id() { return Err(RegionMessageError::ForeignDimension); }
-        destination.mailbox.enqueue(self.id(), destination.id(), payload.into())
+    pub fn send_message_to(
+        &self,
+        destination: &RegionContext,
+        payload: impl Into<Arc<[u8]>>,
+    ) -> Result<u64, RegionMessageError> {
+        let _source_gate = self
+            .ownership_gate
+            .lock()
+            .map_err(|_| RegionMessageError::Poisoned)?;
+        if self.is_closed() || destination.is_closed() {
+            return Err(RegionMessageError::Closed);
+        }
+        if self.id() == destination.id() {
+            return Err(RegionMessageError::SameRegion);
+        }
+        if self.id().dimension_id() != destination.id().dimension_id() {
+            return Err(RegionMessageError::ForeignDimension);
+        }
+        destination
+            .mailbox
+            .enqueue(self.id(), destination.id(), payload.into())
     }
 
     /// Receives the oldest pending message, or None when the mailbox is empty.
@@ -126,7 +187,9 @@ impl RegionContext {
 
     /// Returns the fixed capacity of this region mailbox.
     #[must_use]
-    pub const fn message_capacity(&self) -> usize { self.mailbox.capacity }
+    pub const fn message_capacity(&self) -> usize {
+        self.mailbox.capacity
+    }
 }
 
 #[cfg(test)]
@@ -142,8 +205,14 @@ mod tests {
     fn delivers_messages_in_fifo_order_with_destination_sequences() {
         let source = region("minecraft:overworld", 0, 0);
         let destination = region("minecraft:overworld", 1, 0);
-        assert_eq!(source.send_message_to(&destination, Arc::<[u8]>::from(&b"first"[..])), Ok(0));
-        assert_eq!(source.send_message_to(&destination, Arc::<[u8]>::from(&b"second"[..])), Ok(1));
+        assert_eq!(
+            source.send_message_to(&destination, Arc::<[u8]>::from(&b"first"[..])),
+            Ok(0)
+        );
+        assert_eq!(
+            source.send_message_to(&destination, Arc::<[u8]>::from(&b"second"[..])),
+            Ok(1)
+        );
         let first = destination.try_receive_message().unwrap().unwrap();
         let second = destination.try_receive_message().unwrap().unwrap();
         assert_eq!(first.sequence(), 0);
@@ -160,9 +229,18 @@ mod tests {
         let source = region("minecraft:overworld", 0, 0);
         let other_region = region("minecraft:overworld", 1, 0);
         let other_dimension = region("minecraft:the_nether", 1, 0);
-        assert_eq!(source.send_message_to(&source, Arc::<[u8]>::from(&b"x"[..])), Err(RegionMessageError::SameRegion));
-        assert_eq!(source.send_message_to(&other_dimension, Arc::<[u8]>::from(&b"x"[..])), Err(RegionMessageError::ForeignDimension));
-        assert_eq!(source.send_message_to(&other_region, Arc::<[u8]>::from(&b"x"[..])), Ok(0));
+        assert_eq!(
+            source.send_message_to(&source, Arc::<[u8]>::from(&b"x"[..])),
+            Err(RegionMessageError::SameRegion)
+        );
+        assert_eq!(
+            source.send_message_to(&other_dimension, Arc::<[u8]>::from(&b"x"[..])),
+            Err(RegionMessageError::ForeignDimension)
+        );
+        assert_eq!(
+            source.send_message_to(&other_region, Arc::<[u8]>::from(&b"x"[..])),
+            Ok(0)
+        );
     }
 
     #[test]
@@ -170,20 +248,39 @@ mod tests {
         let source = region("minecraft:overworld", 0, 0);
         let destination = region("minecraft:overworld", 1, 0);
         for sequence in 0..DEFAULT_REGION_MAILBOX_CAPACITY as u64 {
-            assert_eq!(source.send_message_to(&destination, Arc::<[u8]>::from(&b"x"[..])), Ok(sequence));
+            assert_eq!(
+                source.send_message_to(&destination, Arc::<[u8]>::from(&b"x"[..])),
+                Ok(sequence)
+            );
         }
-        assert_eq!(source.send_message_to(&destination, Arc::<[u8]>::from(&b"overflow"[..])), Err(RegionMessageError::Full { capacity: DEFAULT_REGION_MAILBOX_CAPACITY }));
-        assert_eq!(destination.pending_message_count(), Ok(DEFAULT_REGION_MAILBOX_CAPACITY));
+        assert_eq!(
+            source.send_message_to(&destination, Arc::<[u8]>::from(&b"overflow"[..])),
+            Err(RegionMessageError::Full {
+                capacity: DEFAULT_REGION_MAILBOX_CAPACITY
+            })
+        );
+        assert_eq!(
+            destination.pending_message_count(),
+            Ok(DEFAULT_REGION_MAILBOX_CAPACITY)
+        );
     }
 
     #[test]
     fn closing_destination_rejects_new_messages_and_discards_pending_messages() {
         let source = region("minecraft:overworld", 0, 0);
         let destination = region("minecraft:overworld", 1, 0);
-        source.send_message_to(&destination, Arc::<[u8]>::from(&b"pending"[..])).unwrap();
+        source
+            .send_message_to(&destination, Arc::<[u8]>::from(&b"pending"[..]))
+            .unwrap();
         destination.close();
-        assert_eq!(source.send_message_to(&destination, Arc::<[u8]>::from(&b"late"[..])), Err(RegionMessageError::Closed));
-        assert_eq!(destination.try_receive_message(), Err(RegionMessageError::Closed));
+        assert_eq!(
+            source.send_message_to(&destination, Arc::<[u8]>::from(&b"late"[..])),
+            Err(RegionMessageError::Closed)
+        );
+        assert_eq!(
+            destination.try_receive_message(),
+            Err(RegionMessageError::Closed)
+        );
     }
 
     #[test]
