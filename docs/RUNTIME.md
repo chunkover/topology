@@ -14,6 +14,17 @@ The native runtime is the performance core of Topology. It provides bounded task
 - **Batch interface:** minimizes JVM/native boundary crossings.
 - **Diagnostics:** queue depth, task duration, wait time, worker utilization, and failures.
 
+## Implemented initial executor
+
+The current Rust crate exposes a deterministic task graph and a bounded Rayon worker pool.
+
+- `TaskGraph::execution_levels` groups tasks into deterministic waves. Every prerequisite of a task is in an earlier wave.
+- `Scheduler::execute_graph` accepts one `FnOnce` closure per graph task, validates the closure set before starting, executes each wave in parallel, and waits for that wave before advancing.
+- `Scheduler::execute_batch` remains available for independent homogeneous-result batches.
+- The graph executor currently uses a level barrier. It does not yet dispatch newly-ready tasks immediately, perform conflict/access-set analysis, support cancellation, or recover from task panics.
+
+This is a generic executor primitive, not a Minecraft integration. A graph only captures dependencies explicitly declared by its caller; it cannot infer hidden reads, writes, or mod side effects.
+
 ## Rayon
 
 Rayon is a strong candidate for data-parallel Rust workloads and scoped parallel iterators. It should not be treated as the complete game scheduler. Minecraft tasks have ordering, ownership, latency, and lifecycle constraints that need a higher-level model. The runtime may use Rayon internally for kernels whose input/output boundaries are explicit.
