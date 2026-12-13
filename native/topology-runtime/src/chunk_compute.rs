@@ -37,7 +37,7 @@ impl Display for ChunkSnapshotError {
             Self::TooManyCells => write!(f, "snapshot exceeds {MAX_SNAPSHOT_CELLS} cells"),
             Self::YRangeOverflow => {
                 f.write_str("snapshot Y range exceeds signed 32-bit coordinates")
-            },
+            }
             Self::IncorrectBlockCount { expected, actual } => {
                 write!(f, "snapshot requires {expected} block IDs, got {actual}")
             }
