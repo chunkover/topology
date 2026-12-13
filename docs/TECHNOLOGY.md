@@ -57,3 +57,8 @@ owner, but no production implementation loads a native library yet.
 ## Native ABI draft
 
 The initial JVM/native control surface is specified in `docs/interop/NATIVE-ABI.md`. It is intentionally limited to ABI version, runtime creation, cancellation, and destruction with scalar values and opaque handles. The draft is not an accepted ABI stability commitment and does not authorize weakening the workspace unsafe-code policy. Native symbols and a production JVM binding remain unimplemented.
+
+
+## Experimental native ABI implementation
+
+The scalar ABI is implemented in the separate `topology-abi` crate. This isolates exported symbol attributes from the core runtime crate, which retains `unsafe_code = forbid`. The ABI exposes version/create/cancel/destroy only; it carries no Minecraft objects, pointers, strings, or task payloads. CI builds the release cdylib. A JVM FFM/JNI binding and cross-platform packaging are still outstanding.
