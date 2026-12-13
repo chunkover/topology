@@ -1,7 +1,7 @@
 package dev.chunkover.topology.loader
 
 /**
- * Tracks block-entity insertion/removal notifications for currently loaded chunks.
+ * Tracks observed block-entity lifecycle and dirty-mark notifications for currently loaded chunks.
  *
  * This is an invalidation signal only. It does not snapshot or observe mutations
  * to a block entity's internal data and must not be treated as BLOCK_ENTITIES
@@ -30,6 +30,16 @@ public class BlockEntityLifecycleEpochTracker {
         if (key !in epochs) return null
         return nextEpoch().also { epochs[key] = it }
     }
+
+    /**
+     * Invalidates revisions after BlockEntity.setChanged() is observed.
+     *
+     * This only records an explicit dirty mark. It cannot detect direct field
+     * writes or implementations that omit setChanged().
+     */
+    @Synchronized
+    public fun dataMarkedChanged(dimension: String, x: Int, z: Int): Long? =
+        membershipChanged(dimension, x, z)
 
     @Synchronized
     public fun chunkUnloaded(dimension: String, x: Int, z: Int) {
