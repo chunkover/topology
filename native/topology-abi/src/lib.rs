@@ -9,7 +9,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use topology_runtime::{RuntimeHostError, process_runtime_host};
 
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 pub const STATUS_OK: i32 = 0;
 pub const STATUS_INVALID_ARGUMENT: i32 = 1;
 pub const STATUS_UNKNOWN_HANDLE: i32 = 2;
@@ -23,7 +23,9 @@ fn status_for_error(error: RuntimeHostError) -> i32 {
         RuntimeHostError::UnknownHandle(_) => STATUS_UNKNOWN_HANDLE,
         RuntimeHostError::HandleSpaceExhausted
         | RuntimeHostError::Poisoned
-        | RuntimeHostError::Scheduler(_) => STATUS_INTERNAL,
+        | RuntimeHostError::Scheduler(_)
+        | RuntimeHostError::Lifecycle(_) => STATUS_INTERNAL,
+        RuntimeHostError::UnknownWorld(_) | RuntimeHostError::UnknownDimension(_) => STATUS_UNKNOWN_HANDLE,
     }
 }
 
@@ -55,6 +57,66 @@ pub extern "C" fn topology_runtime_create(worker_count: u32) -> u64 {
         Ok(result) => result,
         Err(_) => encode_create(STATUS_INTERNAL, 0),
     }
+}
+
+
+/// Creates an opaque world lifecycle scope within a runtime.
+#[unsafe(no_mangle)]
+pub extern "C" fn topology_world_create(runtime: u64) -> u64 {
+    match catch_unwind(AssertUnwindSafe(|| {
+        let Some(runtime) = topology_runtime::RuntimeHandle::from_abi(runtime) else { return encode_create(STATUS_INVALID_ARGUMENT, 0); };
+        process_runtime_host().create_world(runtime).map_or_else(|e| encode_create(status_for_error(e), 0), |h| encode_create(STATUS_OK, h))
+    })) { Ok(result) => result, Err(_) => encode_create(STATUS_INTERNAL, 0) }
+}
+
+/// Creates a dimension owned by the supplied world.
+#[unsafe(no_mangle)]
+pub extern "C" fn topology_dimension_create(runtime: u64, world: u64) -> u64 {
+    match catch_unwind(AssertUnwindSafe(|| {
+        let Some(runtime) = topology_runtime::RuntimeHandle::from_abi(runtime) else { return encode_create(STATUS_INVALID_ARGUMENT, 0); };
+        if world == 0 || world > HANDLE_MASK { return encode_create(STATUS_INVALID_ARGUMENT, 0); }
+        process_runtime_host().create_dimension(runtime, world).map_or_else(|e| encode_create(status_for_error(e), 0), |h| encode_create(STATUS_OK, h))
+    })) { Ok(result) => result, Err(_) => encode_create(STATUS_INTERNAL, 0) }
+}
+
+/// Registers a chunk in a dimension.
+#[unsafe(no_mangle)]
+pub extern "C" fn topology_chunk_load(runtime: u64, dimension: u64, x: i32, z: i32) -> i32 {
+    match catch_unwind(AssertUnwindSafe(|| {
+        let Some(runtime) = topology_runtime::RuntimeHandle::from_abi(runtime) else { return STATUS_INVALID_ARGUMENT; };
+        if dimension == 0 || dimension > HANDLE_MASK { return STATUS_INVALID_ARGUMENT; }
+        process_runtime_host().load_chunk(runtime, dimension, x, z).map_or_else(status_for_error, |_| STATUS_OK)
+    })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
+}
+
+/// Unregisters a chunk.
+#[unsafe(no_mangle)]
+pub extern "C" fn topology_chunk_unload(runtime: u64, dimension: u64, x: i32, z: i32) -> i32 {
+    match catch_unwind(AssertUnwindSafe(|| {
+        let Some(runtime) = topology_runtime::RuntimeHandle::from_abi(runtime) else { return STATUS_INVALID_ARGUMENT; };
+        if dimension == 0 || dimension > HANDLE_MASK { return STATUS_INVALID_ARGUMENT; }
+        process_runtime_host().unload_chunk(runtime, dimension, x, z).map_or_else(status_for_error, |_| STATUS_OK)
+    })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
+}
+
+/// Destroys a dimension after its chunks are unloaded.
+#[unsafe(no_mangle)]
+pub extern "C" fn topology_dimension_destroy(runtime: u64, world: u64, dimension: u64) -> i32 {
+    match catch_unwind(AssertUnwindSafe(|| {
+        let Some(runtime) = topology_runtime::RuntimeHandle::from_abi(runtime) else { return STATUS_INVALID_ARGUMENT; };
+        if world == 0 || world > HANDLE_MASK || dimension == 0 || dimension > HANDLE_MASK { return STATUS_INVALID_ARGUMENT; }
+        process_runtime_host().destroy_dimension(runtime, world, dimension).map_or_else(status_for_error, |_| STATUS_OK)
+    })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
+}
+
+/// Destroys a world and all child dimensions/chunks.
+#[unsafe(no_mangle)]
+pub extern "C" fn topology_world_destroy(runtime: u64, world: u64) -> i32 {
+    match catch_unwind(AssertUnwindSafe(|| {
+        let Some(runtime) = topology_runtime::RuntimeHandle::from_abi(runtime) else { return STATUS_INVALID_ARGUMENT; };
+        if world == 0 || world > HANDLE_MASK { return STATUS_INVALID_ARGUMENT; }
+        process_runtime_host().destroy_world(runtime, world).map_or_else(status_for_error, |_| STATUS_OK)
+    })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
 }
 
 /// Requests cooperative cancellation for a runtime.
@@ -108,6 +170,16 @@ mod tests {
         let handle = created & HANDLE_MASK;
         assert_ne!(handle, 0);
 
+        let world_result = topology_world_create(handle);
+        assert_eq!((world_result >> 56) as i32, STATUS_OK);
+        let world = world_result & HANDLE_MASK;
+        let dimension_result = topology_dimension_create(handle, world);
+        assert_eq!((dimension_result >> 56) as i32, STATUS_OK);
+        let dimension = dimension_result & HANDLE_MASK;
+        assert_eq!(topology_chunk_load(handle, dimension, -3, 9), STATUS_OK);
+        assert_eq!(topology_chunk_unload(handle, dimension, -3, 9), STATUS_OK);
+        assert_eq!(topology_dimension_destroy(handle, world, dimension), STATUS_OK);
+        assert_eq!(topology_world_destroy(handle, world), STATUS_OK);
         assert_eq!(topology_runtime_cancel(handle), STATUS_OK);
         assert_eq!(topology_runtime_destroy(handle), STATUS_OK);
         assert_eq!(topology_runtime_destroy(handle), STATUS_UNKNOWN_HANDLE);
