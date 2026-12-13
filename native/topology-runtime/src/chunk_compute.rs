@@ -34,8 +34,9 @@ impl Display for ChunkSnapshotError {
         match self {
             Self::ZeroDimension => f.write_str("snapshot dimensions must be non-zero"),
             Self::TooManyCells => write!(f, "snapshot exceeds {MAX_SNAPSHOT_CELLS} cells"),
-            Self::IncorrectBlockCount { expected, actual } =>
-                write!(f, "snapshot requires {expected} block IDs, got {actual}"),
+            Self::IncorrectBlockCount { expected, actual } => {
+                write!(f, "snapshot requires {expected} block IDs, got {actual}")
+            }
         }
     }
 }
@@ -58,26 +59,43 @@ impl ChunkSnapshot {
             .and_then(|area| area.checked_mul(usize::from(height)))
             .filter(|count| *count <= MAX_SNAPSHOT_CELLS)
             .ok_or(ChunkSnapshotError::TooManyCells)?;
+        if min_y.checked_add(i32::from(height) - 1).is_none() {
+            return Err(ChunkSnapshotError::YRangeOverflow);
+        }
         if block_state_ids.len() != expected {
             return Err(ChunkSnapshotError::IncorrectBlockCount {
                 expected,
                 actual: block_state_ids.len(),
             });
         }
-        Ok(Self { width, depth, min_y, height, block_state_ids })
+        Ok(Self {
+            width,
+            depth,
+            min_y,
+            height,
+            block_state_ids,
+        })
     }
 
     #[must_use]
-    pub const fn width(&self) -> u16 { self.width }
+    pub const fn width(&self) -> u16 {
+        self.width
+    }
 
     #[must_use]
-    pub const fn depth(&self) -> u16 { self.depth }
+    pub const fn depth(&self) -> u16 {
+        self.depth
+    }
 
     #[must_use]
-    pub const fn min_y(&self) -> i32 { self.min_y }
+    pub const fn min_y(&self) -> i32 {
+        self.min_y
+    }
 
     #[must_use]
-    pub const fn height(&self) -> u16 { self.height }
+    pub const fn height(&self) -> u16 {
+        self.height
+    }
 
     fn index(&self, x: usize, y: usize, z: usize) -> usize {
         (y * usize::from(self.depth) + z) * usize::from(self.width) + x
@@ -134,24 +152,46 @@ mod tests {
     #[test]
     fn computes_column_summaries_in_stable_z_then_x_order() {
         // 2x1 columns, three vertical cells, Y-major then Z then X.
-        let snapshot = ChunkSnapshot::new(2, 1, -4, 3, vec![
-            1, 0, // y=-4
-            0, 2, // y=-3
-            3, 0, // y=-2
-        ]).unwrap();
+        let snapshot = ChunkSnapshot::new(
+            2,
+            1,
+            -4,
+            3,
+            vec![
+                1, 0, // y=-4
+                0, 2, // y=-3
+                3, 0, // y=-2
+            ],
+        )
+        .unwrap();
 
-        assert_eq!(summarize_chunk_columns(&snapshot), vec![
-            ChunkColumnSummary { x: 0, z: 0, top_non_air_y: Some(-2), non_air_blocks: 2 },
-            ChunkColumnSummary { x: 1, z: 0, top_non_air_y: Some(-3), non_air_blocks: 1 },
-        ]);
+        assert_eq!(
+            summarize_chunk_columns(&snapshot),
+            vec![
+                ChunkColumnSummary {
+                    x: 0,
+                    z: 0,
+                    top_non_air_y: Some(-2),
+                    non_air_blocks: 2
+                },
+                ChunkColumnSummary {
+                    x: 1,
+                    z: 0,
+                    top_non_air_y: Some(-3),
+                    non_air_blocks: 1
+                },
+            ]
+        );
     }
 
     #[test]
     fn empty_columns_have_no_surface() {
         let snapshot = ChunkSnapshot::new(2, 2, 0, 2, vec![0; 8]).unwrap();
-        assert!(summarize_chunk_columns(&snapshot).iter().all(|column| {
-            column.top_non_air_y.is_none() && column.non_air_blocks == 0
-        }));
+        assert!(
+            summarize_chunk_columns(&snapshot)
+                .iter()
+                .all(|column| { column.top_non_air_y.is_none() && column.non_air_blocks == 0 })
+        );
     }
 
     #[test]
@@ -166,7 +206,10 @@ mod tests {
         );
         assert_eq!(
             ChunkSnapshot::new(2, 1, 0, 1, vec![1]).unwrap_err(),
-            ChunkSnapshotError::IncorrectBlockCount { expected: 2, actual: 1 }
+            ChunkSnapshotError::IncorrectBlockCount {
+                expected: 2,
+                actual: 1
+            }
         );
     }
 }
