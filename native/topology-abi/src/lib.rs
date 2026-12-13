@@ -233,6 +233,9 @@ pub extern "C" fn topology_runtime_destroy(handle: u64) -> i32 {
 /// Pointers must be non-null, correctly aligned, valid for their declared
 /// lengths, mutually non-overlapping, and remain exclusively accessible for
 /// this synchronous call. No pointer is retained after return.
+// C callers must satisfy the pointer contract documented above; Rust callers
+// use this exported entrypoint only inside FFI integration tests.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_chunk_summarize(
     block_state_ids: *const u32,
