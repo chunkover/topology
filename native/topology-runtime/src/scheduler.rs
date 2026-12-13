@@ -330,7 +330,7 @@ impl Scheduler {
                         let worker_index = rayon::current_thread_index();
                         task_trace.record_on_worker(
                             id.index(),
-                            rayon::current_thread_index(),
+                            worker_index,
                             SchedulerEventKind::Started,
                             Some(dispatched_at),
                         );
