@@ -76,8 +76,6 @@ public class TopologyFabricEntrypoint : ModInitializer {
                             return@executes 0
                         }
                         val dimension = dimensionId(level)
-                        val chunkX = chunk.pos.x
-                        val chunkZ = chunk.pos.z
                         val submission = try {
                             state.submitChunkSummary(
                                 level = level,
