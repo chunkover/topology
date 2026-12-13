@@ -189,6 +189,26 @@ impl RegionMailbox {
         Ok(message)
     }
 
+    /// Removes at most `maximum` queued messages in FIFO order under one lock.
+    pub(crate) fn drain(&self, maximum: usize) -> Result<Vec<RegionMessage>, RegionMessageError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| RegionMessageError::Poisoned)?;
+        if state.closed {
+            return Err(RegionMessageError::Closed);
+        }
+        let count = maximum.min(state.queue.len());
+        let mut messages = Vec::with_capacity(count);
+        for _ in 0..count {
+            if let Some(message) = state.queue.pop_front() {
+                state.queued_bytes -= message.payload().len();
+                messages.push(message);
+            }
+        }
+        Ok(messages)
+    }
+
     pub(crate) fn wait_receive(&self) -> Result<RegionMessage, RegionMessageError> {
         let mut state = self
             .state
@@ -265,6 +285,18 @@ impl RegionContext {
     /// Receives the oldest pending message, or None when the mailbox is empty.
     pub fn try_receive_message(&self) -> Result<Option<RegionMessage>, RegionMessageError> {
         self.mailbox.try_receive()
+    }
+
+    /// Removes up to `maximum` queued messages in FIFO order without blocking.
+    ///
+    /// This gives a dispatcher a bounded unit of work before returning to its
+    /// event loop. A zero limit returns an empty batch; a closed region returns
+    /// `RegionMessageError::Closed`.
+    pub fn drain_messages(
+        &self,
+        maximum: usize,
+    ) -> Result<Vec<RegionMessage>, RegionMessageError> {
+        self.mailbox.drain(maximum)
     }
 
     /// Blocks the calling thread until a message arrives or this region closes.
@@ -413,6 +445,37 @@ mod tests {
             source.send_message_to(&destination, Arc::clone(&payload)),
             Ok(8)
         );
+    }
+
+    #[test]
+    fn drains_messages_in_bounded_fifo_batches_and_reclaims_byte_budget() {
+        let source = region("minecraft:overworld", 0, 0);
+        let destination = region("minecraft:overworld", 1, 0);
+        for payload in [&b"one"[..], &b"two"[..], &b"three"[..]] {
+            source
+                .send_message_to(&destination, Arc::<[u8]>::from(payload))
+                .unwrap();
+        }
+
+        let first_batch = destination.drain_messages(2).unwrap();
+        assert_eq!(first_batch.len(), 2);
+        assert_eq!(first_batch[0].payload(), b"one");
+        assert_eq!(first_batch[1].payload(), b"two");
+        assert_eq!(destination.pending_message_count(), Ok(1));
+        assert_eq!(destination.pending_message_bytes(), Ok(5));
+
+        let second_batch = destination.drain_messages(8).unwrap();
+        assert_eq!(second_batch.len(), 1);
+        assert_eq!(second_batch[0].payload(), b"three");
+        assert_eq!(destination.pending_message_bytes(), Ok(0));
+        assert!(destination.drain_messages(0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn draining_closed_mailbox_returns_closed() {
+        let destination = region("minecraft:overworld", 1, 0);
+        destination.close();
+        assert_eq!(destination.drain_messages(4), Err(RegionMessageError::Closed));
     }
 
     #[test]
