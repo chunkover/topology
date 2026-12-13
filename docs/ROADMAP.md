@@ -15,6 +15,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Select Java 25 as the initial JVM baseline for the Minecraft 26.x generation.
 - [x] Select Minecraft 26.4, Mojang's unobfuscated names, and Fabric Loader/Fabric API as the first version-specific integration target.
 - [x] Add a Fabric 26.4 server-side entrypoint for server-level and chunk lifecycle events; compile it in CI.
+- [x] Add a declarative workload descriptor/registry with revision-coverage eligibility and deterministic-contract checks (metadata only; execution is not yet exposed).
 - [ ] Implement metadata discovery, dependency validation, lifecycle, and diagnostics.
 - [ ] Add ASM transformation infrastructure with transformation tests.
 - [ ] Launch an unmodified client and dedicated server through the development environment.
@@ -46,6 +47,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [ ] Define per-kernel determinism classes and numeric equivalence policies.
 - [ ] Add bounded metrics, trace retention, diagnostic export, and instrumentation-overhead benchmarks.
 - [ ] Extend ownership enforcement to Minecraft state adapters and eliminate unsafe alternate aliases.
+- [ ] Bind registered workload descriptors to audited immutable snapshot providers, bounded native submission, cancellation, and typed result publication.
 - [ ] Evaluate Rayon for isolated data-parallel kernels.
 
 ## Phase 4 — Real Minecraft data and CPU baseline
