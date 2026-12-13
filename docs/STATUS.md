@@ -8,7 +8,7 @@ Topology has a working Rust scheduler foundation, experimental ABI v2, Java 25 F
 
 **SIMD Engine, GPU Compute Backend, and Adaptive Execution Planner are accepted roadmap targets, not implemented features.** No SIMD kernel, GPU backend, Minecraft snapshot/commit adapter, or adaptive backend dispatch is currently implemented.
 
-The eight product principles are documented and accepted as design requirements. Basic aggregate scheduler metrics, per-worker task execution aggregates, and bounded dynamic execution traces (including prerequisite blocking/release, worker assignment, and dispatch-to-start wait) are implemented. Full observability, compatibility conformance, deterministic replay, developer tooling, and reliability validation remain incomplete.
+The eight product principles are documented and accepted as design requirements. Basic aggregate scheduler metrics, per-worker task execution aggregates and estimated lifetime worker utilization, and bounded dynamic execution traces (including prerequisite blocking/release, worker assignment, and dispatch-to-start wait) are implemented. Full observability, compatibility conformance, deterministic replay, developer tooling, and reliability validation remain incomplete.
 
 ## Implemented
 
