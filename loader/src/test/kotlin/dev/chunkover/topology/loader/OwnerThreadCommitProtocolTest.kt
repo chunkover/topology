@@ -261,6 +261,77 @@ class OwnerThreadCommitProtocolTest {
     }
 
     @Test
+    fun compositeRevisionRejectsUnsupportedCoverageBeforeRunningGuards() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val composite = CompositeChunkRevision.of(ChunkSnapshotRevision(2, intArrayOf(4)))
+            .withSupplementalCheck { error("supplemental guard must not run") }
+        var generationReads = 0
+        var snapshotReads = 0
+        var commits = 0
+
+        val result = protocol.commitIfCurrent(
+            composite,
+            currentGeneration = { generationReads++; 2 },
+            currentBlockStateIds = { snapshotReads++; intArrayOf(4) },
+            requiredComponents = setOf(
+                ChunkRevisionComponent.BLOCK_STATES,
+                ChunkRevisionComponent.BLOCK_ENTITIES,
+            ),
+            operation = { commits++ },
+        )
+
+        assertEquals(OwnerThreadCommitResult.INSUFFICIENT_REVISION, result)
+        assertEquals(0, generationReads)
+        assertEquals(0, snapshotReads)
+        assertEquals(0, commits)
+    }
+
+    @Test
+    fun compositeRevisionStopsAtFirstFailedSupplementalGuard() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        var laterGuardCalls = 0
+        var commits = 0
+        val composite = CompositeChunkRevision.of(ChunkSnapshotRevision(3, intArrayOf(1)))
+            .withSupplementalCheck { false }
+            .withSupplementalCheck { laterGuardCalls++; true }
+
+        val result = protocol.commitIfCurrent(
+            composite,
+            currentGeneration = { 3 },
+            currentBlockStateIds = { intArrayOf(1) },
+            operation = { commits++ },
+        )
+
+        assertEquals(OwnerThreadCommitResult.STALE, result)
+        assertEquals(0, laterGuardCalls)
+        assertEquals(0, commits)
+    }
+
+    @Test
+    fun compositeRevisionGuardExceptionReleasesCommitGate() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val revision = CompositeChunkRevision.of(ChunkSnapshotRevision(4, intArrayOf(2)))
+            .withSupplementalCheck { error("guard failure") }
+
+        assertFailsWith<IllegalStateException> {
+            protocol.commitIfCurrent(
+                revision,
+                currentGeneration = { 4 },
+                currentBlockStateIds = { intArrayOf(2) },
+                operation = {},
+            )
+        }
+
+        val recovered = protocol.commitIfCurrent(
+            CompositeChunkRevision.of(ChunkSnapshotRevision(4, intArrayOf(2))),
+            currentGeneration = { 4 },
+            currentBlockStateIds = { intArrayOf(2) },
+            operation = {},
+        )
+        assertEquals(OwnerThreadCommitResult.COMMITTED, recovered)
+    }
+
+    @Test
     fun compositeRevisionChecksAllSupplementalGuardsBeforeCommit() {
         val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
         val composite = CompositeChunkRevision.of(ChunkSnapshotRevision(2, intArrayOf(4)))
