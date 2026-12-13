@@ -165,6 +165,34 @@ mod tests {
     }
 
     #[test]
+    fn registry_lock_is_not_held_while_using_a_scheduler() {
+        use std::sync::mpsc;
+        use std::thread;
+
+        let host = Arc::new(RuntimeHost::new());
+        let handle = host.create(1).unwrap();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+
+        let worker_host = Arc::clone(&host);
+        let operation = thread::spawn(move || {
+            worker_host
+                .with_scheduler(handle, |_| {
+                    entered_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                })
+                .unwrap();
+        });
+
+        entered_rx.recv().unwrap();
+        let other = host.create(1).unwrap();
+        host.destroy(other).unwrap();
+        release_tx.send(()).unwrap();
+        operation.join().unwrap();
+        host.destroy(handle).unwrap();
+    }
+
+    #[test]
     fn rejects_zero_workers_without_allocating_a_handle() {
         let host = RuntimeHost::new();
         assert!(matches!(
