@@ -18,6 +18,7 @@ This directory records decisions that materially affect Topology's architecture.
 - First existing-loader compatibility target.
 - Region size and whether region ownership is the primary world execution model.
 - Native library packaging and platform support matrix.
+- Final native ABI result encoding and the reviewed unsafe/binding boundary (draft contract: `docs/interop/NATIVE-ABI.md`).
 - Public mod API and ABI stability policy.
 
 New records should state context, decision, alternatives, consequences, status, and date.
