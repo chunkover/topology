@@ -80,30 +80,32 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         future.whenComplete { summaries, failure ->
                             runCatching {
                                 context.source.server.execute {
-                                    val revisionIsCurrent = runCatching {
-                                        state.isCurrentChunkGeneration(dimension, chunkX, chunkZ, generation) &&
-                                            revision.matches(
-                                                state.chunkGeneration(dimension, chunkX, chunkZ),
-                                                FabricChunkSnapshotAdapter.capture(level, chunk),
-                                            )
-                                    }.onFailure {
-                                        LOGGER.log(Level.FINE, "Unable to revalidate completed chunk snapshot", it)
-                                    }.getOrDefault(false)
-                                    if (!revisionIsCurrent) {
-                                        context.source.sendFailure(
-                                            Component.literal("Topology discarded a stale result because the chunk was unloaded, reloaded, or its block states changed"),
-                                        )
-                                    } else if (failure != null) {
+                                    if (failure != null) {
                                         LOGGER.log(Level.WARNING, "Topology chunk compute failed", failure)
                                         context.source.sendFailure(Component.literal("Topology chunk computation failed"))
                                     } else {
-                                        val nonAirBlocks = summaries.sumOf { it.nonAirBlocks }
-                                        val highestBlockY = summaries.mapNotNull { it.topNonAirY }.maxOrNull()
-                                        val highestText = highestBlockY?.toString() ?: "none"
-                                        context.source.sendSuccess(
-                                            { Component.literal("Topology asynchronously processed chunk " + chunk.pos + ": " + nonAirBlocks + " non-air blocks; highest Y=" + highestText) },
-                                            false,
-                                        )
+                                        val revisionIsCurrent = runCatching {
+                                            state.isCurrentChunkGeneration(dimension, chunkX, chunkZ, generation) &&
+                                                revision.matches(
+                                                    state.chunkGeneration(dimension, chunkX, chunkZ),
+                                                    FabricChunkSnapshotAdapter.capture(level, chunk),
+                                                )
+                                        }.onFailure {
+                                            LOGGER.log(Level.FINE, "Unable to revalidate completed chunk snapshot", it)
+                                        }.getOrDefault(false)
+                                        if (!revisionIsCurrent) {
+                                            context.source.sendFailure(
+                                                Component.literal("Topology discarded a stale result because the chunk was unloaded, reloaded, or its block states changed"),
+                                            )
+                                        } else {
+                                            val nonAirBlocks = summaries.sumOf { it.nonAirBlocks }
+                                            val highestBlockY = summaries.mapNotNull { it.topNonAirY }.maxOrNull()
+                                            val highestText = highestBlockY?.toString() ?: "none"
+                                            context.source.sendSuccess(
+                                                { Component.literal("Topology asynchronously processed chunk " + chunk.pos + ": " + nonAirBlocks + " non-air blocks; highest Y=" + highestText) },
+                                                false,
+                                            )
+                                        }
                                     }
                                 }
                             }.onFailure { LOGGER.log(Level.FINE, "Unable to publish completed chunk summary", it) }
