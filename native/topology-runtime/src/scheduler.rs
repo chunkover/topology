@@ -49,6 +49,9 @@ impl std::fmt::Display for SchedulerError {
                     task.index()
                 )
             }
+            Self::TaskPanicked(task) => {
+                write!(formatter, "task {} panicked during execution", task.index())
+            }
         }
     }
 }
@@ -470,7 +473,7 @@ mod tests {
         let mut tasks = BTreeMap::new();
         tasks.insert(
             task,
-            Box::new(|| panic!("expected test panic")) as Box<dyn FnOnce() + Send>,
+            Box::new(|| {\n                panic!("expected test panic");\n            }) as Box<dyn FnOnce() + Send>,
         );
         assert!(matches!(scheduler.execute_graph_dynamic(&graph, tasks),
             Err(SchedulerError::TaskPanicked(id)) if id == task));
