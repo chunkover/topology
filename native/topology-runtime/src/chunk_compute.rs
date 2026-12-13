@@ -215,5 +215,9 @@ mod tests {
                 actual: 1
             }
         );
+        assert_eq!(
+            ChunkSnapshot::new(1, 1, i32::MAX, 2, vec![1, 2]).unwrap_err(),
+            ChunkSnapshotError::YRangeOverflow
+        );
     }
 }
