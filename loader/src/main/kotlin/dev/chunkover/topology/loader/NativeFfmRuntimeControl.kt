@@ -9,9 +9,11 @@ import java.nio.file.Path
  * to forward Minecraft lifecycle events; those require a future Rust ABI
  * extension with explicit world/dimension/chunk lifecycle semantics.
  */
-public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeControlApi, AutoCloseable {
+public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeApi, AutoCloseable {
     private val bindings = NativeFfmBindings(libraryPath)
     private val handles = linkedSetOf<Long>()
+    private val worlds = linkedMapOf<Pair<Long, String>, Long>()
+    private val dimensions = linkedMapOf<Triple<Long, String, String>, Long>()
     private var closed = false
 
     override val abiVersion: Int
@@ -34,6 +36,68 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeControlAp
     }
 
     @Synchronized
+    override fun worldLoaded(handle: Long, worldId: String) {
+        checkOwned(handle)
+        require(worldId.isNotBlank())
+        val key = handle to worldId
+        require(key !in worlds) { "world is already loaded: $worldId" }
+        worlds[key] = decodeHandle("world create", bindings.createWorld(handle))
+    }
+
+    @Synchronized
+    override fun dimensionLoaded(handle: Long, worldId: String, dimensionId: String) {
+        checkOwned(handle)
+        require(dimensionId.isNotBlank())
+        val world = worlds[handle to worldId] ?: error("world is not loaded: $worldId")
+        val key = Triple(handle, worldId, dimensionId)
+        require(key !in dimensions) { "dimension is already loaded: $dimensionId" }
+        dimensions[key] = decodeHandle("dimension create", bindings.createDimension(handle, world))
+    }
+
+    @Synchronized
+    override fun chunkLoaded(handle: Long, worldId: String, dimensionId: String, chunkX: Int, chunkZ: Int) {
+        checkOwned(handle)
+        val dimension = dimensions[Triple(handle, worldId, dimensionId)] ?: error("dimension is not loaded: $dimensionId")
+        checkStatus("chunk load", bindings.loadChunk(handle, dimension, chunkX, chunkZ))
+    }
+
+    @Synchronized
+    override fun chunkUnloaded(handle: Long, worldId: String, dimensionId: String, chunkX: Int, chunkZ: Int) {
+        checkOwned(handle)
+        val dimension = dimensions[Triple(handle, worldId, dimensionId)] ?: error("dimension is not loaded: $dimensionId")
+        checkStatus("chunk unload", bindings.unloadChunk(handle, dimension, chunkX, chunkZ))
+    }
+
+    @Synchronized
+    override fun dimensionUnloaded(handle: Long, worldId: String, dimensionId: String) {
+        checkOwned(handle)
+        val key = Triple(handle, worldId, dimensionId)
+        val dimension = dimensions[key] ?: error("dimension is not loaded: $dimensionId")
+        val world = worlds[handle to worldId] ?: error("world is not loaded: $worldId")
+        checkStatus("dimension destroy", bindings.destroyDimension(handle, world, dimension))
+        dimensions.remove(key)
+    }
+
+    @Synchronized
+    override fun worldUnloaded(handle: Long, worldId: String) {
+        checkOwned(handle)
+        require(dimensions.keys.none { it.first == handle && it.second == worldId }) {
+            "world still has loaded dimensions: $worldId"
+        }
+        val world = worlds[handle to worldId] ?: error("world is not loaded: $worldId")
+        checkStatus("world destroy", bindings.destroyWorld(handle, world))
+        worlds.remove(handle to worldId)
+    }
+
+    private fun decodeHandle(operation: String, encoded: Long): Long {
+        val status = (encoded ushr 56).toInt()
+        val handle = encoded and HANDLE_MASK
+        checkStatus(operation, status)
+        check(handle != 0L) { "native ABI returned success with a zero $operation handle" }
+        return handle
+    }
+
+    @Synchronized
     override fun cancel(handle: Long) {
         checkOwned(handle)
         checkStatus("cancel", bindings.cancel(handle))
@@ -44,6 +108,8 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeControlAp
         checkOwned(handle)
         checkStatus("destroy", bindings.destroy(handle))
         handles.remove(handle)
+        worlds.keys.removeIf { it.first == handle }
+        dimensions.keys.removeIf { it.first == handle }
     }
 
     /**
@@ -61,6 +127,8 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeControlAp
                 val status = bindings.destroy(handle)
                 checkStatus("destroy during close", status)
                 handles.remove(handle)
+                worlds.keys.removeIf { it.first == handle }
+                dimensions.keys.removeIf { it.first == handle }
             }.onFailure { failure = accumulate(failure, it) }
         }
         if (handles.isEmpty()) {
