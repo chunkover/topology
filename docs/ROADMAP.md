@@ -7,8 +7,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Establish project mission, scope, and initial architecture.
 - [x] Record technology choices and deferred decisions.
 - [x] Define parallel-safety and compatibility principles.
-- [ ] Establish buildable Kotlin/Java and Rust workspace.
-- [ ] Add CI for formatting, compilation, and tests.
+- [x] Establish initial Kotlin/Java Gradle and Rust Cargo workspace skeletons.
+- [ ] Verify both builds in CI and add formatting/test workflows.
 
 ## Phase 1 — JVM loader foundation
 
@@ -26,9 +26,9 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 
 ## Phase 3 — Scheduler foundation
 
+- [x] Add an initial deterministic dependency-graph model with cycle detection and unit tests.
 - Implement bounded task submission, cancellation, lifecycle, metrics, and backpressure.
-- Add dependency graph and conflict-aware scheduling.
-- Add deterministic test executor and stress tests.
+- Add conflict-aware scheduling and a deterministic test executor.
 - Evaluate Rayon for isolated data-parallel kernels.
 
 ## Phase 4 — First safe parallel workloads
