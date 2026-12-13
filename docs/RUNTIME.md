@@ -153,18 +153,24 @@ The scheduler retains a bounded FIFO event history (currently 4096 records)
 for dynamic graph execution. Read it with `Scheduler::trace_snapshot()`.
 Each record contains a monotonic sequence number, task index, event kind, and
 timestamp relative to scheduler creation. The initial event kinds are
-`Ready`, `Dispatched`, `Started`, `Completed`, and `Panicked`.
-A `Started` event includes queue wait time measured from dispatch to worker
-start; this includes time waiting in the executor queue and should not be
-misrepresented as pure OS thread scheduling latency.
+`PrerequisiteBlocked`, `PrerequisiteSatisfied`, `Ready`, `Dispatched`,
+`Started`, `Completed`, and `Panicked`. Prerequisite events identify the
+blocked task in `task_index` and the prerequisite in `related_task_index`.
+They are emitted for the effective scheduling graph, which includes both
+explicit graph edges and edges inserted to serialize conflicting declared
+resource accesses; the current event schema does not yet distinguish those
+edge origins. A `Started` event includes queue wait time measured from dispatch
+to worker start; this includes time waiting in the executor queue and should
+not be misrepresented as pure OS thread scheduling latency.
 
 When capacity is reached, the oldest records are evicted. The trace stores no
 task closure, world state, mod data, or arbitrary payload. Snapshot order is
 sequence order. Trace collection is currently always enabled for dynamic graph
-execution; the fixed bound limits retained memory, but instrumentation overhead
-has not yet been benchmarked. The trace does not yet capture per-dependency
-blocking reasons, worker identity/idle spans, cancellation transitions, or
-non-dynamic executor task events.
+execution across the dynamic graph APIs, including cancellable and
+context-aware variants; the fixed bound limits retained memory, but
+instrumentation overhead has not yet been benchmarked. The trace does not yet
+capture worker identity/idle spans, cancellation transitions, dependency-edge
+origin (explicit versus access-conflict), or non-dynamic executor task events.
 
 ## Region scheduling
 
