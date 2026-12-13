@@ -82,6 +82,55 @@ class OwnerThreadCommitProtocolTest {
     }
 
     @Test
+    fun rejectsWhenAdditionalWorkloadRevisionIsStale() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val revision = ChunkSnapshotRevision(3, intArrayOf(1, 2, 3))
+        val calls = mutableListOf<String>()
+        var commits = 0
+
+        val result = protocol.commitIfCurrent(
+            revision = revision,
+            currentGeneration = { calls += "generation"; 3 },
+            currentBlockStateIds = { calls += "block-states"; intArrayOf(1, 2, 3) },
+            additionalRevisionIsCurrent = {
+                calls += "additional-revision"
+                false
+            },
+            operation = { commits++ },
+        )
+
+        assertEquals(OwnerThreadCommitResult.STALE, result)
+        assertEquals(
+            listOf("generation", "block-states", "additional-revision"),
+            calls,
+        )
+        assertEquals(0, commits)
+    }
+
+    @Test
+    fun validatesAdditionalWorkloadRevisionBeforeCommit() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val revision = ChunkSnapshotRevision(3, intArrayOf(1, 2, 3))
+        var additionalChecks = 0
+        var commits = 0
+
+        val result = protocol.commitIfCurrent(
+            revision = revision,
+            currentGeneration = { 3 },
+            currentBlockStateIds = { intArrayOf(1, 2, 3) },
+            additionalRevisionIsCurrent = {
+                additionalChecks++
+                true
+            },
+            operation = { commits++ },
+        )
+
+        assertEquals(OwnerThreadCommitResult.COMMITTED, result)
+        assertEquals(1, additionalChecks)
+        assertEquals(1, commits)
+    }
+
+    @Test
     fun rejectsValidationAndCommitFromAnotherThread() {
         val owner = Thread.currentThread()
         val protocol = OwnerThreadCommitProtocol(owner)
