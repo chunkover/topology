@@ -26,7 +26,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Single-threaded deterministic reference executor using the same dependency and access-conflict waves as the Rayon scheduler.
 - Declared per-task resource access sets with read/read compatibility and write/read or write/write conflict separation.
 - Opt-in context-aware graph execution with owned, non-Send task capability contexts and synchronized Resource<T> storage; undeclared reads/writes are rejected by Resource accessors in both level-synchronous and dynamic execution.
-- GitHub Actions CI passed for the bounded region message mailbox and dispatcher wake-up baseline (run #231: Rust format, all 75 unit tests, Clippy, and Kotlin/Gradle validation). The message-to-task handoff added afterward is awaiting its own CI validation. This validates region layout/registry, chunk lease integration, region-labelled task execution, explicit cross-region prerequisite ordering, FIFO mailbox lifecycle, payload/queued-byte limits, and Condvar wake-up on message arrival or region closure.
+- GitHub Actions CI passed for the bounded region message mailbox and dispatcher wake-up baseline (run #231: Rust format, all 75 unit tests, Clippy, and Kotlin/Gradle validation). Subsequent message-to-task handoff and JVM bridge work must be validated against their own latest CI runs; run #231 is historical validation only. It covered the then-current region layout/registry, chunk lease integration, region-labelled task execution, explicit cross-region prerequisite ordering, FIFO mailbox lifecycle, payload/queued-byte limits, and Condvar wake-up on message arrival or region closure.
 - Deterministic task dependency graph:
   - stable graph-local task identifiers;
   - prerequisite edge insertion;
@@ -54,7 +54,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 
 The initial JVM scaffold currently uses a provisional Java 21 toolchain. This is a bootstrap choice, not a finalized Minecraft support commitment. The supported Minecraft and Java matrix must be decided before game integration.
 
-A regression was identified in the context-aware dynamic executor: it blocked inside `ThreadPool::scope` while waiting for a worker event. With one configured worker, the coordinator occupied the only worker and deadlocked. The implementation now submits owned capability snapshots to the persistent pool and waits from the caller thread; CI is being rerun to validate the fix.
+A regression was identified in the context-aware dynamic executor: it blocked inside `ThreadPool::scope` while waiting for a worker event. With one configured worker, the coordinator occupied the only worker and deadlocked. The implementation now submits owned capability snapshots to the persistent pool and waits from the caller thread.
 
 - Added bounded FIFO mailbox batch draining for region dispatch loops; batches are removed atomically, byte budgets are reclaimed on dequeue, and closed mailboxes reject drains. `RegionTaskGraph::add_message_task` now bridges a drained message to a scheduler task, validates its destination region, and keeps handler execution on the bounded worker pool. Dequeue and task submission are not transactional or exactly-once: the caller owns retry/discard policy if submission fails.
 
