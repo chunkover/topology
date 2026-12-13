@@ -18,6 +18,8 @@ The eight product principles are documented and accepted as design requirements.
 
 ## Implemented
 
+- Added typed workload contracts: `WorkloadDefinition<C, S, R>` binds provider context, detached snapshot, and result types; `WorkloadSnapshotProvider` captures a typed input paired with trusted revision coverage; `WorkloadComputer` describes typed computation; and eligibility is checked against the actual capture. Tests cover type-preserving flow and rejection when required revision domains are absent. These interfaces are not yet wired to automatic execution or native submission, and immutability/thread-affinity remain documented provider/computer obligations rather than mechanically enforced guarantees.
+
 - Added the loader-side declarative `WorkloadRegistry` and `WorkloadDescriptor` contract. It records stable workload IDs, required revision domains, determinism class, and execution mode; checks revision eligibility against trusted capture coverage; rejects non-deterministic contracts; and supports idempotent unregister/shutdown. This is metadata registration only: no arbitrary callbacks are invoked, no automatic workload is scheduled, and no new Minecraft state access or mutation is enabled.
 
 - Added `/topology status`, a server-console/player-safe diagnostic that reports whether the server-lifetime native runtime is active, configured scheduler worker count, tracked dimensions/chunks, and current bounded bridge-executor activity. The native runtime is initialized by the server-level lifecycle and remains resident until server shutdown; `/topology analyze-chunk` remains a one-shot diagnostic workload and does not enable automatic tick parallelization.
