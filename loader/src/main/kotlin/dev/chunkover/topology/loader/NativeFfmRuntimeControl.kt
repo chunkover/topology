@@ -22,6 +22,26 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeApi, Auto
             return bindings.abiVersion()
         }
 
+
+    /**
+     * Runs the native bounded column-summary kernel over a copied dense
+     * snapshot. This is a compute primitive, not yet wired to Minecraft chunks.
+     */
+    @Synchronized
+    public fun summarizeChunk(
+        blockStateIds: IntArray,
+        width: Int,
+        depth: Int,
+        height: Int,
+        minY: Int,
+    ): List<NativeChunkColumnSummary> {
+        checkOpen()
+        val summaries = bindings.summarizeChunk(blockStateIds, width, depth, height, minY)
+        return summaries.map {
+            NativeChunkColumnSummary(it.x, it.z, if (it.hasTop) it.topY else null, it.nonAirBlocks)
+        }
+    }
+
     @Synchronized
     override fun createRuntime(workerCount: Int): Long {
         checkOpen()
@@ -167,7 +187,7 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeApi, Auto
 }
 
 /** A stable ABI status returned by a native control operation. */
-public class NativeRuntimeStatusException(
+public data class NativeChunkColumnSummary(\n    public val x: Int,\n    public val z: Int,\n    public val topNonAirY: Int?,\n    public val nonAirBlocks: Long,\n)\n\npublic class NativeRuntimeStatusException(
     public val operation: String,
     public val status: Int,
 ) : IllegalStateException("Topology native $operation failed with ABI status $status")
