@@ -2,6 +2,8 @@ package dev.chunkover.topology.fabric;
 
 import java.lang.reflect.Method;
 
+import dev.chunkover.topology.loader.BlockEntityMembershipRevision;
+
 import net.fabricmc.fabric.api.gametest.v1.CustomTestMethodInvoker;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
