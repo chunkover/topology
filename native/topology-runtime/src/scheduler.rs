@@ -1,4 +1,4 @@
-use crate::metrics::{run_measured, SchedulerMetrics};
+use crate::metrics::{SchedulerMetrics, run_measured};
 use crate::{CancellationToken, TaskContext, TaskGraph, TaskGraphError, TaskId};
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
