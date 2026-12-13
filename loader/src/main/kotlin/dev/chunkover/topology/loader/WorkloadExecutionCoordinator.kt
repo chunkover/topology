@@ -149,7 +149,7 @@ public class WorkloadExecutionCoordinator(
         val task = WorkloadTask<R>()
         try {
             executor.execute {
-                if (task.isCancellationRequested()) {
+                if (task.isCancellationRequested() || closed.get()) {
                     task.forceState(WorkloadTaskState.CANCELLED)
                     permits.release()
                     return@execute
@@ -210,13 +210,35 @@ public class WorkloadExecutionCoordinator(
     }
 
     override fun close() {
+        check(Thread.currentThread() === ownerThread) {
+            "workload coordinator must be closed on its owner thread"
+        }
         if (!closed.compareAndSet(false, true)) return
         executor.shutdown()
-        if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+        try {
+            if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+                executor.shutdownNow()
+                if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+                    throw IllegalStateException(
+                        "workload workers did not terminate; native runtime must remain open",
+                    )
+                }
+            }
+        } catch (interrupted: InterruptedException) {
             executor.shutdownNow()
+            Thread.currentThread().interrupt()
+            throw IllegalStateException(
+                "interrupted while waiting for workload workers; native runtime must remain open",
+                interrupted,
+            )
         }
-        // Successful results not drained before shutdown are deliberately
-        // discarded: they must never be published after the owner lifecycle ends.
-        while (completions.poll() != null) permits.release()
+
+        // Completion closures observe closed=true and transition to CANCELLED;
+        // they cannot publish after shutdown. Run them here on the owner thread
+        // so every accepted task releases its outstanding-work permit.
+        while (true) {
+            val completion = completions.poll() ?: break
+            completion()
+        }
     }
 }
