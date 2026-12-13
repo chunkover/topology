@@ -104,7 +104,12 @@ class WorkloadExecutionCoordinatorTest {
             )
             val task = assertIs<WorkloadSubmission.Accepted<Int>>(result).task
             assertTrue(computed.await(5, TimeUnit.SECONDS))
-            assertTrue(coordinator.drainCompletions() == 1)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (task.state != WorkloadTaskState.FAILED && System.nanoTime() < deadline) {
+                Thread.yield()
+            }
+            assertEquals(WorkloadTaskState.FAILED, task.state)
+            assertEquals(1, coordinator.drainCompletions())
             assertTrue(failureDelivered.await(5, TimeUnit.SECONDS))
             assertEquals(WorkloadTaskState.FAILED, task.state)
             assertEquals(owner, callbackThread.get())
