@@ -69,3 +69,12 @@ For example, a future fluid simulation that reads block states and fluid state m
 Validation and the short application action execute synchronously on the designated Minecraft owner thread. The action must not yield, schedule a later mutation, or permit reentrant changes between validation and application. Native workers receive detached immutable data only.
 
 The current Fabric command is read-only. The coverage model does not authorize any world mutation, and it does not claim complete MOD compatibility or universal mutation interception.
+
+
+## Persistence and update-path audit (Minecraft 26.4)
+
+The 26.4 persistence API uses `ValueOutput` / `ValueInput` rather than exposing a raw mutable NBT object to `saveAdditional` / `loadAdditional`. The public `saveWithoutMetadata(HolderLookup.Provider)` API returns a `CompoundTag`, but that does not make it a passive field read: it serializes the live instance through the BlockEntity save hooks and component serialization path. In particular, `saveAdditional(ValueOutput)` is overridable by every MOD BlockEntity implementation. Calling it from a revision capture would execute third-party code at an observation boundary, where arbitrary side effects, expensive work, exceptions, registry-dependent encoding, or omitted transient fields cannot be ruled out. A successful serialization also describes only the data that implementation chooses to persist; it is not proof of complete runtime-state coverage.
+
+Update synchronization is a separate contract. Implementations may customize `getUpdateTag` / update-packet behavior, and those payloads are not guaranteed to be a canonical or complete representation of all state read by a workload. The `setChanged()` hook marks persistence dirty state but is not a universal write barrier: direct field writes, external mutable objects, and MOD paths that omit the call remain possible.
+
+**Decision:** Topology will not invoke generic BlockEntity save/update serialization as part of revision capture. No `PERSISTED_BLOCK_ENTITY_DATA` or `BLOCK_ENTITIES` coverage is introduced by this audit. A future workload may define a dedicated serializer only after its concrete BlockEntity types, registry context, side-effect behavior, persisted-field completeness, and update/mutation paths have been audited and tested. That scoped serializer must not be generalized to arbitrary MOD BlockEntities.
