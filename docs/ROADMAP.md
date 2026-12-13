@@ -14,7 +14,9 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 ## Phase 1 — JVM loader foundation
 
 - [x] Select Java 25 as the initial JVM baseline for the Minecraft 26.x generation.
-- Select the exact Minecraft patch, mappings, and version-specific integration strategy.
+- [x] Select Minecraft 26.4, Mojang's unobfuscated names, and Fabric Loader/Fabric API as the first version-specific integration target.
+- [x] Add a Fabric 26.4 dedicated-server entrypoint for server-level and chunk lifecycle events; compile it in CI.
+- Launch an unmodified dedicated server through the development environment and verify event ordering against real server lifecycle logs.
 - Implement metadata discovery, dependency validation, lifecycle, and diagnostics.
 - Add ASM transformation infrastructure with transformation tests.
 - Launch an unmodified client and dedicated server through the development environment.
