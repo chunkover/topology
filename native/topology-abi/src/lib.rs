@@ -116,7 +116,17 @@ pub extern "C" fn topology_chunk_load(runtime: u64, dimension: u64, x: i32, z: i
     })) {
         Ok(status) => status,
         Err(_) => STATUS_INTERNAL,
-    }|        let Some(runtime) = topology_runtime::RuntimeHandle::from_abi(runtime) else {
+    })) {
+        Ok(status) => status,
+        Err(_) => STATUS_INTERNAL,
+    }
+}
+
+/// Destroys a dimension after its chunks are unloaded.
+#[unsafe(no_mangle)]
+pub extern "C" fn topology_dimension_destroy(runtime: u64, world: u64, dimension: u64) -> i32 {
+    match catch_unwind(AssertUnwindSafe(|| {
+        let Some(runtime) = topology_runtime::RuntimeHandle::from_abi(runtime) else {
             return STATUS_INVALID_ARGUMENT;
         };
         if dimension == 0 || dimension > HANDLE_MASK {
