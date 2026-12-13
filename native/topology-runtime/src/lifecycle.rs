@@ -1,4 +1,6 @@
-use crate::{CancellationToken, ChunkContext, EpochDomain, EpochError, RegionContext, RegionLayout, RegionId};
+use crate::{
+    CancellationToken, ChunkContext, EpochDomain, EpochError, RegionContext, RegionId, RegionLayout,
+};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,8 +25,12 @@ impl std::fmt::Display for LifecycleError {
             Self::WorldClosed => formatter.write_str("world context is closed"),
             Self::DimensionClosed => formatter.write_str("dimension context is closed"),
             Self::DuplicateDimension(id) => write!(formatter, "dimension {id} already exists"),
-            Self::InvalidRegionLayout => formatter.write_str("region width and depth must be positive and fit in i32"),
-            Self::RegionOwnerIdExhausted => formatter.write_str("region owner identifier space is exhausted"),
+            Self::InvalidRegionLayout => {
+                formatter.write_str("region width and depth must be positive and fit in i32")
+            }
+            Self::RegionOwnerIdExhausted => {
+                formatter.write_str("region owner identifier space is exhausted")
+            }
             Self::Poisoned => formatter.write_str("world or dimension registry was poisoned"),
             Self::Epoch(error) => write!(formatter, "lifecycle epoch operation failed: {error}"),
         }
@@ -291,7 +297,9 @@ impl DimensionContext {
                     region_z,
                     self.region_layout,
                 )?);
-                registry.regions.insert((region_x, region_z), Arc::clone(&region));
+                registry
+                    .regions
+                    .insert((region_x, region_z), Arc::clone(&region));
                 region
             }
         };
@@ -572,7 +580,10 @@ mod tests {
     fn chunk_registry_creates_and_reuses_region_contexts() {
         let world = WorldContext::new();
         let dimension = world
-            .create_dimension_with_region_layout("minecraft:overworld", RegionLayout::new(4, 4).unwrap())
+            .create_dimension_with_region_layout(
+                "minecraft:overworld",
+                RegionLayout::new(4, 4).unwrap(),
+            )
             .unwrap();
         let first_chunk = dimension.get_or_create_chunk(0, 0).unwrap();
         let same_region_chunk = dimension.get_or_create_chunk(3, 2).unwrap();
