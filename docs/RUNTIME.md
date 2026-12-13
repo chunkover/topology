@@ -47,6 +47,29 @@ This is a generic executor primitive, not a Minecraft integration. Access sets a
 - Epochs complement cancellation: cancellation asks work to stop; epochs prevent stale work from publishing even if it did not stop in time. World unload, dimension replacement, and server restart integrations must advance the relevant domain before releasing or replacing state.
 - This primitive does not yet bind tokens to Minecraft objects, automatically cancel task graphs, or protect mutations that bypass `commit_if_current`. Integration code must route externally visible world mutations through validated commits.
 
+## World and dimension lifecycle scopes
+
+- `WorldContext` represents one loaded world instance. Create a new context for each load, even when reopening the same save. It owns a world epoch, a world cancellation source, and a registry of active dimension contexts.
+- `WorldContext::create_dimension` creates a named `DimensionContext`. Empty and duplicate identifiers are rejected. A dimension cancellation token observes both its own local cancellation and cancellation of its parent world.
+- `WorldContext::unload_dimension` removes and closes one dimension. Its local cancellation is signalled and its epoch advances; sibling dimensions remain active.
+- `WorldContext::unload` closes admission for new dimensions, signals world cancellation, advances the world epoch, and closes every registered dimension. It is idempotent. Call it before releasing or replacing world-owned state.
+- A dimension can be closed independently with `DimensionContext::close`. Existing handles remain closed; they are not silently reactivated if a dimension with the same identifier is later created.
+- To submit work for a dimension, pass its cancellation token and epoch domain to `Scheduler::execute_graph_dynamic_with_context_epoch_cancellable`. For world-scoped work, use the world context's corresponding accessors. The scheduler also links its own shutdown/cancellation source.
+- These types are lifecycle primitives only. They do not observe Minecraft unload events, hold Minecraft world objects, serialize access to game state, or automatically submit/cancel work. The future JVM adapter must call unload methods at the correct game lifecycle boundary and route task publication through the supplied epoch-aware `TaskContext`.
+
+Example dimension-scoped submission:
+
+```rust
+let epoch = dimension.epoch_domain();
+let cancellation = dimension.cancellation_token();
+scheduler.execute_graph_dynamic_with_context_epoch_cancellable(
+    &graph,
+    tasks,
+    cancellation,
+    &epoch,
+)?;
+```
+
 ## Rayon
 
 Rayon is a strong candidate for data-parallel Rust workloads and scoped parallel iterators. It should not be treated as the complete game scheduler. Minecraft tasks have ordering, ownership, latency, and lifecycle constraints that need a higher-level model. The runtime may use Rayon internally for kernels whose input/output boundaries are explicit.
