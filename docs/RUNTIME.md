@@ -18,12 +18,14 @@ The native runtime is the performance core of Topology. It provides bounded task
 
 The current Rust crate exposes a deterministic task graph and a bounded Rayon worker pool.
 
-- `TaskGraph::execution_levels` groups tasks into deterministic waves. Every prerequisite of a task is in an earlier wave.
+- `TaskGraph::execution_levels` groups tasks into deterministic waves. Every prerequisite of a task is in an earlier wave, and conflicting declared resource accesses are separated into different waves.
+- `TaskAccess` declares per-resource read or write access using opaque `ResourceId` values. Read/read is compatible; any access involving a write conflicts. If one task declares both read and write for a resource, write takes precedence.
+- Conflict handling is deterministic and conservative: ready tasks are considered in ascending task-ID order, and a conflicting task is deferred to a later wave.
 - `Scheduler::execute_graph` accepts one `FnOnce` closure per graph task, validates the closure set before starting, executes each wave in parallel, and waits for that wave before advancing.
 - `Scheduler::execute_batch` remains available for independent homogeneous-result batches.
 - The graph executor currently uses a level barrier. It does not yet dispatch newly-ready tasks immediately, perform conflict/access-set analysis, support cancellation, or recover from task panics.
 
-This is a generic executor primitive, not a Minecraft integration. A graph only captures dependencies explicitly declared by its caller; it cannot infer hidden reads, writes, or mod side effects.
+This is a generic executor primitive, not a Minecraft integration. Access sets are declarations, not memory protection: the runtime cannot yet enforce that closures only touch declared resources, and it cannot infer hidden reads, writes, aliases, or mod side effects. Empty access sets therefore mean the caller asserts independence from all resources tracked by this graph. Incorrect declarations can still cause data races or semantic bugs.
 
 ## Rayon
 
@@ -39,7 +41,7 @@ A task should declare:
 - whether it is latency-sensitive;
 - cancellation and failure behavior.
 
-The scheduler may run tasks concurrently only when their declared access sets do not conflict and required dependencies have completed. Unknown or legacy operations stay on the established serialized execution path.
+The scheduler may run tasks concurrently only when their declared access sets do not conflict and required dependencies have completed. The current implementation conservatively separates conflicts into waves; it does not yet provide runtime-enforced resource locks or ownership tokens. Unknown or legacy operations stay on the established serialized execution path.
 
 ## Region scheduling
 
