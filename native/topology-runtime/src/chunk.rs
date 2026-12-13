@@ -214,10 +214,7 @@ impl ChunkContext {
     }
 
     /// Releases the current lease and makes the chunk available for a new owner.
-    pub fn release_ownership(
-        &self,
-        lease: &ChunkLease,
-    ) -> Result<(), ChunkOwnershipError> {
+    pub fn release_ownership(&self, lease: &ChunkLease) -> Result<(), ChunkOwnershipError> {
         let mut state = self.lock_ownership()?;
         if self.cancellation.is_cancelled() {
             return Err(ChunkOwnershipError::Closed);
@@ -299,7 +296,11 @@ impl ChunkContext {
 mod tests {
     use super::*;
 
-    fn chunk() -> (crate::WorldContext, std::sync::Arc<DimensionContext>, ChunkContext) {
+    fn chunk() -> (
+        crate::WorldContext,
+        std::sync::Arc<DimensionContext>,
+        ChunkContext,
+    ) {
         let world = crate::WorldContext::new();
         let dimension = world.create_dimension("minecraft:overworld").unwrap();
         let chunk = ChunkContext::new(&dimension, 0, 0).unwrap();
@@ -434,9 +435,8 @@ mod tests {
             owner: lease.owner,
             generation: lease.generation,
         };
-        let transfer = thread::spawn(move || {
-            transfer_chunk.transfer_ownership(&transfer_lease, 20)
-        });
+        let transfer =
+            thread::spawn(move || transfer_chunk.transfer_ownership(&transfer_lease, 20));
         proceed.wait();
 
         assert!(worker.join().unwrap().is_some());
