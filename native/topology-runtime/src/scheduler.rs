@@ -92,7 +92,7 @@ impl Scheduler {
             }
         }
         let graph_task_ids = graph.task_ids();
-        if let Some(unexpected) = tasks.keys().find(|task| !graph_task_ids.contains(task)) {
+        if let Some(unexpected) = tasks.keys().find(|task| !graph_task_ids.contains(*task)) {
             return Err(SchedulerError::UnexpectedTask(*unexpected));
         }
 
