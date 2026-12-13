@@ -755,6 +755,69 @@ mod tests {
     }
 
     #[test]
+    fn cancellable_context_executor_exposes_signal_and_drains_running_tasks() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let scheduler = Arc::new(Scheduler::new(2).unwrap());
+        let mut graph = TaskGraph::new();
+        let first = graph.add_task();
+        let second = graph.add_task();
+        let dependent = graph.add_task();
+        graph.add_dependency(dependent, first).unwrap();
+        graph.add_dependency(dependent, second).unwrap();
+
+        let cancellation = CancellationToken::new();
+        let external_token = cancellation.clone();
+        let (started_tx, started_rx) = mpsc::channel();
+        let observed = Arc::new(AtomicUsize::new(0));
+        let mut tasks: BTreeMap<TaskId, ContextTask> = BTreeMap::new();
+
+        for id in [first, second] {
+            let started = started_tx.clone();
+            let observed = Arc::clone(&observed);
+            tasks.insert(
+                id,
+                Box::new(move |context| {
+                    started.send(()).unwrap();
+                    while !context.is_cancelled() {
+                        std::thread::yield_now();
+                    }
+                    observed.fetch_add(1, Ordering::SeqCst);
+                }),
+            );
+        }
+
+        let dependent_ran = Arc::new(AtomicUsize::new(0));
+        let dependent_count = Arc::clone(&dependent_ran);
+        tasks.insert(
+            dependent,
+            Box::new(move |_| {
+                dependent_count.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
+
+        let runner = std::thread::spawn(move || {
+            scheduler.execute_graph_dynamic_with_context_cancellable(
+                &graph,
+                tasks,
+                cancellation,
+            )
+        });
+
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        external_token.cancel();
+
+        assert!(matches!(
+            runner.join().unwrap(),
+            Err(SchedulerError::Cancelled)
+        ));
+        assert_eq!(observed.load(Ordering::SeqCst), 2);
+        assert_eq!(dependent_ran.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
     fn dynamic_executor_contains_task_panics() {
         let scheduler = Scheduler::new(1).unwrap();
         let mut graph = TaskGraph::new();
