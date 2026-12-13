@@ -1,16 +1,16 @@
 # Chunk snapshot transfer boundary
 
-**Status:** Design decision for the next experimental native ABI revision. The Rust-owned snapshot and Rayon column-summary kernel exist; no bulk JVM-to-native data transfer is implemented yet.
+**Status:** Experimental ABI v3 bulk transfer and Java 25 FFM downcall are implemented and covered by synthetic integration tests. Live Fabric chunk extraction and owner-thread commit are not implemented.
 
 ## Decision
 
-Do not transfer block-state IDs through one FFM call per cell, and do not serialize the hot path through Cap'n Proto. The next ABI revision should expose one bounded bulk operation that receives caller-owned FFM memory for the duration of a synchronous downcall. The ABI copies the input into Rust-owned memory before scheduling work and writes a compact result array into a caller-provided output segment.
+Do not transfer block-state IDs through one FFM call per cell, and do not serialize the hot path through Cap'n Proto. ABI v3 exposes one bounded bulk operation that receives caller-owned FFM memory for the duration of a synchronous downcall. The ABI copies the input into Rust-owned memory before scheduling work and writes a compact result array into a caller-provided output segment.
 
 This keeps the Minecraft objects and all live world ownership on the JVM, avoids long-lived cross-language aliases, and amortizes FFM call overhead.
 
 ## Proposed operation
 
-Conceptual C signature (not yet exported):
+Exported C ABI signature:
 
 ```c
 int32_t topology_chunk_summarize(
@@ -48,8 +48,8 @@ This first bulk operation is synchronous and pure: it does not mutate Minecraft 
 
 ## Validation gates
 
-- Rust tests for null pointers, alignment, undersized output, dimension overflow, and exact input length.
-- JVM FFM integration test with a known synthetic snapshot and expected ordered summaries.
+- Rust tests for pointer validation, alignment, undersized output, dimension overflow, and exact input length.
+- JVM FFM integration test with a known synthetic snapshot and expected ordered summaries (implemented; CI verification pending).
 - Empty and maximum-size input boundary tests.
 - Verify the native function retains no caller pointer after return.
 - Run Rust format/tests/Clippy and Java 25 FFM integration tests.
