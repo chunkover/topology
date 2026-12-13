@@ -291,7 +291,8 @@ impl Scheduler {
             .filter_map(|(task, count)| (*count == 0).then_some(*task))
             .collect();
         for id in &ready {
-            self.trace.record(id.index(), SchedulerEventKind::Ready, None);
+            self.trace
+                .record(id.index(), SchedulerEventKind::Ready, None);
         }
         let (event_tx, event_rx) = mpsc::channel::<DynamicEvent>();
         let mut completed = Vec::with_capacity(graph.task_count());
@@ -315,7 +316,11 @@ impl Scheduler {
                 let task_trace = Arc::clone(&trace);
                 self.pool.spawn(move || {
                     let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        task_trace.record(id.index(), SchedulerEventKind::Started, Some(dispatched_at));
+                        task_trace.record(
+                            id.index(),
+                            SchedulerEventKind::Started,
+                            Some(dispatched_at),
+                        );
                         run_measured(&task_metrics, task)
                     }))
                     .is_ok()
@@ -346,7 +351,11 @@ impl Scheduler {
                                 *count -= 1;
                                 if *count == 0 {
                                     ready.insert(*child);
-                                    self.trace.record(child.index(), SchedulerEventKind::Ready, None);
+                                    self.trace.record(
+                                        child.index(),
+                                        SchedulerEventKind::Ready,
+                                        None,
+                                    );
                                 }
                             }
                         }
