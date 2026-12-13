@@ -16,11 +16,18 @@ class NativeFfmRuntimeControlTest {
         assertTrue(Files.isRegularFile(libraryPath), "native ABI library does not exist: $libraryPath")
 
         NativeFfmRuntimeControl(libraryPath).use { native ->
-            assertEquals(1, native.abiVersion)
+            assertEquals(2, native.abiVersion)
 
             val first = native.createRuntime(workerCount = 1)
             val second = native.createRuntime(workerCount = 2)
             assertNotEquals(first, second)
+
+            native.worldLoaded(first, "world-a")
+            native.dimensionLoaded(first, "world-a", "minecraft:overworld")
+            native.chunkLoaded(first, "world-a", "minecraft:overworld", -12, 34)
+            native.chunkUnloaded(first, "world-a", "minecraft:overworld", -12, 34)
+            native.dimensionUnloaded(first, "world-a", "minecraft:overworld")
+            native.worldUnloaded(first, "world-a")
 
             native.cancel(first)
             native.destroyRuntime(first)
