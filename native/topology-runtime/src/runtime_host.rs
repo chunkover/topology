@@ -166,7 +166,11 @@ impl RuntimeHost {
         Ok(handle)
     }
 
-    pub fn create_dimension(&self, runtime: RuntimeHandle, world: u64) -> Result<u64, RuntimeHostError> {
+    pub fn create_dimension(
+        &self,
+        runtime: RuntimeHandle,
+        world: u64,
+    ) -> Result<u64, RuntimeHostError> {
         let entry = self.entry(runtime)?;
         let mut state = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
         let world_context = state
@@ -176,11 +180,19 @@ impl RuntimeHost {
         let dimension_id = format!("topology:dimension/{world}/{}", state.next_handle);
         let context = world_context.context.create_dimension(dimension_id)?;
         let handle = Self::allocate_child_handle(&mut state)?;
-        state.dimensions.insert(handle, DimensionEntry { world, context });
+        state
+            .dimensions
+            .insert(handle, DimensionEntry { world, context });
         Ok(handle)
     }
 
-    pub fn load_chunk(&self, runtime: RuntimeHandle, dimension: u64, x: i32, z: i32) -> Result<(), RuntimeHostError> {
+    pub fn load_chunk(
+        &self,
+        runtime: RuntimeHandle,
+        dimension: u64,
+        x: i32,
+        z: i32,
+    ) -> Result<(), RuntimeHostError> {
         let entry = self.entry(runtime)?;
         let state = entry
             .lifecycle
@@ -194,15 +206,29 @@ impl RuntimeHost {
         Ok(())
     }
 
-    pub fn unload_chunk(&self, runtime: RuntimeHandle, dimension: u64, x: i32, z: i32) -> Result<(), RuntimeHostError> {
+    pub fn unload_chunk(
+        &self,
+        runtime: RuntimeHandle,
+        dimension: u64,
+        x: i32,
+        z: i32,
+    ) -> Result<(), RuntimeHostError> {
         let entry = self.entry(runtime)?;
         let state = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
-        let dimension = state.dimensions.get(&dimension).ok_or(RuntimeHostError::UnknownDimension(dimension))?;
+        let dimension = state
+            .dimensions
+            .get(&dimension)
+            .ok_or(RuntimeHostError::UnknownDimension(dimension))?;
         dimension.context.unload_chunk(x, z)?;
         Ok(())
     }
 
-    pub fn destroy_dimension(&self, runtime: RuntimeHandle, world: u64, dimension: u64) -> Result<(), RuntimeHostError> {
+    pub fn destroy_dimension(
+        &self,
+        runtime: RuntimeHandle,
+        world: u64,
+        dimension: u64,
+    ) -> Result<(), RuntimeHostError> {
         let entry = self.entry(runtime)?;
         let mut state = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
         let dimension_entry = state
@@ -212,13 +238,20 @@ impl RuntimeHost {
         if dimension_entry.world != world {
             return Err(RuntimeHostError::UnknownDimension(dimension));
         }
-        let world_context = state.worlds.get(&world).ok_or(RuntimeHostError::UnknownWorld(world))?;
+        let world_context = state
+            .worlds
+            .get(&world)
+            .ok_or(RuntimeHostError::UnknownWorld(world))?;
         world_context.context.unload_dimension(dimension_entry.context.id())?;
         state.dimensions.remove(&dimension);
         Ok(())
     }
 
-    pub fn destroy_world(&self, runtime: RuntimeHandle, world: u64) -> Result<(), RuntimeHostError> {
+    pub fn destroy_world(
+        &self,
+        runtime: RuntimeHandle,
+        world: u64,
+    ) -> Result<(), RuntimeHostError> {
         let entry = self.entry(runtime)?;
         let mut state = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
         let world_entry = state
@@ -327,10 +360,12 @@ mod tests {
         let (release_tx, release_rx) = mpsc::channel();
         let worker_host = Arc::clone(&host);
         let operation = thread::spawn(move || {
-            worker_host.with_scheduler(handle, |_| {
-                entered_tx.send(()).unwrap();
-                release_rx.recv().unwrap();
-            }).unwrap();
+            worker_host
+                .with_scheduler(handle, |_| {
+                    entered_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                })
+                .unwrap();
         });
         entered_rx.recv().unwrap();
         let other = host.create(1).unwrap();
