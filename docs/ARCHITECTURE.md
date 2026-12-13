@@ -17,18 +17,24 @@ Topology
 │   ├── Java FFM / JNI boundary
 │   └── client, integrated-server, dedicated-server adapters
 ├── Native runtime (Rust)
-│   ├── scheduler and task graph
-│   ├── ownership / synchronization primitives
-│   ├── data-parallel kernels
-│   ├── chunk and simulation support as validated
-│   └── portable SIMD dispatch
+│   ├── dependency/access-aware scheduler
+│   ├── ownership, epochs, synchronization
+│   ├── data-oriented batch storage and memory pools
+│   ├── scalar and runtime-dispatched SIMD kernels
+│   ├── backend-neutral compute API
+│   └── optional GPU compute backends
+├── Adaptive Execution Planner
+│   ├── kernel capability / determinism contracts
+│   ├── CPU vs SIMD vs GPU eligibility
+│   ├── size thresholds and transfer-cost model
+│   └── profile-informed policy with safe defaults
 └── Protocol / tooling
     ├── Cap'n Proto control and IPC schemas
     ├── diagnostics and metrics
     └── benchmark and compatibility harnesses
 ```
 
-This is a logical architecture, not a requirement that every component run in a separate process. The default design is one Minecraft process with an in-process native library.
+This is a logical architecture, not a requirement that every component run in a separate process. The default design is one Minecraft process with an in-process native library. A GPU backend, if enabled, is another execution device within that process, not a second authority for game state.
 
 ## Responsibilities
 
@@ -42,7 +48,7 @@ The Rust side owns native scheduling machinery and selected computational kernel
 
 ### Minecraft adapters
 
-Version-specific code isolates mappings, internal method signatures, lifecycle hooks, and changes in Minecraft internals. Core scheduling code must not depend directly on obfuscated game classes. The loader now defines a version-neutral `RuntimeBridge` lifecycle contract and a `RuntimeLifecycle` coordinator: adapters report world, dimension, and chunk transitions using stable identifiers and coordinates, while the coordinator validates parent/child ordering and closes children before parents. This is an integration seam, not a Minecraft adapter; no game classes or native calls are wired to it yet.
+Version-specific code isolates mappings, internal method signatures, lifecycle hooks, and changes in Minecraft internals. Core scheduling code must not depend directly on game classes. The loader defines a version-neutral RuntimeBridge lifecycle contract and RuntimeLifecycle coordinator. The Fabric 26.4 server-side adapter forwards server-level and chunk lifecycle events using identifiers and coordinates. This is lifecycle wiring only: no Minecraft game data is currently snapshotted into native memory.
 
 ## Execution boundary
 
@@ -50,18 +56,30 @@ Use Java's Foreign Function & Memory API (FFM) as the preferred modern interop d
 
 Cap'n Proto is intended for schemas, diagnostics, configuration, and optional process boundaries. It is not the default representation for every hot-path task.
 
+## Heterogeneous compute path
+
+All compute kernels expose explicit input/output contracts, supported execution backends, determinism requirements, cancellation behavior, and maximum batch/resource bounds. The Adaptive Execution Planner may choose scalar CPU, SIMD CPU, or GPU only among implementations that satisfy the same kernel contract.
+
+- **Scalar CPU** is the reference implementation and universal fallback.
+- **SIMD CPU** is selected through runtime CPU and OS-state feature detection. The binary must remain runnable when optimized features are unavailable.
+- **GPU** is restricted to large, batchable numeric workloads. Inputs are copied into owned staging/device buffers; asynchronous results carry their source epoch and are discarded if stale. GPU code never dereferences JVM objects or commits directly to live world state.
+- **Commit** is performed through the owning Minecraft/JVM thread after validation of epoch, chunk/region ownership, and relevant dependencies.
+
+The planner begins with deterministic, benchmark-derived thresholds. It records decision reason, estimated transfer/setup cost, selected backend, and observed duration. Profile data may refine thresholds, but correctness eligibility is never learned or guessed.
+
 ## Class transformation
 
-ASM is the JVM bytecode transformation tool. Transformations must be narrowly scoped, version-aware, deterministic, inspectable, and testable. Rust is not a substitute for JVM bytecode tooling: native Rust code cannot directly replace ASM's role in transforming Java class files.
+ASM is the JVM bytecode transformation tool. Transformations must be narrowly scoped, version-aware, deterministic, inspectable, and testable. Rust is not a substitute for JVM bytecode tooling.
 
 ## Failure containment
 
-Native initialization failure must produce a clear diagnostic and, where safe, allow a documented JVM fallback. A native crash can terminate the process, so native code must be kept small at the boundary, fuzzed where practical, and covered by stress tests. The project must never silently continue after detecting corrupted world state.
+Native initialization failure must produce a clear diagnostic and, where safe, allow a documented JVM fallback. GPU initialization or device loss must disable that backend and return eligible work to CPU execution. A native crash can terminate the process, so native code must be kept small at the boundary, fuzzed where practical, and covered by stress tests. The project must never silently continue after detecting corrupted world state.
 
 ## Architectural constraints
 
 - No implicit thread-safety assumptions about third-party mods.
 - No blocking wait on the main thread for work that itself requires the main thread.
-- No unbounded task queues.
+- No unbounded task queues or unbounded GPU submission queues.
 - No hidden serialization on high-frequency paths.
 - No platform-specific optimization without runtime feature detection and fallback.
+- No GPU/CPU backend may bypass ownership, epoch, or result validation.
