@@ -15,11 +15,12 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Dynamic ready-queue execution for closure-only and capability-checked `ContextTask` tasks: dependency and resource-conflict predecessors are tracked in an effective DAG, and newly-ready work is dispatched without a global wave barrier.
 - Dynamic graph tasks execute on the scheduler's persistent bounded Rayon pool; no per-invocation worker threads are created. Admission is capped at twice the configured worker count, so large ready frontiers do not flood Rayon’s submission queue. Panic handling stops further dispatch and drains already-running tasks.
 - Cooperative cancellation for closure-only and context-aware dynamic execution: clonable `CancellationToken`, task-side polling (direct token or `TaskContext::is_cancelled()`), stop-new-dispatch behavior, draining of submitted tasks, and distinct `SchedulerError::Cancelled` outcome.
+- Scheduler lifecycle management: idempotent `shutdown()` closes admission to new executions, waits for accepted execution calls to drain, and rejects later submissions with `SchedulerError::Shutdown`. This is drain semantics, not forced task interruption.
 - Dynamic executor validation covers early dependent release while unrelated work remains active, completion accounting, and contained task panics. Context-aware dynamic tests cover dependency ordering, rejection of undeclared access, the single-worker execution path, cancellation visibility, stop-new-dispatch behavior, and draining of submitted tasks.
 - Single-threaded deterministic reference executor using the same dependency and access-conflict waves as the Rayon scheduler.
 - Declared per-task resource access sets with read/read compatibility and write/read or write/write conflict separation.
 - Opt-in context-aware graph execution with owned, non-Send task capability contexts and synchronized Resource<T> storage; undeclared reads/writes are rejected by Resource accessors in both level-synchronous and dynamic execution.
-- GitHub Actions CI passed for commit `9aba0ed24a3bfe541a01fad8d4bc74d11bdc54b3`: Rust format, tests, Clippy, and Kotlin/Gradle validation all completed successfully.
+- GitHub Actions CI passed for commit `9aba0ed24a3bfe541a01fad8d4bc74d11bdc54b3`: Rust format, tests, Clippy, and Kotlin/Gradle validation all completed successfully. Scheduler lifecycle changes are awaiting CI.
 - Deterministic task dependency graph:
   - stable graph-local task identifiers;
   - prerequisite edge insertion;
@@ -37,7 +38,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - JNI or Java FFM bridge.
 - Minecraft-aware dependency scheduling and actual world-task execution.
 - World, entity, chunk, rendering, or physics hooks.
-- Cancellation support for batch and level-synchronous APIs; configurable admission limits; lifecycle-aware shutdown; and scheduler metrics. Dynamic graph cancellation is cooperative; running tasks must poll and return. Dynamic admission currently has a fixed `2 * worker_count` window.
+- Configurable admission limits and scheduler metrics. Dynamic graph cancellation is cooperative; running tasks must poll and return. Dynamic admission currently has a fixed `2 * worker_count` window.
 - Universal enforcement for arbitrary external aliases or legacy closure-only tasks.
 - Cap'n Proto schemas or IPC.
 - SIMD kernels.
