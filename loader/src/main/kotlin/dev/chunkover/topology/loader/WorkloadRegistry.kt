@@ -67,11 +67,6 @@ public class WorkloadRegistry : AutoCloseable {
         require(descriptor.determinism != WorkloadDeterminism.NON_DETERMINISTIC) {
             "non-deterministic workloads cannot be registered for parallel execution"
         }
-        require(descriptor.requiredRevisionComponents.all {
-            it == ChunkRevisionComponent.BLOCK_STATES
-        }) {
-            "requested revision components are not currently supported by the Fabric capture adapter"
-        }
         require(descriptor.id !in descriptors) { "workload is already registered: ${descriptor.id}" }
         descriptors[descriptor.id] = descriptor
         return Registration(this, descriptor.id)
