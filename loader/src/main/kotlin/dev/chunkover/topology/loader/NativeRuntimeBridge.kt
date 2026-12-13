@@ -1,0 +1,84 @@
+package dev.chunkover.topology.loader
+
+/**
+ * Narrow, versioned operations expected from the eventual FFM/JNI binding.
+ *
+ * This interface is deliberately injectable: tests can validate lifecycle
+ * ownership without loading a native library. No concrete ABI binding ships
+ * in this stage.
+ */
+public interface NativeRuntimeApi {
+    public val abiVersion: Int
+    public fun createRuntime(workerCount: Int): Long
+    public fun worldLoaded(handle: Long, worldId: String)
+    public fun dimensionLoaded(handle: Long, worldId: String, dimensionId: String)
+    public fun chunkLoaded(handle: Long, worldId: String, dimensionId: String, chunkX: Int, chunkZ: Int)
+    public fun chunkUnloaded(handle: Long, worldId: String, dimensionId: String, chunkX: Int, chunkZ: Int)
+    public fun dimensionUnloaded(handle: Long, worldId: String, dimensionId: String)
+    public fun worldUnloaded(handle: Long, worldId: String)
+    public fun cancel(handle: Long)
+    public fun destroyRuntime(handle: Long)
+}
+
+public class NativeRuntimeBridge(
+    private val api: NativeRuntimeApi,
+    workerCount: Int,
+    expectedAbiVersion: Int,
+) : RuntimeBridge {
+    private val handle: Long
+    private var closed: Boolean = false
+
+    init {
+        require(workerCount > 0) { "workerCount must be positive" }
+        require(api.abiVersion == expectedAbiVersion) {
+            "Topology native ABI mismatch: expected $expectedAbiVersion, found ${api.abiVersion}"
+        }
+        handle = api.createRuntime(workerCount)
+        check(handle != 0L) { "native runtime returned an invalid handle" }
+    }
+
+    override fun worldLoaded(worldId: String) {
+        checkOpen()
+        api.worldLoaded(handle, worldId)
+    }
+
+    override fun dimensionLoaded(worldId: String, dimensionId: String) {
+        checkOpen()
+        api.dimensionLoaded(handle, worldId, dimensionId)
+    }
+
+    override fun chunkLoaded(worldId: String, dimensionId: String, chunkX: Int, chunkZ: Int) {
+        checkOpen()
+        api.chunkLoaded(handle, worldId, dimensionId, chunkX, chunkZ)
+    }
+
+    override fun chunkUnloaded(worldId: String, dimensionId: String, chunkX: Int, chunkZ: Int) {
+        checkOpen()
+        api.chunkUnloaded(handle, worldId, dimensionId, chunkX, chunkZ)
+    }
+
+    override fun dimensionUnloaded(worldId: String, dimensionId: String) {
+        checkOpen()
+        api.dimensionUnloaded(handle, worldId, dimensionId)
+    }
+
+    override fun worldUnloaded(worldId: String) {
+        checkOpen()
+        api.worldUnloaded(handle, worldId)
+    }
+
+    override fun close() {
+        if (closed) return
+        var failure: Throwable? = null
+        runCatching { api.cancel(handle) }.onFailure { failure = it }
+        runCatching { api.destroyRuntime(handle) }.onFailure {
+            if (failure == null) failure = it else failure?.addSuppressed(it)
+        }
+        closed = true
+        failure?.let { throw IllegalStateException("failed to close native Topology runtime", it) }
+    }
+
+    private fun checkOpen() {
+        check(!closed) { "native Topology runtime is closed" }
+    }
+}
