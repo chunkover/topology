@@ -59,7 +59,7 @@ fn valid_child_handle(raw: u64) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn topology_abi_version() -> u32 { ABI_VERSION }
+pub extern "C" fn topology_abi_version() -> u32 {\n    ABI_VERSION\n}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_runtime_create(worker_count: u32) -> u64 {
@@ -102,7 +102,7 @@ pub extern "C" fn topology_dimension_create(runtime: u64, world: u64) -> u64 {
             Ok(runtime) => runtime,
             Err(status) => return encode_handle(status, 0),
         };
-        if !valid_child_handle(world) { return encode_handle(STATUS_INVALID_ARGUMENT, 0); }
+        if !valid_child_handle(world) {\n            return encode_handle(STATUS_INVALID_ARGUMENT, 0);\n        }
         process_runtime_host().create_dimension(runtime, world).map_or_else(
             |error| encode_handle(status_for_error(error), 0),
             |handle| encode_handle(STATUS_OK, handle),
@@ -116,10 +116,10 @@ pub extern "C" fn topology_dimension_create(runtime: u64, world: u64) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_chunk_load(runtime: u64, dimension: u64, x: i32, z: i32) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
-        let runtime = match decode_runtime(runtime) { Ok(v) => v, Err(s) => return s };
-        if !valid_child_handle(dimension) { return STATUS_INVALID_ARGUMENT; }
+        let runtime = match decode_runtime(runtime) {\n            Ok(value) => value,\n            Err(status) => return status,\n        };
+        if !valid_child_handle(dimension) {\n            return STATUS_INVALID_ARGUMENT;\n        }
         process_runtime_host().load_chunk(runtime, dimension, x, z).map_or_else(status_for_error, |_| STATUS_OK)
-    })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
+    })) {\n        Ok(status) => status,\n        Err(_) => STATUS_INTERNAL,\n    }
 }
 
 #[unsafe(no_mangle)]
@@ -135,7 +135,7 @@ pub extern "C" fn topology_chunk_unload(runtime: u64, dimension: u64, x: i32, z:
 pub extern "C" fn topology_dimension_destroy(runtime: u64, world: u64, dimension: u64) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
         let runtime = match decode_runtime(runtime) { Ok(v) => v, Err(s) => return s };
-        if !valid_child_handle(world) || !valid_child_handle(dimension) { return STATUS_INVALID_ARGUMENT; }
+        if !valid_child_handle(world) || !valid_child_handle(dimension) {\n            return STATUS_INVALID_ARGUMENT;\n        }
         process_runtime_host().destroy_dimension(runtime, world, dimension).map_or_else(status_for_error, |_| STATUS_OK)
     })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
 }
@@ -144,7 +144,7 @@ pub extern "C" fn topology_dimension_destroy(runtime: u64, world: u64, dimension
 pub extern "C" fn topology_world_destroy(runtime: u64, world: u64) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
         let runtime = match decode_runtime(runtime) { Ok(v) => v, Err(s) => return s };
-        if !valid_child_handle(world) { return STATUS_INVALID_ARGUMENT; }
+        if !valid_child_handle(world) {\n            return STATUS_INVALID_ARGUMENT;\n        }
         process_runtime_host().destroy_world(runtime, world).map_or_else(status_for_error, |_| STATUS_OK)
     })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
 }
@@ -152,7 +152,7 @@ pub extern "C" fn topology_world_destroy(runtime: u64, world: u64) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_runtime_cancel(handle: u64) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
-        let handle = match decode_runtime(handle) { Ok(v) => v, Err(s) => return s };
+        let handle = match decode_runtime(handle) {\n            Ok(value) => value,\n            Err(status) => return status,\n        };
         process_runtime_host().cancel(handle).map_or_else(status_for_error, |_| STATUS_OK)
     })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
 }
@@ -199,7 +199,7 @@ pub extern "C" fn topology_chunk_summarize(
             || min_y.checked_add(height.saturating_sub(1) as i32).is_none() {
             return STATUS_INVALID_ARGUMENT;
         }
-        if block_count as usize != expected || output_capacity as usize < columns {
+        if block_count as usize != expected || (output_capacity as usize) < columns {
             return STATUS_INVALID_ARGUMENT;
         }
         if (block_state_ids as usize) % mem::align_of::<u32>() != 0
