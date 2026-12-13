@@ -269,8 +269,18 @@ mod tests {
         let first_barrier = Arc::clone(&barrier);
         let second_barrier = Arc::clone(&barrier);
         let mut tasks: BTreeMap<TaskId, RegionTask> = BTreeMap::new();
-        tasks.insert(first, Box::new(move |_| { first_barrier.wait(); }));
-        tasks.insert(second, Box::new(move |_| { second_barrier.wait(); }));
+        tasks.insert(
+            first,
+            Box::new(move |_| {
+                first_barrier.wait();
+            }),
+        );
+        tasks.insert(
+            second,
+            Box::new(move |_| {
+                second_barrier.wait();
+            }),
+        );
 
         let scheduler = Scheduler::new(2).unwrap();
         assert_eq!(
