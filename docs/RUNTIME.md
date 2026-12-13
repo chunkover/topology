@@ -151,3 +151,25 @@ each returned message. A zero limit is an empty poll; a closed mailbox returns
 outside the mailbox lock and yield between batches so one busy region cannot
 monopolize a control loop. This API does not itself create scheduler tasks or
 provide exactly-once handler execution.
+
+
+## Message-to-task handoff
+
+A dispatcher can drain a bounded batch with `RegionContext::drain_messages(maximum)`,
+then convert each removed message into a scheduler-owned task with
+`RegionTaskGraph::add_message_task(region, message, access, handler)`. The
+helper validates that the message destination matches the task's region and
+returns a task ID plus a `RegionTask` closure. Insert that closure into the
+task map and submit the graph with `Scheduler::execute_region_graph_dynamic`.
+The handler then runs on a bounded Rayon worker and receives both the message
+and its normal `RegionTaskContext`; the mailbox polling thread does not execute
+user handlers.
+
+The dequeue and task submission are separate operations, not a durable
+transaction. If graph construction or submission fails after draining, the
+caller still owns the removed messages and must decide whether to retry,
+persist, or deliberately discard them. This is not exactly-once delivery.
+Handlers must be idempotent where retries are possible, and access declarations
+must cover every resource the handler touches. The helper does not infer
+Minecraft boundary semantics, create cross-region prerequisites, or make
+legacy mod callbacks safe for parallel execution.
