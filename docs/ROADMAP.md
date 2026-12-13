@@ -31,7 +31,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Implement an initial bounded Rayon worker pool for independent task batches.
 - [x] Implement initial task-graph-aware execution in deterministic parallel waves.
 - Implement bounded admission, cancellation, lifecycle, metrics, and backpressure.
-- Add conflict-aware scheduling and a deterministic test executor.
+- [x] Add declared resource access sets and deterministic conflict-aware execution waves.
+- Add a deterministic test executor and runtime-enforced resource ownership.
 - Evaluate Rayon for isolated data-parallel kernels.
 
 ## Phase 4 — First safe parallel workloads
