@@ -54,6 +54,7 @@ impl RegionTaskContext {
 pub enum RegionTaskGraphError {
     UnknownTask(TaskId),
     SameRegion,
+    RegionClosed,
     MessageDestinationMismatch { expected: RegionId, actual: RegionId },
     Graph(TaskGraphError),
 }
@@ -65,6 +66,7 @@ impl std::fmt::Display for RegionTaskGraphError {
             Self::SameRegion => {
                 formatter.write_str("cross-region dependency requires distinct regions")
             }
+            Self::RegionClosed => formatter.write_str("message task region is closed"),
             Self::MessageDestinationMismatch { expected, actual } => write!(
                 formatter,
                 "message targets region {actual:?}, but task was assigned to {expected:?}"
@@ -162,10 +164,7 @@ impl RegionTaskGraph {
         F: FnOnce(RegionMessage, RegionTaskContext) + Send + 'static,
     {
         if region.is_closed() {
-            return Err(RegionTaskGraphError::MessageDestinationMismatch {
-                expected: region.id().clone(),
-                actual: message.destination().clone(),
-            });
+            return Err(RegionTaskGraphError::RegionClosed);
         }
         if message.destination() != region.id() {
             return Err(RegionTaskGraphError::MessageDestinationMismatch {
@@ -175,10 +174,7 @@ impl RegionTaskGraph {
         }
         let task = self
             .add_task_with_access(region, access)
-            .map_err(|_| RegionTaskGraphError::MessageDestinationMismatch {
-                expected: region.id().clone(),
-                actual: message.destination().clone(),
-            })?;
+            .map_err(|_| RegionTaskGraphError::RegionClosed)?;
         let operation: RegionTask = Box::new(move |context| operation(message, context));
         Ok((task, operation))
     }
