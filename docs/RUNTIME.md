@@ -36,6 +36,15 @@ The current Rust crate exposes a deterministic task graph and a bounded Rayon wo
 
 This is a generic executor primitive, not a Minecraft integration. Access sets are declarations, not memory protection: the runtime cannot yet enforce that closures only touch declared resources, and it cannot infer hidden reads, writes, aliases, or mod side effects. Empty access sets therefore mean the caller asserts independence from all resources tracked by this graph. Incorrect declarations can still cause data races or semantic bugs.
 
+## Lifecycle epochs and validated commits
+
+- `EpochDomain` represents one lifecycle boundary, such as a world instance or dimension. Work captures an `EpochToken` with `snapshot()` before it starts.
+- Advancing the domain with `advance()` invalidates all previously captured tokens. A token from another domain is not interchangeable, even when numeric generations match.
+- Workers may compute against immutable snapshots, but mutations that publish results must pass through `EpochDomain::commit_if_current`. It checks domain identity and generation while holding the domain lock across the short commit closure. Validation and publication are therefore linearizable against generation advancement.
+- Commit closures must remain short and must not call `advance()` on the same domain. A panic inside a commit closure poisons the epoch lock; subsequent operations return `EpochError::Poisoned`.
+- Epochs complement cancellation: cancellation asks work to stop; epochs prevent stale work from publishing even if it did not stop in time. World unload, dimension replacement, and server restart integrations must advance the relevant domain before releasing or replacing state.
+- This primitive does not yet bind tokens to Minecraft objects, automatically cancel task graphs, or protect mutations that bypass `commit_if_current`. Integration code must route externally visible world mutations through validated commits.
+
 ## Rayon
 
 Rayon is a strong candidate for data-parallel Rust workloads and scoped parallel iterators. It should not be treated as the complete game scheduler. Minecraft tasks have ordering, ownership, latency, and lifecycle constraints that need a higher-level model. The runtime may use Rayon internally for kernels whose input/output boundaries are explicit.
