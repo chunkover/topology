@@ -101,7 +101,7 @@ class OwnerThreadCommitProtocolTest {
 
         assertEquals(OwnerThreadCommitResult.STALE, result)
         assertEquals(
-            listOf("generation", "additional-revision", "block-states"),
+            listOf("generation", "additional-revision"),
             calls,
         )
         assertEquals(0, commits)
