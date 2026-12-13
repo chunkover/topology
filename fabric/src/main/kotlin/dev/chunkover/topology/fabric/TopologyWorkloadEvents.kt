@@ -3,8 +3,6 @@ package dev.chunkover.topology.fabric
 import dev.chunkover.topology.loader.WorkloadRegistry
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.logging.Level
-import java.util.logging.Logger
 
 /**
  * Called on the Minecraft server thread once for each Topology server runtime.
