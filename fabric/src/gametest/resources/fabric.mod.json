@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "topology-gametest",
+  "version": "0.1.0-SNAPSHOT",
+  "name": "Topology Game Tests",
+  "description": "Server-side Minecraft integration tests for Topology.",
+  "environment": "server",
+  "entrypoints": {
+    "fabric-gametest": [
+      "dev.chunkover.topology.fabric.TopologyChunkSnapshotGameTest"
+    ]
+  },
+  "depends": {
+    "topology": "*"
+  }
+}
