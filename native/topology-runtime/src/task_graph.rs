@@ -70,6 +70,10 @@ impl TaskAccess {
             .or_insert(mode);
     }
 
+    pub(crate) fn mode_for(&self, resource: ResourceId) -> Option<AccessMode> {
+        self.resources.get(&resource).copied()
+    }
+
     #[must_use]
     pub fn conflicts_with(&self, other: &Self) -> bool {
         self.resources.iter().any(|(resource, mode)| {
@@ -136,6 +140,12 @@ impl TaskGraph {
             .expect("task existence checked above")
             .insert(dependency);
         Ok(())
+    }
+
+    /// Returns the declared resource accesses for a task.
+    #[must_use]
+    pub fn task_access(&self, task: TaskId) -> Option<&TaskAccess> {
+        self.accesses.get(&task)
     }
 
     /// Returns all task IDs in stable ascending order.
