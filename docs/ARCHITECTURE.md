@@ -1,5 +1,11 @@
 # Architecture
 
+## Product-level constraints
+
+Topology is designed around eight principles: measured performance, staged compatibility, explicit concurrency safety, scoped determinism, observability, adaptive execution, developer experience, and reliability. Their definitions and non-promises are normative in [Product principles](PRODUCT-PRINCIPLES.md).
+
+These principles constrain the architecture; they do not imply that every capability is implemented. See [Implementation status](STATUS.md).
+
 ## System overview
 
 Topology is divided into a JVM control/integration plane and a native execution plane. The JVM remains the host for Minecraft and Java/Kotlin mods. Rust is used where native execution provides a measurable benefit and where data can be represented safely across the boundary.
@@ -11,7 +17,7 @@ Topology
 │   ├── lifecycle and public mod APIs
 │   ├── Minecraft-version adapters
 │   ├── bytecode transformation (ASM)
-│   └── compatibility adapters
+│   └── compatibility adapters + conformance
 ├── JVM integration
 │   ├── hooks and task submission
 │   ├── Java FFM / JNI boundary
@@ -27,11 +33,11 @@ Topology
 │   ├── kernel capability / determinism contracts
 │   ├── CPU vs SIMD vs GPU eligibility
 │   ├── size thresholds and transfer-cost model
-│   └── profile-informed policy with safe defaults
+│   └── explainable policy and decision traces
 └── Protocol / tooling
     ├── Cap'n Proto control and IPC schemas
-    ├── diagnostics and metrics
-    └── benchmark and compatibility harnesses
+    ├── bounded diagnostics, metrics, and traces
+    └── benchmark, determinism, and compatibility harnesses
 ```
 
 This is a logical architecture, not a requirement that every component run in a separate process. The default design is one Minecraft process with an in-process native library. A GPU backend, if enabled, is another execution device within that process, not a second authority for game state.
@@ -67,19 +73,32 @@ All compute kernels expose explicit input/output contracts, supported execution 
 
 The planner begins with deterministic, benchmark-derived thresholds. It records decision reason, estimated transfer/setup cost, selected backend, and observed duration. Profile data may refine thresholds, but correctness eligibility is never learned or guessed.
 
-## Class transformation
+## Determinism and replay
 
-ASM is the JVM bytecode transformation tool. Transformations must be narrowly scoped, version-aware, deterministic, inspectable, and testable. Rust is not a substitute for JVM bytecode tooling.
+Determinism is specified per kernel or task group, not assumed globally for Minecraft. Contracts identify stable input requirements, ordering constraints, numeric equivalence (bitwise or tolerance-based), and permitted backend variation. Scheduler traces should capture enough metadata to reproduce Topology's scheduling decisions without recording world contents by default. Replay and comparison tooling must distinguish deterministic workloads from workloads whose contract permits bounded variation.
+
+## Observability and diagnostics
+
+The runtime should expose bounded metrics and traces for queue depth, wait/run time, worker utilization, task outcomes, cancellation, stale-result rejection, memory pressure, and backend decisions. Planner decisions must be explainable, including rejected backends and their eligibility/cost reason. Instrumentation overhead must be measurable and configurable; trace storage must be bounded. Diagnostic bundles should avoid collecting world data or other sensitive content by default.
+
+## Compatibility and developer contracts
+
+Compatibility adapters publish explicit levels: loading, API compatibility, behavior compatibility, and parallel-safe integration. These levels are not interchangeable. Public task APIs must make thread affinity, access declarations, cancellation, ownership, and result application visible. Unknown or legacy callbacks retain their established execution affinity until a specific integration has passed conformance and safety tests.
 
 ## Failure containment
 
 Native initialization failure must produce a clear diagnostic and, where safe, allow a documented JVM fallback. GPU initialization or device loss must disable that backend and return eligible work to CPU execution. A native crash can terminate the process, so native code must be kept small at the boundary, fuzzed where practical, and covered by stress tests. The project must never silently continue after detecting corrupted world state.
 
+## Class transformation
+
+ASM is the JVM bytecode transformation tool. Transformations must be narrowly scoped, version-aware, deterministic, inspectable, and testable. Rust is not a substitute for JVM bytecode tooling.
+
 ## Architectural constraints
 
 - No implicit thread-safety assumptions about third-party mods.
 - No blocking wait on the main thread for work that itself requires the main thread.
-- No unbounded task queues or unbounded GPU submission queues.
+- No unbounded task queues, trace retention, or GPU submission queues.
 - No hidden serialization on high-frequency paths.
 - No platform-specific optimization without runtime feature detection and fallback.
 - No GPU/CPU backend may bypass ownership, epoch, or result validation.
+- Profiling history may tune cost estimates but cannot grant compatibility or safety eligibility.
