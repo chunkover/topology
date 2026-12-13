@@ -17,7 +17,7 @@ pub struct ResourceId(u64);
 
 impl ResourceId {
     #[must_use]
-    pub const fn new(value: u64) -> Self {
+    pub(crate) const fn new(value: u64) -> Self {
         Self(value)
     }
 
