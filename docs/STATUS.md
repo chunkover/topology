@@ -13,6 +13,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Bounded Rayon worker pool for batches of independent caller-owned tasks, with configurable worker count and input-order result collection.
 - Dependency-aware graph execution in deterministic waves; all closures are validated before execution, and each wave completes before the next begins.
 - Declared per-task resource access sets with read/read compatibility and write/read or write/write conflict separation.
+- CI verification: Rust formatting, all Rust workspace tests, Clippy with warnings denied, and Kotlin Gradle tests passed in GitHub Actions run `49055795727`.
 - Deterministic task dependency graph:
   - stable graph-local task identifiers;
   - prerequisite edge insertion;
@@ -38,4 +39,4 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 
 The initial JVM scaffold currently uses a provisional Java 21 toolchain. This is a bootstrap choice, not a finalized Minecraft support commitment. The supported Minecraft and Java matrix must be decided before game integration.
 
-GitHub Actions CI has been added for Rust formatting/tests/Clippy and Kotlin tests. Initial runs exposed Rust formatting failures, which have been corrected. The latest run is pending; successful Rust tests and Clippy have not yet been confirmed.
+GitHub Actions CI is green for the current runtime implementation: Rust formatting, Rust tests, Clippy, and Kotlin Gradle tests all passed in run `49055795727`.
