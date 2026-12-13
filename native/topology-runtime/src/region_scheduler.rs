@@ -3,20 +3,26 @@ use crate::{
     SchedulerError, TaskAccess, TaskContext, TaskGraph, TaskGraphError, TaskId,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// A task closure associated with one spatial region.
 pub type RegionTask = Box<dyn FnOnce(RegionTaskContext) + Send>;
 
 /// Capability context supplied to one region task.
 pub struct RegionTaskContext {
-    region_id: RegionId,
+    region: Arc<RegionContext>,
     task: TaskContext,
 }
 
 impl RegionTaskContext {
     #[must_use]
     pub fn region_id(&self) -> &RegionId {
-        &self.region_id
+        self.region.id()
+    }
+
+    #[must_use]
+    pub fn region(&self) -> &RegionContext {
+        &self.region
     }
 
     /// Returns the task's declared resource capability context.
@@ -27,7 +33,7 @@ impl RegionTaskContext {
 
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
-        self.task.is_cancelled()
+        self.task.is_cancelled() || self.region.is_closed()
     }
 
     #[must_use]
@@ -53,7 +59,7 @@ impl RegionTaskContext {
 #[derive(Debug, Default, Clone)]
 pub struct RegionTaskGraph {
     graph: TaskGraph,
-    regions: BTreeMap<TaskId, RegionId>,
+    regions: BTreeMap<TaskId, Arc<RegionContext>>,
 }
 
 impl RegionTaskGraph {
@@ -65,11 +71,11 @@ impl RegionTaskGraph {
     /// Adds a task associated with a region and explicit resource accesses.
     pub fn add_task_with_access(
         &mut self,
-        region: &RegionContext,
+        region: &Arc<RegionContext>,
         access: TaskAccess,
     ) -> TaskId {
         let task = self.graph.add_task_with_access(access);
-        self.regions.insert(task, region.id().clone());
+        self.regions.insert(task, Arc::clone(region));
         task
     }
 
@@ -78,7 +84,7 @@ impl RegionTaskGraph {
     /// The chunk must belong to the region's dimension and spatial partition.
     pub fn add_chunk_task(
         &mut self,
-        region: &RegionContext,
+        region: &Arc<RegionContext>,
         chunk: &ChunkContext,
         mode: AccessMode,
     ) -> Result<TaskId, RegionOwnershipError> {
@@ -111,6 +117,11 @@ impl RegionTaskGraph {
 
     #[must_use]
     pub fn region_id(&self, task: TaskId) -> Option<&RegionId> {
+        self.regions.get(&task).map(|region| region.id())
+    }
+
+    #[must_use]
+    pub fn region_context(&self, task: TaskId) -> Option<&Arc<RegionContext>> {
         self.regions.get(&task)
     }
 
@@ -152,13 +163,16 @@ impl Scheduler {
 
         let mut context_tasks = BTreeMap::new();
         for (task_id, operation) in tasks {
-            let region_id = graph
-                .region_id(task_id)
+                let region = graph
+                .region_context(task_id)
                 .expect("validated region task must have a region")
                 .clone();
-            let context_task = Box::new(move |task_context| {
+            if region.is_closed() {
+                return Err(SchedulerError::RegionClosed(task_id));
+            }
+            let context_task: crate::ContextTask = Box::new(move |task_context| {
                 operation(RegionTaskContext {
-                    region_id,
+                    region,
                     task: task_context,
                 });
             });
