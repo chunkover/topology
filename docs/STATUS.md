@@ -8,7 +8,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 
 ## Implemented
 
-- Kotlin/JVM Gradle subproject with a minimal loader identity entry point and a version-neutral `RuntimeBridge`/`RuntimeLifecycle` contract. The coordinator validates world → dimension → chunk load/unload ordering, forwards identifier-only lifecycle events, and drains children before parents on close. This is an adapter seam only: no Minecraft hooks or native bridge implementation is connected yet.
+- Kotlin/JVM Gradle subproject targeting Java 25, with a minimal loader identity entry point and a version-neutral `RuntimeBridge`/`RuntimeLifecycle` contract. The coordinator validates world → dimension → chunk load/unload ordering, forwards identifier-only lifecycle events, and drains children before parents on close. Minecraft hooks remain unconnected.
 - Rust Cargo workspace and a native runtime library crate.
 - Bounded Rayon worker pool for batches of independent caller-owned tasks, with configurable worker count and input-order result collection.
 - Dependency-aware graph execution in deterministic waves; all closures are validated before execution, and each wave completes before the next begins.
@@ -50,9 +50,9 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - SIMD kernels.
 - Fabric, Quilt, NeoForge, or Forge compatibility.
 
-## Important build caveat
+## JVM baseline
 
-The initial JVM scaffold currently uses a provisional Java 21 toolchain. This is a bootstrap choice, not a finalized Minecraft support commitment. The supported Minecraft and Java matrix must be decided before game integration.
+The initial JVM baseline is Java 25, and CI uses Gradle 9.8.1 with Kotlin Gradle Plugin 2.5.0. This aligns the loader with the Minecraft 26.x generation. The exact Minecraft patch, mappings, and version-specific loader adapter remain to be selected before game integration.
 
 A regression was identified in the context-aware dynamic executor: it blocked inside `ThreadPool::scope` while waiting for a worker event. With one configured worker, the coordinator occupied the only worker and deadlocked. The implementation now submits owned capability snapshots to the persistent pool and waits from the caller thread.
 
@@ -80,4 +80,6 @@ A regression was identified in the context-aware dynamic executor: it blocked in
 - Added the isolated Rust crate `topology-abi` (`cdylib` + `rlib`) with scalar C symbols for ABI version, runtime creation, cancellation, and destruction. Create returns a packed `u64` (high byte status, low 56 bits handle); other operations return stable integer status codes.
 - The ABI crate is separate from `topology-runtime`, which retains the workspace `unsafe_code = forbid` lint. The ABI has no pointer parameters or raw-memory operations. Exported entry points contain unwinding panics with `catch_unwind`; do not build this library with `panic=abort` if panic-to-status containment is required.
 - Added Rust tests for version, create/cancel/destroy, invalid worker count, invalid handles, and duplicate destruction. CI now builds the release `topology-abi` cdylib after Rust format/tests/Clippy.
-- Still not connected to Kotlin: no Java FFM/JNI downcall implementation, native library discovery/packaging, or end-to-end JVM↔Rust integration test exists. The ABI remains experimental and may change before stable release.
+- Java 25 FFM downcalls are now implemented for the scalar control surface through `NativeFfmBindings` and `NativeFfmRuntimeControl`. Linux CI builds the Rust cdylib and runs JVM integration tests for version lookup, independent handles, cancellation, and destruction.
+- The FFM control binding owns a shared Arena and tracks runtime handles; closing it cancels/destroys owned runtimes before closing the Arena. Native access is explicitly enabled for tests with `--enable-native-access=ALL-UNNAMED`.
+- Still not connected: world/dimension/chunk lifecycle event methods are not present in the Rust ABI, so the existing `NativeRuntimeBridge` lifecycle-capable interface remains fake/injectable-test-only. Minecraft hooks, native library packaging for non-Linux targets, and full end-to-end game integration are not implemented. The ABI remains experimental and may change before stable release.
