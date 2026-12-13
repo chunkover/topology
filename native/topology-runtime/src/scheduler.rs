@@ -98,6 +98,7 @@ pub struct Scheduler {
     pool: ThreadPool,
     worker_count: NonZeroUsize,
     lifecycle: Lifecycle,
+    cancellation: CancellationToken,
 }
 
 impl Scheduler {
@@ -115,6 +116,7 @@ impl Scheduler {
             pool,
             worker_count,
             lifecycle: Lifecycle::default(),
+            cancellation: CancellationToken::new(),
         })
     }
 
@@ -133,7 +135,21 @@ impl Scheduler {
         })
     }
 
-    /// Prevents new work from starting and waits for all accepted executions to drain.
+    /// Requests cooperative cancellation for active cancellable executions.
+    ///
+    /// New executions remain admissible until shutdown is called. Running tasks
+    /// must poll their effective token; this method does not forcibly interrupt them.
+    pub fn cancel(&self) {
+        self.cancellation.cancel();
+    }
+
+    /// Returns whether scheduler-wide cancellation has been requested.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancellation.is_cancelled()
+    }
+
+    /// Prevents new work from starting, requests cancellation, and waits for accepted executions to drain.
     ///
     /// This operation is idempotent. It does not forcibly interrupt running tasks;
     /// callers that need bounded shutdown latency must signal their own cancellation
@@ -146,6 +162,7 @@ impl Scheduler {
             .lock()
             .expect("lifecycle mutex poisoned");
         state.shutdown = true;
+        self.cancellation.cancel();
         while state.active_executions != 0 {
             state = self
                 .lifecycle
@@ -195,7 +212,7 @@ impl Scheduler {
                 .collect();
             self.pool.install(|| {
                 wave.into_par_iter().for_each(|(task, access)| {
-                    task(TaskContext::new(access, CancellationToken::new()));
+                    task(TaskContext::new(access, self.cancellation.clone()));
                 })
             });
             completed.extend(level);
@@ -343,6 +360,7 @@ impl Scheduler {
         cancellation: CancellationToken,
     ) -> Result<Vec<TaskId>, SchedulerError> {
         let _execution = self.begin_execution()?;
+        let cancellation = CancellationToken::linked(&cancellation, &self.cancellation);
         use std::collections::BTreeSet;
         use std::sync::mpsc;
 
@@ -467,6 +485,7 @@ impl Scheduler {
         cancellation: CancellationToken,
     ) -> Result<Vec<TaskId>, SchedulerError> {
         let _execution = self.begin_execution()?;
+        let cancellation = CancellationToken::linked(&cancellation, &self.cancellation);
         use std::collections::BTreeSet;
         use std::sync::mpsc;
 
@@ -719,6 +738,66 @@ mod tests {
         shutdown_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         shutdown.join().unwrap();
         assert!(scheduler.is_shutdown());
+    }
+
+    #[test]
+    fn scheduler_cancel_signals_active_dynamic_tasks() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let scheduler = Arc::new(Scheduler::new(1).unwrap());
+        let mut graph = TaskGraph::new();
+        let task = graph.add_task();
+        let (started_tx, started_rx) = mpsc::channel();
+        let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce(CancellationToken) + Send>> =
+            BTreeMap::new();
+        tasks.insert(task, Box::new(move |token| {
+            started_tx.send(()).unwrap();
+            while !token.is_cancelled() { std::thread::yield_now(); }
+        }));
+
+        let running_scheduler = Arc::clone(&scheduler);
+        let runner = std::thread::spawn(move || {
+            running_scheduler.execute_graph_dynamic_cancellable(
+                &graph, tasks, CancellationToken::new()
+            )
+        });
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        scheduler.cancel();
+        assert!(scheduler.is_cancelled());
+        assert!(matches!(runner.join().unwrap(), Err(SchedulerError::Cancelled)));
+    }
+
+    #[test]
+    fn shutdown_requests_cancellation_before_draining() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let scheduler = Arc::new(Scheduler::new(1).unwrap());
+        let mut graph = TaskGraph::new();
+        let task = graph.add_task();
+        let (started_tx, started_rx) = mpsc::channel();
+        let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce(CancellationToken) + Send>> =
+            BTreeMap::new();
+        tasks.insert(task, Box::new(move |token| {
+            started_tx.send(()).unwrap();
+            while !token.is_cancelled() { std::thread::yield_now(); }
+        }));
+
+        let running_scheduler = Arc::clone(&scheduler);
+        let runner = std::thread::spawn(move || {
+            running_scheduler.execute_graph_dynamic_cancellable(
+                &graph, tasks, CancellationToken::new()
+            )
+        });
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+
+        let stopping_scheduler = Arc::clone(&scheduler);
+        let shutdown = std::thread::spawn(move || stopping_scheduler.shutdown());
+        assert!(matches!(runner.join().unwrap(), Err(SchedulerError::Cancelled)));
+        shutdown.join().unwrap();
+        assert!(scheduler.is_shutdown());
+        assert!(scheduler.is_cancelled());
     }
 
     #[test]
