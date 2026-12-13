@@ -1221,6 +1221,47 @@ mod tests {
     }
 
     #[test]
+    fn epoch_aware_context_rejects_publication_after_domain_advance() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let scheduler = Scheduler::new(2).unwrap();
+        let domain = crate::EpochDomain::new();
+        let advancing_domain = domain.clone();
+        let mut graph = TaskGraph::new();
+        let compute = graph.add_task();
+        let publish = graph.add_task();
+        graph.add_dependency(publish, compute).unwrap();
+
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let published = Arc::new(AtomicUsize::new(0));
+        let published_by_task = Arc::clone(&published);
+        let mut tasks: BTreeMap<TaskId, ContextTask> = BTreeMap::new();
+        tasks.insert(compute, Box::new(move |context| {
+            assert_eq!(context.epoch_generation(), Some(0));
+            started_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        }));
+        tasks.insert(publish, Box::new(move |context| {
+            assert_eq!(context.epoch_generation(), Some(0));
+            let result = context.commit_if_current(|| {
+                published_by_task.fetch_add(1, Ordering::SeqCst);
+            }).unwrap();
+            assert!(result.is_none());
+        }));
+
+        let runner = std::thread::spawn(move || {
+            scheduler.execute_graph_dynamic_with_context_epoch(&graph, tasks, &domain)
+        });
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(advancing_domain.advance().unwrap(), 1);
+        release_tx.send(()).unwrap();
+        assert_eq!(runner.join().unwrap().unwrap().len(), 2);
+        assert_eq!(published.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
     fn rejects_zero_workers() {
         assert!(matches!(
             Scheduler::new(0),
