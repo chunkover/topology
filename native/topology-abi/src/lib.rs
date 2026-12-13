@@ -179,7 +179,10 @@ pub extern "C" fn topology_dimension_destroy(runtime: u64, world: u64, dimension
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_world_destroy(runtime: u64, world: u64) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
-        let runtime = match decode_runtime(runtime) { Ok(v) => v, Err(s) => return s };
+        let runtime = match decode_runtime(runtime) {
+            Ok(v) => v,
+            Err(s) => return s,
+        };
         if !valid_child_handle(world) {
             return STATUS_INVALID_ARGUMENT;
         }
