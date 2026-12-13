@@ -1,6 +1,7 @@
 package dev.chunkover.topology.fabric
 
 import com.mojang.brigadier.Command
+import dev.chunkover.topology.loader.ChunkSnapshotRevision
 import dev.chunkover.topology.loader.NativeFfmRuntimeControl
 import dev.chunkover.topology.loader.NativeRuntimeBridge
 import dev.chunkover.topology.loader.RuntimeLifecycle
@@ -65,6 +66,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         val minY = level.minY
                         val height = level.height
                         val snapshot = FabricChunkSnapshotAdapter.capture(level, chunk)
+                        // The captured array is now owned by the revision token and is
+                        // never mutated after submission.
+                        val revision = ChunkSnapshotRevision(generation, snapshot)
                         val future = try {
                             state.submitChunkSummary(
                                 dimension, chunkX, chunkZ, snapshot, minY, height,
@@ -76,8 +80,19 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         future.whenComplete { summaries, failure ->
                             runCatching {
                                 context.source.server.execute {
-                                    if (!state.isCurrentChunkGeneration(dimension, chunkX, chunkZ, generation)) {
-                                        context.source.sendFailure(Component.literal("Topology discarded a stale chunk result"))
+                                    val revisionIsCurrent = runCatching {
+                                        state.isCurrentChunkGeneration(dimension, chunkX, chunkZ, generation) &&
+                                            revision.matches(
+                                                state.chunkGeneration(dimension, chunkX, chunkZ),
+                                                FabricChunkSnapshotAdapter.capture(level, chunk),
+                                            )
+                                    }.onFailure {
+                                        LOGGER.log(Level.FINE, "Unable to revalidate completed chunk snapshot", it)
+                                    }.getOrDefault(false)
+                                    if (!revisionIsCurrent) {
+                                        context.source.sendFailure(
+                                            Component.literal("Topology discarded a stale result because the chunk was unloaded, reloaded, or its block states changed"),
+                                        )
                                     } else if (failure != null) {
                                         LOGGER.log(Level.WARNING, "Topology chunk compute failed", failure)
                                         context.source.sendFailure(Component.literal("Topology chunk computation failed"))
