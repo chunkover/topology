@@ -141,16 +141,14 @@ impl WorldContext {
 
     /// Closes and removes one dimension. Existing handles remain closed.
     pub fn unload_dimension(&self, dimension_id: &str) -> Result<bool, LifecycleError> {
-        let dimension = {
-            let mut state = self.state.lock().map_err(|_| LifecycleError::Poisoned)?;
-            if state.closed {
-                return Err(LifecycleError::WorldClosed);
-            }
-            state.dimensions.remove(dimension_id)
-        };
-
-        match dimension {
+        let mut state = self.state.lock().map_err(|_| LifecycleError::Poisoned)?;
+        if state.closed {
+            return Err(LifecycleError::WorldClosed);
+        }
+        match state.dimensions.remove(dimension_id) {
             Some(dimension) => {
+                // Keep the identifier reserved until the old context is fully closed,
+                // so a concurrent create cannot overlap the previous lifecycle.
                 dimension.close()?;
                 Ok(true)
             }
@@ -447,6 +445,11 @@ mod tests {
         assert!(matches!(dimension.close(), Ok(())));
         assert!(dimension.is_closed());
         assert!(!world.is_closed());
+
+        let replacement = world.create_dimension("minecraft:overworld").unwrap();
+        assert!(!Arc::ptr_eq(&dimension, &replacement));
+        assert!(dimension.is_closed());
+        assert!(!replacement.is_closed());
     }
 
     #[test]
@@ -513,6 +516,17 @@ mod tests {
         assert_eq!(dimension.chunk_count().unwrap(), 1);
     }
 
+    fn region_closed_after_chunk_unload(
+        dimension: &DimensionContext,
+        x: i32,
+        z: i32,
+    ) -> bool {
+        dimension
+            .get_region_for_chunk(x, z)
+            .unwrap()
+            .is_none()
+    }
+
     #[test]
     fn unloading_chunk_unregisters_and_revokes_old_context() {
         let world = WorldContext::new();
@@ -523,6 +537,7 @@ mod tests {
         assert!(dimension.unload_chunk(1, 2).unwrap());
         assert!(old.is_closed());
         assert!(!old_epoch.is_current().unwrap());
+        assert!(region_closed_after_chunk_unload(&dimension, 1, 2));
         assert!(!dimension.unload_chunk(1, 2).unwrap());
 
         let replacement = dimension.get_or_create_chunk(1, 2).unwrap();
@@ -542,6 +557,7 @@ mod tests {
         assert!(first.is_closed());
         assert!(second.is_closed());
         assert_eq!(dimension.chunk_count().unwrap(), 0);
+        assert_eq!(dimension.region_count().unwrap(), 0);
         assert!(matches!(
             dimension.get_or_create_chunk(2, 0),
             Err(LifecycleError::DimensionClosed)
