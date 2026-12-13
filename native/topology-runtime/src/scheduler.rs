@@ -192,6 +192,7 @@ fn validate_task_set(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Resource, TaskAccess};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
@@ -218,6 +219,41 @@ mod tests {
             vec![first, second, third]
         );
         assert_eq!(*events.lock().unwrap(), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn context_aware_execution_enforces_declared_resource_access() {
+        let scheduler = Scheduler::new(2).unwrap();
+        let resource = Arc::new(Resource::new(0_u32));
+        let mut graph = TaskGraph::new();
+        let task_id = graph.add_task_with_access(TaskAccess::new().write(resource.id()));
+        let task_resource = Arc::clone(&resource);
+        let mut tasks: BTreeMap<TaskId, Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>> = BTreeMap::new();
+        tasks.insert(task_id, Box::new(move |context| {
+            *task_resource.write(&context).unwrap() = 42;
+        }));
+
+        assert_eq!(scheduler.execute_graph_with_context(&graph, tasks).unwrap(), vec![task_id]);
+    }
+
+    #[test]
+    fn context_aware_execution_rejects_undeclared_write() {
+        let scheduler = Scheduler::new(1).unwrap();
+        let resource = Arc::new(Resource::new(0_u32));
+        let mut graph = TaskGraph::new();
+        let task_id = graph.add_task_with_access(TaskAccess::new().read(resource.id()));
+        let task_resource = Arc::clone(&resource);
+        let rejected = Arc::new(AtomicUsize::new(0));
+        let task_rejected = Arc::clone(&rejected);
+        let mut tasks: BTreeMap<TaskId, Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>> = BTreeMap::new();
+        tasks.insert(task_id, Box::new(move |context| {
+            if task_resource.write(&context).is_err() {
+                task_rejected.fetch_add(1, Ordering::SeqCst);
+            }
+        }));
+
+        scheduler.execute_graph_with_context(&graph, tasks).unwrap();
+        assert_eq!(rejected.load(Ordering::SeqCst), 1);
     }
 
     #[test]
