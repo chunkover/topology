@@ -15,9 +15,19 @@ pub enum ResourceAccessError {
 impl std::fmt::Display for ResourceAccessError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::UndeclaredRead(id) => write!(formatter, "read access to resource {} was not declared", id.value()),
-            Self::UndeclaredWrite(id) => write!(formatter, "write access to resource {} was not declared", id.value()),
-            Self::LockPoisoned(id) => write!(formatter, "resource {} lock was poisoned", id.value()),
+            Self::UndeclaredRead(id) => write!(
+                formatter,
+                "read access to resource {} was not declared",
+                id.value()
+            ),
+            Self::UndeclaredWrite(id) => write!(
+                formatter,
+                "write access to resource {} was not declared",
+                id.value()
+            ),
+            Self::LockPoisoned(id) => {
+                write!(formatter, "resource {} lock was poisoned", id.value())
+            }
         }
     }
 }
@@ -39,7 +49,10 @@ impl TaskContext {
     }
 
     fn permits_read(&self, id: ResourceId) -> bool {
-        matches!(self.access.mode_for(id), Some(AccessMode::Read | AccessMode::Write))
+        matches!(
+            self.access.mode_for(id),
+            Some(AccessMode::Read | AccessMode::Write)
+        )
     }
 
     fn permits_write(&self, id: ResourceId) -> bool {
@@ -60,7 +73,10 @@ impl<T> Resource<T> {
     /// Creates a new resource with a process-unique identifier.
     pub fn new(value: T) -> Self {
         let id = ResourceId::new(NEXT_RESOURCE_ID.fetch_add(1, Ordering::Relaxed));
-        Self { id, value: RwLock::new(value) }
+        Self {
+            id,
+            value: RwLock::new(value),
+        }
     }
 
     #[must_use]
@@ -68,17 +84,27 @@ impl<T> Resource<T> {
         self.id
     }
 
-    pub fn read<'a>(&'a self, context: &TaskContext<'_>) -> Result<RwLockReadGuard<'a, T>, ResourceAccessError> {
+    pub fn read<'a>(
+        &'a self,
+        context: &TaskContext<'_>,
+    ) -> Result<RwLockReadGuard<'a, T>, ResourceAccessError> {
         if !context.permits_read(self.id) {
             return Err(ResourceAccessError::UndeclaredRead(self.id));
         }
-        self.value.read().map_err(|_: PoisonError<_>| ResourceAccessError::LockPoisoned(self.id))
+        self.value
+            .read()
+            .map_err(|_: PoisonError<_>| ResourceAccessError::LockPoisoned(self.id))
     }
 
-    pub fn write<'a>(&'a self, context: &TaskContext) -> Result<RwLockWriteGuard<'a, T>, ResourceAccessError> {
+    pub fn write<'a>(
+        &'a self,
+        context: &TaskContext<'_>,
+    ) -> Result<RwLockWriteGuard<'a, T>, ResourceAccessError> {
         if !context.permits_write(self.id) {
             return Err(ResourceAccessError::UndeclaredWrite(self.id));
         }
-        self.value.write().map_err(|_: PoisonError<_>| ResourceAccessError::LockPoisoned(self.id))
+        self.value
+            .write()
+            .map_err(|_: PoisonError<_>| ResourceAccessError::LockPoisoned(self.id))
     }
 }
