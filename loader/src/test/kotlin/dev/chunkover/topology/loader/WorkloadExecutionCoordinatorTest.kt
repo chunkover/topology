@@ -82,6 +82,39 @@ class WorkloadExecutionCoordinatorTest {
     }
 
     @Test
+    fun computationFailuresAreDeliveredOnOwnerThread() {
+        val owner = Thread.currentThread()
+        val computed = CountDownLatch(1)
+        val failureDelivered = CountDownLatch(1)
+        val callbackThread = AtomicReference<Thread?>()
+        val coordinator = WorkloadExecutionCoordinator(owner, 1, 1)
+        try {
+            val result = coordinator.submit(
+                definition(WorkloadComputer<Int, Int> {
+                    computed.countDown()
+                    error("deliberate workload failure")
+                }),
+                context = 4,
+                isCurrent = { true },
+                publish = {},
+                onFailure = {
+                    callbackThread.set(Thread.currentThread())
+                    failureDelivered.countDown()
+                },
+            )
+            val task = assertIs<WorkloadSubmission.Accepted<Int>>(result).task
+            assertTrue(computed.await(5, TimeUnit.SECONDS))
+            assertTrue(coordinator.drainCompletions() == 1)
+            assertTrue(failureDelivered.await(5, TimeUnit.SECONDS))
+            assertEquals(WorkloadTaskState.FAILED, task.state)
+            assertEquals(owner, callbackThread.get())
+            assertEquals("deliberate workload failure", task.failure?.message)
+        } finally {
+            coordinator.close()
+        }
+    }
+
+    @Test
     fun rejectsSubmissionWhenOutstandingCapacityIsExhausted() {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
