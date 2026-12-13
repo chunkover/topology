@@ -29,7 +29,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add experimental ABI v2 world/dimension/chunk lifecycle operations with opaque handles and explicit parent validation.
 - [x] Forward Kotlin world/dimension/chunk lifecycle events through Java 25 FFM and exercise the path in Linux CI.
 - [ ] Benchmark bridge overhead and batched calls.
-- [x] Add a scalar/Rayon native chunk column-summary kernel and Rust-side reference tests.\n- [x] Add experimental ABI v3 bounded bulk snapshot transfer and Java 25 FFM/Kotlin synthetic-data integration test (execution pending).
+- [x] Add a scalar/Rayon native chunk column-summary kernel and Rust-side reference tests.
+- [x] Add experimental ABI v3 bounded bulk snapshot transfer and Java 25 FFM/Kotlin synthetic-data integration test (execution pending).
 
 ## Phase 3 — Scheduler, determinism, and observability foundation
 - [x] Add deterministic dependency graph, bounded Rayon execution, access sets, conflict-aware scheduling, and dynamic ready queue.
