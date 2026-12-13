@@ -75,6 +75,18 @@ class WorkloadRegistryTest {
     }
 
     @Test
+    fun descriptorCopiesAndProtectsRequiredRevisionComponents() {
+        val mutableRequirements = mutableSetOf(ChunkRevisionComponent.BLOCK_STATES)
+        val descriptor = descriptor(required = mutableRequirements)
+        mutableRequirements += ChunkRevisionComponent.BLOCK_ENTITIES
+
+        assertEquals(setOf(ChunkRevisionComponent.BLOCK_STATES), descriptor.requiredRevisionComponents)
+        assertFailsWith<UnsupportedOperationException> {
+            (descriptor.requiredRevisionComponents as MutableSet).add(ChunkRevisionComponent.FLUIDS)
+        }
+    }
+
+    @Test
     fun descriptorCannotRequestMutationExecutionMode() {
         assertFailsWith<IllegalArgumentException> {
             WorkloadDescriptor(
