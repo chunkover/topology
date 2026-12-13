@@ -308,7 +308,10 @@ impl Scheduler {
                 let events = event_tx.clone();
                 self.pool.spawn(move || {
                     let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        task(TaskContext::new(std::sync::Arc::new(access), cancellation.clone()));
+                        task(TaskContext::new(
+                            std::sync::Arc::new(access),
+                            cancellation.clone(),
+                        ));
                     }))
                     .is_ok()
                     {
