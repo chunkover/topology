@@ -134,8 +134,8 @@ pub struct RegionContext {
     owner_id: u64,
     loaded_chunks: AtomicUsize,
     closed: AtomicBool,
-    ownership_gate: Mutex<()>,
-    mailbox: RegionMailbox,
+    pub(crate) ownership_gate: Mutex<()>,
+    pub(crate) mailbox: RegionMailbox,
 }
 
 impl RegionContext {
