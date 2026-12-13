@@ -1,0 +1,215 @@
+package dev.chunkover.topology.loader
+
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+/** Observable lifecycle of one submitted workload. */
+public enum class WorkloadTaskState {
+    QUEUED,
+    RUNNING,
+    COMPLETED,
+    PUBLISHED,
+    STALE,
+    FAILED,
+    CANCELLED,
+}
+
+/** Result of attempting to submit a workload to a bounded coordinator. */
+public sealed interface WorkloadSubmission<out R : Any> {
+    public data class Accepted<R : Any>(
+        public val task: WorkloadTask<R>,
+    ) : WorkloadSubmission<R>
+
+    public data class Ineligible(
+        public val reason: WorkloadEligibility,
+    ) : WorkloadSubmission<Nothing>
+
+    public data object SATURATED : WorkloadSubmission<Nothing>
+    public data object CLOSED : WorkloadSubmission<Nothing>
+}
+
+/**
+ * A handle for a single typed workload execution.
+ *
+ * Cancellation is cooperative: queued tasks remain in the bounded executor
+ * until dequeued, at which point they are skipped. Running computers must
+ * periodically consult their own interruption/cancellation strategy if they
+ * need prompt cancellation.
+ */
+public class WorkloadTask<R : Any> internal constructor() {
+    private val stateRef = AtomicReference(WorkloadTaskState.QUEUED)
+    private val cancellationRequested = AtomicBoolean(false)
+    @Volatile
+    private var failureValue: Throwable? = null
+
+    public val state: WorkloadTaskState
+        get() = stateRef.get()
+
+    public val failure: Throwable?
+        get() = failureValue
+
+    public fun requestCancellation(): Boolean {
+        if (stateRef.get() in setOf(
+                WorkloadTaskState.PUBLISHED,
+                WorkloadTaskState.STALE,
+                WorkloadTaskState.FAILED,
+                WorkloadTaskState.CANCELLED,
+            )
+        ) return false
+        cancellationRequested.set(true)
+        return true
+    }
+
+    internal fun isCancellationRequested(): Boolean = cancellationRequested.get()
+    internal fun transition(expect: WorkloadTaskState, update: WorkloadTaskState): Boolean =
+        stateRef.compareAndSet(expect, update)
+
+    internal fun forceState(update: WorkloadTaskState) {
+        stateRef.set(update)
+    }
+
+    internal fun fail(error: Throwable) {
+        failureValue = error
+        stateRef.set(WorkloadTaskState.FAILED)
+    }
+}
+
+/**
+ * Bounded JVM-side execution coordinator for detached workloads.
+ *
+ * submit() must be called on the designated Minecraft owner thread. Snapshot
+ * capture happens synchronously there; only the detached computer is run on
+ * worker threads. Completed results are queued and may only be validated and
+ * published by drainCompletions() on the same owner thread.
+ *
+ * This first coordinator uses a bounded JVM executor. It does not yet submit
+ * directly to the Rust Scheduler; that bridge is a later integration step.
+ */
+public class WorkloadExecutionCoordinator(
+    private val ownerThread: Thread,
+    workerCount: Int,
+    queueCapacity: Int,
+) : AutoCloseable {
+    private val executor: ThreadPoolExecutor
+    private val completions: ArrayBlockingQueue<() -> Unit>
+    private val permits = java.util.concurrent.Semaphore(queueCapacity)
+    private val closed = AtomicBoolean(false)
+
+    init {
+        require(workerCount > 0) { "workerCount must be positive" }
+        require(queueCapacity > 0) { "queueCapacity must be positive" }
+        executor = ThreadPoolExecutor(
+            workerCount,
+            workerCount,
+            0L,
+            TimeUnit.MILLISECONDS,
+            ArrayBlockingQueue(queueCapacity),
+            { runnable ->
+                Thread(runnable, "topology-workload").apply { isDaemon = true }
+            },
+            ThreadPoolExecutor.AbortPolicy(),
+        )
+        completions = ArrayBlockingQueue(queueCapacity)
+    }
+
+    /**
+     * Captures input on the owner thread and submits detached computation.
+     * The validator must re-read every declared input component on the owner
+     * thread; returning false discards the result as stale.
+     */
+    public fun <C : Any, S : Any, R : Any> submit(
+        definition: WorkloadDefinition<C, S, R>,
+        context: C,
+        isCurrent: (WorkloadCapture<S>) -> Boolean,
+        publish: (R) -> Unit,
+    ): WorkloadSubmission<R> {
+        check(Thread.currentThread() === ownerThread) {
+            "workload capture must run on the designated owner thread"
+        }
+        if (closed.get()) return WorkloadSubmission.CLOSED
+
+        val capture = definition.snapshotProvider.capture(context)
+        val eligibility = definition.evaluate(capture)
+        if (eligibility != WorkloadEligibility.ELIGIBLE) {
+            return WorkloadSubmission.Ineligible(eligibility)
+        }
+        if (!permits.tryAcquire()) return WorkloadSubmission.SATURATED
+
+        val task = WorkloadTask<R>()
+        try {
+            executor.execute {
+                if (task.isCancellationRequested()) {
+                    task.forceState(WorkloadTaskState.CANCELLED)
+                    permits.release()
+                    return@execute
+                }
+                task.transition(WorkloadTaskState.QUEUED, WorkloadTaskState.RUNNING)
+                try {
+                    val result = definition.computer.compute(capture.value)
+                    if (task.isCancellationRequested()) {
+                        task.forceState(WorkloadTaskState.CANCELLED)
+                        permits.release()
+                        return@execute
+                    }
+                    task.forceState(WorkloadTaskState.COMPLETED)
+                    val completion = {
+                        try {
+                            if (task.isCancellationRequested()) {
+                                task.forceState(WorkloadTaskState.CANCELLED)
+                            } else if (!isCurrent(capture)) {
+                                task.forceState(WorkloadTaskState.STALE)
+                            } else {
+                                publish(result)
+                                task.forceState(WorkloadTaskState.PUBLISHED)
+                            }
+                        } catch (failure: Throwable) {
+                            task.fail(failure)
+                        } finally {
+                            permits.release()
+                        }
+                    }
+                    check(completions.offer(completion)) {
+                        "completion queue capacity invariant violated"
+                    }
+                } catch (failure: Throwable) {
+                    task.fail(failure)
+                    permits.release()
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            permits.release()
+            return WorkloadSubmission.SATURATED
+        }
+        return WorkloadSubmission.Accepted(task)
+    }
+
+    /** Runs up to [maximum] completed result callbacks on the owner thread. */
+    public fun drainCompletions(maximum: Int = Int.MAX_VALUE): Int {
+        check(Thread.currentThread() === ownerThread) {
+            "workload results must be published on the designated owner thread"
+        }
+        require(maximum >= 0) { "maximum must not be negative" }
+        var drained = 0
+        while (drained < maximum) {
+            val completion = completions.poll() ?: break
+            completion()
+            drained++
+        }
+        return drained
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        executor.shutdown()
+        if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+            executor.shutdownNow()
+        }
+        // Successful results not drained before shutdown are deliberately
+        // discarded: they must never be published after the owner lifecycle ends.
+        while (completions.poll() != null) permits.release()
+    }
+}
