@@ -8,7 +8,7 @@ Topology has a working Rust scheduler foundation, experimental ABI v2, Java 25 F
 
 **SIMD Engine, GPU Compute Backend, and Adaptive Execution Planner are accepted roadmap targets, not implemented features.** No SIMD kernel, GPU backend, Minecraft snapshot/commit adapter, or adaptive backend dispatch is currently implemented.
 
-The eight product principles are now documented and accepted as design requirements. This is a specification milestone, not evidence that compatibility, determinism, observability, developer tooling, or reliability features are already complete.
+The eight product principles are documented and accepted as design requirements. Basic aggregate scheduler task metrics are implemented, but full observability, compatibility conformance, deterministic replay, developer tooling, and reliability validation remain incomplete.
 
 ## Implemented
 
@@ -27,7 +27,7 @@ The eight product principles are now documented and accepted as design requireme
 - Adaptive Execution Planner and measured CPU/SIMD/GPU crossover policies.
 - Data-oriented chunk batch storage, reusable compute buffers, and measured SoA/AoS decisions.
 - Benchmark harness and reproducible Vanilla/Topology end-to-end performance results. Existing performance documentation defines metrics and methodology only.
-- Scheduler telemetry, bounded execution traces, deterministic replay, and diagnostic export.
+- Basic aggregate scheduler task metrics (started/completed/panicked, active/peak concurrency, cumulative/max execution time) are implemented. Queue-wait metrics, bounded execution traces, deterministic replay, cancellation/backend-decision telemetry, and diagnostic export are not implemented.
 - Per-kernel determinism classification and cross-backend reproducibility/equivalence suites.
 - Compatibility conformance suites and broad loading/API/behavior compatibility for existing mod ecosystems.
 - Stable public mod API, example mods, and developer-facing profiling/debugging tools.
