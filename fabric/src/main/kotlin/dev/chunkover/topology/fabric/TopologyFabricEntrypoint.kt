@@ -150,7 +150,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
     )
 
     private companion object {
-        const val EXPECTED_ABI_VERSION = 2
+        const val EXPECTED_ABI_VERSION = 3
         const val SERVER_WORLD_ID = "minecraft-server"
         const val NATIVE_LIBRARY_PROPERTY = "topology.native.library"
         const val WORKER_COUNT_PROPERTY = "topology.worker-count"
