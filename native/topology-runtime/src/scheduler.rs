@@ -23,10 +23,18 @@ impl std::fmt::Display for SchedulerError {
             }
             Self::Graph(error) => write!(formatter, "invalid task graph: {error:?}"),
             Self::MissingTask(task) => {
-                write!(formatter, "no executable supplied for task {}", task.index())
+                write!(
+                    formatter,
+                    "no executable supplied for task {}",
+                    task.index()
+                )
             }
             Self::UnexpectedTask(task) => {
-                write!(formatter, "executable supplied for unknown task {}", task.index())
+                write!(
+                    formatter,
+                    "executable supplied for unknown task {}",
+                    task.index()
+                )
             }
         }
     }
@@ -102,7 +110,8 @@ impl Scheduler {
                 .iter()
                 .map(|task_id| tasks.remove(task_id).expect("task set validated"))
                 .collect();
-            self.pool.install(|| wave.into_par_iter().for_each(|task| task()));
+            self.pool
+                .install(|| wave.into_par_iter().for_each(|task| task()));
             completed.extend(level);
         }
         Ok(completed)
