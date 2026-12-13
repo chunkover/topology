@@ -9,8 +9,8 @@ enum DynamicEvent {
     Panicked(TaskId),
 }
 
-/// A task closure that receives a lifetime-scoped resource capability context.
-pub type ContextTask = Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>;
+/// A task closure that receives an owned resource capability context.
+pub type ContextTask = Box<dyn FnOnce(TaskContext) + Send>;
 
 /// Errors returned while constructing or using the native scheduler.
 #[derive(Debug)]
@@ -100,9 +100,11 @@ impl Scheduler {
             let wave: Vec<_> = level
                 .iter()
                 .map(|task_id| {
-                    let access = graph.task_access(*task_id).expect("task access must exist");
+                    let access = graph
+                        .task_access(*task_id)
+                        .expect("task access must exist");
                     let task = tasks.remove(task_id).expect("task set validated");
-                    (task, TaskContext::new(access))
+                    (task, TaskContext::new(std::sync::Arc::new(access.clone())))
                 })
                 .collect();
             self.pool.install(|| {
@@ -225,9 +227,9 @@ impl Scheduler {
     /// Executes a graph dynamically while enforcing each task's declared Resource capabilities.
     ///
     /// Tasks are released as soon as their dependency and resource-conflict
-    /// predecessors complete. The scoped Rayon execution keeps graph access
-    /// declarations borrowed for the duration of the call; a TaskContext cannot
-    /// outlive its task invocation.
+    /// predecessors complete. Each task receives an owned capability snapshot,
+    /// so the coordinator can wait outside the Rayon pool while work executes
+    /// on the persistent pool. This also works with a single worker.
     pub fn execute_graph_dynamic_with_context(
         &self,
         graph: &TaskGraph,
@@ -263,20 +265,23 @@ impl Scheduler {
             .filter_map(|(task, count)| (*count == 0).then_some(*task))
             .collect();
         let (event_tx, event_rx) = mpsc::channel::<DynamicEvent>();
-        let event_rx = std::sync::Mutex::new(event_rx);
         let mut completed = Vec::with_capacity(graph.task_count());
         let mut active = 0usize;
         let mut panic_task = None;
-        let mut channel_closed = false;
 
-        self.pool.scope(|scope| {
+        let submit_ready = |ready: &mut BTreeSet<TaskId>,
+                            tasks: &mut BTreeMap<TaskId, ContextTask>,
+                            active: &mut usize| {
             while let Some(id) = ready.pop_first() {
                 let task = tasks.remove(&id).expect("task set validated");
-                let access = graph.task_access(id).expect("task access must exist");
+                let access = graph
+                    .task_access(id)
+                    .expect("task access must exist")
+                    .clone();
                 let events = event_tx.clone();
-                scope.spawn(move |_| {
+                self.pool.spawn(move || {
                     let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        task(TaskContext::new(access));
+                        task(TaskContext::new(std::sync::Arc::new(access)));
                     }))
                     .is_ok()
                     {
@@ -286,70 +291,46 @@ impl Scheduler {
                     };
                     let _ = events.send(event);
                 });
-                active += 1;
+                *active += 1;
             }
+        };
 
-            while active > 0 {
-                match event_rx
-                    .lock()
-                    .expect("event receiver lock poisoned")
-                    .recv()
-                {
-                    Ok(DynamicEvent::Completed(id)) => {
-                        active -= 1;
-                        completed.push(id);
-                        if panic_task.is_none() {
-                            if let Some(children) = dependents.get(&id) {
-                                for child in children {
-                                    let count = remaining.get_mut(child).expect("dependent exists");
-                                    *count -= 1;
-                                    if *count == 0 {
-                                        ready.insert(*child);
-                                    }
+        submit_ready(&mut ready, &mut tasks, &mut active);
+
+        while active > 0 {
+            match event_rx.recv() {
+                Ok(DynamicEvent::Completed(id)) => {
+                    active -= 1;
+                    completed.push(id);
+                    if panic_task.is_none() {
+                        if let Some(children) = dependents.get(&id) {
+                            for child in children {
+                                let count = remaining.get_mut(child).expect("dependent exists");
+                                *count -= 1;
+                                if *count == 0 {
+                                    ready.insert(*child);
                                 }
                             }
-                            while let Some(next) = ready.pop_first() {
-                                let task = tasks.remove(&next).expect("task set validated");
-                                let access =
-                                    graph.task_access(next).expect("task access must exist");
-                                let events = event_tx.clone();
-                                scope.spawn(move |_| {
-                                    let event = if std::panic::catch_unwind(
-                                        std::panic::AssertUnwindSafe(|| {
-                                            task(TaskContext::new(access));
-                                        }),
-                                    )
-                                    .is_ok()
-                                    {
-                                        DynamicEvent::Completed(next)
-                                    } else {
-                                        DynamicEvent::Panicked(next)
-                                    };
-                                    let _ = events.send(event);
-                                });
-                                active += 1;
-                            }
                         }
-                    }
-                    Ok(DynamicEvent::Panicked(id)) => {
-                        active -= 1;
-                        if panic_task.is_none() {
-                            panic_task = Some(id);
-                        }
-                    }
-                    Err(_) => {
-                        channel_closed = true;
-                        break;
+                        submit_ready(&mut ready, &mut tasks, &mut active);
                     }
                 }
+                Ok(DynamicEvent::Panicked(id)) => {
+                    active -= 1;
+                    if panic_task.is_none() {
+                        panic_task = Some(id);
+                    }
+                    // Drain all tasks already submitted, but do not release
+                    // dependents or submit additional work after a panic.
+                }
+                Err(_) => {
+                    return Err(SchedulerError::PoolBuild(
+                        "dynamic worker event channel closed".into(),
+                    ));
+                }
             }
-        });
-
-        if channel_closed {
-            return Err(SchedulerError::PoolBuild(
-                "dynamic worker event channel closed".into(),
-            ));
         }
+
         if let Some(task) = panic_task {
             return Err(SchedulerError::TaskPanicked(task));
         }
