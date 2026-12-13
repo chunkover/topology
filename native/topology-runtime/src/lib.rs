@@ -16,6 +16,7 @@ mod resource;
 mod runtime_host;
 mod scheduler;
 mod task_graph;
+mod trace;
 
 pub use cancellation::CancellationToken;
 pub use chunk::{ChunkContext, ChunkId, ChunkLease, ChunkOwnershipError};
@@ -32,3 +33,4 @@ pub use resource::{Resource, ResourceAccessError, TaskContext};
 pub use runtime_host::{RuntimeHandle, RuntimeHost, RuntimeHostError, process_runtime_host};
 pub use scheduler::{ContextTask, DeterministicExecutor, Scheduler, SchedulerError};
 pub use task_graph::{AccessMode, ResourceId, TaskAccess, TaskGraph, TaskGraphError, TaskId};
+pub use trace::{SchedulerEventKind, SchedulerTraceEvent};
