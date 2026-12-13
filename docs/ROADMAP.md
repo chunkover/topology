@@ -17,7 +17,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add a Fabric 26.4 server-side entrypoint for server-level and chunk lifecycle events; compile it in CI.
 - [x] Add a declarative workload descriptor/registry with revision-coverage eligibility and deterministic-contract checks (metadata only; execution is not yet exposed).
 - [x] Define typed workload definitions, snapshot-provider captures, and result-typed compute contracts with revision-coverage eligibility (interfaces only; provider affinity and snapshot immutability are not yet enforced).
-- [ ] Implement metadata discovery, dependency validation, lifecycle, and diagnostics.
+- [x] Implement per-server MOD workload-definition registration, callback lifecycle, and `/topology workloads` diagnostics (metadata discovery only).
+- [ ] Add workload dependency declarations and deterministic dependency validation.
 - [ ] Add ASM transformation infrastructure with transformation tests.
 - [ ] Launch an unmodified client and dedicated server through the development environment.
 - [ ] Build explicit compatibility-level conformance tests for the initial Fabric target.
@@ -50,7 +51,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [ ] Extend ownership enforcement to Minecraft state adapters and eliminate unsafe alternate aliases.
 - [x] Add a bounded JVM-side detached workload coordinator with owner-thread capture/publication and revision revalidation.
 - [x] Connect the coordinator to Fabric END_SERVER_TICK and route the opt-in chunk-summary diagnostic through a typed workload definition and the existing scheduler-backed Rust ABI.
-- [ ] Add registry-backed workload discovery, audited MOD provider registration, lifecycle-scoped automatic scheduling, and cancellation propagation.
+- [x] Add per-server registry-backed MOD definition registration and discovery (metadata only; no provider execution).
+- [ ] Add audited MOD provider execution, lifecycle-scoped automatic scheduling, dependency validation, and cancellation propagation.
 - [ ] Bind registered workload descriptors to audited immutable snapshot providers, bounded native submission, cancellation propagation, and typed result publication.
 - [ ] Evaluate Rayon for isolated data-parallel kernels.
 
