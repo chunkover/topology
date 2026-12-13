@@ -56,8 +56,12 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add native chunk cancellation/epoch validation plus JVM load-generation validation to reject results after unload/reload.
 - [x] Add a reusable owner-thread commit gate that validates generation and exact block-state snapshot before invoking a publication action; reject calls from non-owner threads.
 - [x] Add workload-scoped revision component requirements and reject commit attempts whose captured revision does not cover every required state domain.
-- [ ] Audit exact Minecraft 26.4 mutation paths per revision component; do not treat chunk lifecycle events or a generic event listener as complete mutation coverage.
-- [ ] Add concrete capture/validation providers and mutation-path fixtures for one component at a time, starting with block entities and fluids.
+- [x] Audit Fabric 0.169.3+26.4 block-entity lifecycle event implementation and document its exact insertion/removal scope and gaps.
+- [x] Track block-entity insertion/removal lifecycle epochs for currently loaded chunks; do not promote this to internal block-entity data coverage.
+- [ ] Capture and revalidate a bounded block-entity membership snapshot against the lifecycle epoch.
+- [ ] Audit Minecraft 26.4 BlockEntity dirty-marking and persistence/update paths; add narrowly scoped internal-data invalidation only where exact method coverage is verified.
+- [ ] Add fixtures for vanilla and MOD block-entity replacement, NBT load/save, dirty marking, and direct field mutation limitations.
+- [ ] Audit fluid-state mutation paths after the block-entity membership/content contract is established.
 - [ ] Extend the gate into a world-state commit protocol with explicit mutation contracts and atomic owner-thread application, only after the required component coverage is demonstrated.
 - [x] Add ABI integration coverage for scheduler-backed compute on a loaded chunk and rejection after unload.
 - [x] Add unit tests for exact snapshot revision matching, generation mismatch, changed block-state IDs, length mismatch, owner-thread affinity, stale-action suppression, generation changes across snapshot reads, and commit failure propagation.
