@@ -33,7 +33,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - Implement bounded admission, cancellation, lifecycle, metrics, and backpressure.
 - [x] Add declared resource access sets and deterministic conflict-aware execution waves.
 - [x] Add a deterministic single-threaded reference executor for tests and debugging.
-- Add runtime-enforced resource ownership.
+- [x] Add an opt-in capability-checked Resource<T> API for context-aware graph tasks.
+- Extend ownership enforcement to Minecraft state adapters and eliminate unsafe alternate aliases.
 - Evaluate Rayon for isolated data-parallel kernels.
 
 ## Phase 4 — First safe parallel workloads
