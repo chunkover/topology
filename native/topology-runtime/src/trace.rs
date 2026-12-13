@@ -24,11 +24,15 @@ pub struct SchedulerTraceEvent {
 }
 
 /// Bounded FIFO event history. Oldest records are evicted when capacity is reached.
+struct TraceState {
+    next_sequence: u64,
+    events: VecDeque<SchedulerTraceEvent>,
+}
+
 pub(crate) struct SchedulerTrace {
     origin: Instant,
     capacity: usize,
-    next_sequence: u64,
-    events: Mutex<VecDeque<SchedulerTraceEvent>>,
+    state: Mutex<TraceState>,
 }
 
 impl SchedulerTrace {
@@ -36,8 +40,10 @@ impl SchedulerTrace {
         Self {
             origin: Instant::now(),
             capacity,
-            next_sequence: 0,
-            events: Mutex::new(VecDeque::with_capacity(capacity)),
+            state: Mutex::new(TraceState {
+                next_sequence: 0,
+                events: VecDeque::with_capacity(capacity),
+            }),
         }
     }
 
@@ -49,14 +55,14 @@ impl SchedulerTrace {
     ) -> u64 {
         let timestamp_ns = u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX);
         let queue_wait_ns = dispatched_at_ns.map(|dispatched| timestamp_ns.saturating_sub(dispatched));
-        let mut events = self.events.lock().expect("scheduler trace mutex poisoned");
-        let sequence = self.next_sequence;
-        self.next_sequence = self.next_sequence.wrapping_add(1);
+        let mut state = self.state.lock().expect("scheduler trace mutex poisoned");
+        let sequence = state.next_sequence;
+        state.next_sequence = state.next_sequence.wrapping_add(1);
         if self.capacity > 0 {
-            if events.len() == self.capacity {
-                events.pop_front();
+            if state.events.len() == self.capacity {
+                state.events.pop_front();
             }
-            events.push_back(SchedulerTraceEvent {
+            state.events.push_back(SchedulerTraceEvent {
                 sequence,
                 task_index,
                 kind,
@@ -68,9 +74,10 @@ impl SchedulerTrace {
     }
 
     pub(crate) fn snapshot(&self) -> Vec<SchedulerTraceEvent> {
-        self.events
+        self.state
             .lock()
             .expect("scheduler trace mutex poisoned")
+            .events
             .iter()
             .copied()
             .collect()
