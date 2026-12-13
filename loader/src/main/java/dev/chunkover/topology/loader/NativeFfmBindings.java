@@ -19,6 +19,7 @@ public final class NativeFfmBindings implements AutoCloseable {
     private final Arena arena;
     private final MethodHandle abiVersion;
     private final MethodHandle chunkSummarize;
+    private final MethodHandle chunkSummarizeScheduled;
     private final MethodHandle create;
     private final MethodHandle worldCreate;
     private final MethodHandle dimensionCreate;
@@ -41,6 +42,11 @@ public final class NativeFfmBindings implements AutoCloseable {
                     FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
                             ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
                             ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
+            this.chunkSummarizeScheduled = bind(linker, symbols, "topology_chunk_summarize_scheduled",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG,
+                            ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS,
+                            ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+                            ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
             this.create = bind(linker, symbols, "topology_runtime_create",
                     FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT));
             this.worldCreate = bind(linker, symbols, "topology_world_create",
@@ -169,6 +175,63 @@ public final class NativeFfmBindings implements AutoCloseable {
             if (failure instanceof Error error) throw error;
             throw propagate("failed to summarize chunk snapshot", failure);
         }
+    }
+
+    /**
+     * Runs a copied chunk snapshot through the persistent native scheduler.
+     * The native chunk context rejects work invalidated by unload/epoch advance.
+     */
+    public ChunkColumnSummary[] summarizeChunkScheduled(
+            long runtime, long dimension, int chunkX, int chunkZ,
+            int[] blockStateIds, int width, int depth, int height, int minY
+    ) {
+        checkOpen();
+        if (blockStateIds == null) throw new IllegalArgumentException("blockStateIds must not be null");
+        if (runtime == 0 || dimension == 0) throw new IllegalArgumentException("runtime and dimension handles must be non-zero");
+        if (width <= 0 || depth <= 0 || height <= 0) throw new IllegalArgumentException("snapshot dimensions must be positive");
+        long expected = (long) width * depth * height;
+        long columns = (long) width * depth;
+        if (expected > 131_072L || expected != blockStateIds.length || columns > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("snapshot dimensions or block count are invalid");
+        }
+
+        try (Arena callArena = Arena.ofConfined()) {
+            MemorySegment input = callArena.allocate((long) blockStateIds.length * Integer.BYTES, Integer.BYTES);
+            MemorySegment.copy(blockStateIds, 0, input, ValueLayout.JAVA_INT, 0L, blockStateIds.length);
+            MemorySegment output = callArena.allocate(columns * 16L, 8);
+            int status = (int) chunkSummarizeScheduled.invokeExact(
+                    runtime, dimension, chunkX, chunkZ, input, blockStateIds.length,
+                    width, depth, height, minY, output, (int) columns
+            );
+            if (status != 0) {
+                throw new NativeRuntimeStatusException("scheduled chunk summarize", status);
+            }
+            return readSummaries(output, (int) columns);
+        } catch (Throwable failure) {
+            if (failure instanceof RuntimeException runtimeException) throw runtimeException;
+            if (failure instanceof Error error) throw error;
+            throw propagate("failed to schedule chunk snapshot", failure);
+        }
+    }
+
+    private static ChunkColumnSummary[] readSummaries(MemorySegment output, int columns) {
+        ChunkColumnSummary[] summaries = new ChunkColumnSummary[columns];
+        for (int i = 0; i < summaries.length; i++) {
+            long offset = (long) i * 16L;
+            short x = output.get(ValueLayout.JAVA_SHORT, offset);
+            short z = output.get(ValueLayout.JAVA_SHORT, offset + 2);
+            int topY = output.get(ValueLayout.JAVA_INT, offset + 4);
+            int hasTop = output.get(ValueLayout.JAVA_INT, offset + 8);
+            int nonAir = output.get(ValueLayout.JAVA_INT, offset + 12);
+            if (hasTop != 0 && hasTop != 1) {
+                throw new IllegalStateException("native ABI returned invalid has_top flag: " + hasTop);
+            }
+            summaries[i] = new ChunkColumnSummary(
+                    Short.toUnsignedInt(x), Short.toUnsignedInt(z),
+                    hasTop == 1, topY, Integer.toUnsignedLong(nonAir)
+            );
+        }
+        return summaries;
     }
 
     public record ChunkColumnSummary(
