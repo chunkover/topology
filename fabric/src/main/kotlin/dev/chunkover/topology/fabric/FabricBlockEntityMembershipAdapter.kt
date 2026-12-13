@@ -2,6 +2,7 @@ package dev.chunkover.topology.fabric
 
 import dev.chunkover.topology.loader.BlockEntityLifecycleEpochTracker
 import dev.chunkover.topology.loader.BlockEntityMembershipRevision
+import dev.chunkover.topology.loader.IdentityBlockEntityMembershipValue
 import dev.chunkover.topology.loader.BlockEntityMembershipValue
 import dev.chunkover.topology.loader.BlockEntityPosition
 import net.minecraft.nbt.CompoundTag
@@ -14,10 +15,11 @@ import net.minecraft.world.level.chunk.LevelChunk
  *
  * This deliberately does not call LevelChunk.getBlockEntity(), because that
  * promotes pending data into a live object and changes the state being observed.
- * Both live and pending entries are represented by owned CompoundTag snapshots:
- * live instances are serialized with full metadata on the server thread, while
- * pending entries are copied directly. This detects persisted NBT changes, but
- * does not cover transient in-memory fields omitted by BlockEntity serialization.
+ * Live instances are represented by strict object identity; their save hooks are
+ * never invoked during observation. Pending entries are represented by owned
+ * copies of their already-persisted NBT. The lifecycle epoch (including observed
+ * setChanged calls) invalidates live entries conservatively, but this is not a
+ * complete snapshot of mutable Block Entity data.
  */
 internal object FabricBlockEntityMembershipAdapter {
     /**
@@ -90,7 +92,7 @@ internal object FabricBlockEntityMembershipAdapter {
             val key = BlockEntityPosition(position.x, position.y, position.z)
             val live = liveEntities[position]
             val value = if (live != null) {
-                PersistedBlockEntityNbtValue(live.saveWithFullMetadata(level.registryAccess()))
+                IdentityBlockEntityMembershipValue(live)
             } else {
                 val pending = chunk.getBlockEntityNbt(position)
                     ?: error("Block entity position $position has neither a live instance nor pending NBT")
