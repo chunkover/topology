@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
-use crate::LifecycleError;
+use crate::{ChunkContext, ChunkLease, ChunkOwnershipError, LifecycleError};
 
 static NEXT_REGION_OWNER_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -87,6 +88,39 @@ impl RegionId {
     }
 }
 
+
+/// Errors returned by region-scoped chunk ownership operations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegionOwnershipError {
+    Closed,
+    ForeignDimension,
+    OutsideRegion,
+    WrongOwner,
+    Poisoned,
+    Chunk(ChunkOwnershipError),
+}
+
+impl std::fmt::Display for RegionOwnershipError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Closed => formatter.write_str("region is closed"),
+            Self::ForeignDimension => formatter.write_str("chunk belongs to another dimension"),
+            Self::OutsideRegion => formatter.write_str("chunk does not belong to this region"),
+            Self::WrongOwner => formatter.write_str("chunk lease is not owned by this region"),
+            Self::Poisoned => formatter.write_str("region ownership gate was poisoned"),
+            Self::Chunk(error) => write!(formatter, "chunk ownership operation failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for RegionOwnershipError {}
+
+impl From<ChunkOwnershipError> for RegionOwnershipError {
+    fn from(error: ChunkOwnershipError) -> Self {
+        Self::Chunk(error)
+    }
+}
+
 /// Runtime identity and lifecycle for one active spatial region.
 ///
 /// A region exists while at least one chunk in its partition is registered.
@@ -98,7 +132,7 @@ pub struct RegionContext {
     owner_id: u64,
     loaded_chunks: AtomicUsize,
     closed: AtomicBool,
-}
+    ownership_gate: Mutex<()>,
 
 impl RegionContext {
     pub(crate) fn new(
@@ -123,6 +157,7 @@ impl RegionContext {
             owner_id,
             loaded_chunks: AtomicUsize::new(0),
             closed: AtomicBool::new(false),
+            ownership_gate: Mutex::new(()),
         })
     }
 
@@ -152,6 +187,57 @@ impl RegionContext {
         self.closed.load(Ordering::Acquire)
     }
 
+    /// Acquires exclusive ownership of a chunk assigned to this region.
+    ///
+    /// The returned lease uses this region's stable owner identifier. The
+    /// dimension registry must remain the canonical source of chunk contexts.
+    pub fn acquire_chunk(
+        &self,
+        chunk: &ChunkContext,
+    ) -> Result<ChunkLease, RegionOwnershipError> {
+        let _gate = self
+            .ownership_gate
+            .lock()
+            .map_err(|_| RegionOwnershipError::Poisoned)?;
+        self.validate_chunk(chunk)?;
+        if self.is_closed() {
+            return Err(RegionOwnershipError::Closed);
+        }
+        Ok(chunk.acquire_ownership(self.owner_id)?)
+    }
+
+    /// Releases a chunk lease previously issued by this region.
+    pub fn release_chunk(
+        &self,
+        chunk: &ChunkContext,
+        lease: &ChunkLease,
+    ) -> Result<(), RegionOwnershipError> {
+        let _gate = self
+            .ownership_gate
+            .lock()
+            .map_err(|_| RegionOwnershipError::Poisoned)?;
+        self.validate_chunk(chunk)?;
+        if self.is_closed() {
+            return Err(RegionOwnershipError::Closed);
+        }
+        if lease.owner() != self.owner_id {
+            return Err(RegionOwnershipError::WrongOwner);
+        }
+        chunk.release_ownership(lease)?;
+        Ok(())
+    }
+
+    fn validate_chunk(&self, chunk: &ChunkContext) -> Result<(), RegionOwnershipError> {
+        if chunk.id().dimension_id() != self.id.dimension_id {
+            return Err(RegionOwnershipError::ForeignDimension);
+        }
+        let coordinates = self.layout.region_coordinates(chunk.id().x(), chunk.id().z());
+        if coordinates != (self.id.x, self.id.z) {
+            return Err(RegionOwnershipError::OutsideRegion);
+        }
+        Ok(())
+    }
+
     pub(crate) fn add_chunk(&self) {
         self.loaded_chunks.fetch_add(1, Ordering::AcqRel);
     }
@@ -161,6 +247,10 @@ impl RegionContext {
     }
 
     pub(crate) fn close(&self) {
-        self.closed.store(true, Ordering::Release);
+        if let Ok(_gate) = self.ownership_gate.lock() {
+            self.closed.store(true, Ordering::Release);
+        } else {
+            self.closed.store(true, Ordering::Release);
+        }
     }
 }
