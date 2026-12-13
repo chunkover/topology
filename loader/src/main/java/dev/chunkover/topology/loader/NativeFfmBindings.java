@@ -19,6 +19,12 @@ public final class NativeFfmBindings implements AutoCloseable {
     private final Arena arena;
     private final MethodHandle abiVersion;
     private final MethodHandle create;
+    private final MethodHandle worldCreate;
+    private final MethodHandle dimensionCreate;
+    private final MethodHandle chunkLoad;
+    private final MethodHandle chunkUnload;
+    private final MethodHandle dimensionDestroy;
+    private final MethodHandle worldDestroy;
     private final MethodHandle cancel;
     private final MethodHandle destroy;
     private boolean closed;
@@ -32,6 +38,18 @@ public final class NativeFfmBindings implements AutoCloseable {
                     FunctionDescriptor.of(ValueLayout.JAVA_INT));
             this.create = bind(linker, symbols, "topology_runtime_create",
                     FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT));
+            this.worldCreate = bind(linker, symbols, "topology_world_create",
+                    FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG));
+            this.dimensionCreate = bind(linker, symbols, "topology_dimension_create",
+                    FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG));
+            this.chunkLoad = bind(linker, symbols, "topology_chunk_load",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
+            this.chunkUnload = bind(linker, symbols, "topology_chunk_unload",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT));
+            this.dimensionDestroy = bind(linker, symbols, "topology_dimension_destroy",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG));
+            this.worldDestroy = bind(linker, symbols, "topology_world_destroy",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG));
             this.cancel = bind(linker, symbols, "topology_runtime_cancel",
                     FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.JAVA_LONG));
             this.destroy = bind(linker, symbols, "topology_runtime_destroy",
@@ -58,6 +76,42 @@ public final class NativeFfmBindings implements AutoCloseable {
         } catch (Throwable failure) {
             throw propagate("failed to create Topology runtime", failure);
         }
+    }
+
+    public synchronized long createWorld(long runtime) {
+        checkOpen();
+        try { return (long) worldCreate.invokeExact(runtime); }
+        catch (Throwable failure) { throw propagate("failed to create Topology world", failure); }
+    }
+
+    public synchronized long createDimension(long runtime, long world) {
+        checkOpen();
+        try { return (long) dimensionCreate.invokeExact(runtime, world); }
+        catch (Throwable failure) { throw propagate("failed to create Topology dimension", failure); }
+    }
+
+    public synchronized int loadChunk(long runtime, long dimension, int x, int z) {
+        checkOpen();
+        try { return (int) chunkLoad.invokeExact(runtime, dimension, x, z); }
+        catch (Throwable failure) { throw propagate("failed to load Topology chunk", failure); }
+    }
+
+    public synchronized int unloadChunk(long runtime, long dimension, int x, int z) {
+        checkOpen();
+        try { return (int) chunkUnload.invokeExact(runtime, dimension, x, z); }
+        catch (Throwable failure) { throw propagate("failed to unload Topology chunk", failure); }
+    }
+
+    public synchronized int destroyDimension(long runtime, long world, long dimension) {
+        checkOpen();
+        try { return (int) dimensionDestroy.invokeExact(runtime, world, dimension); }
+        catch (Throwable failure) { throw propagate("failed to destroy Topology dimension", failure); }
+    }
+
+    public synchronized int destroyWorld(long runtime, long world) {
+        checkOpen();
+        try { return (int) worldDestroy.invokeExact(runtime, world); }
+        catch (Throwable failure) { throw propagate("failed to destroy Topology world", failure); }
     }
 
     public synchronized int cancel(long handle) {
