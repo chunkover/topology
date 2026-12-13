@@ -85,13 +85,23 @@ It must be a positive integer. If omitted, Topology chooses a default based on t
 
 If the native library path is missing or initialization fails, Topology logs the reason and disables native integration for that process. Minecraft may still start, but the native command will not be available.
 
-## 5. Run the current prototype
+## 5. Check the runtime and run the current prototype
 
-Start the Fabric instance and enter a world or connect to a local test server. Stand in a loaded chunk and run:
+Start the Fabric instance and enter a world or connect to a local test server. Topology initializes its native runtime when the server loads its first level and keeps it alive until server shutdown. Check it with:
+
+```mcfunction
+/topology status
+```
+
+The status command reports whether the runtime is active, the native scheduler worker count, tracked dimensions/chunks, and bridge queue activity. This confirms that the runtime is resident; it does not mean Minecraft workloads are automatically being parallelized.
+
+Stand in a loaded chunk and run the manual diagnostic workload:
 
 ```mcfunction
 /topology analyze-chunk
 ```
+
+The command runs once per invocation; it is not a persistent toggle. The native runtime itself remains initialized between invocations and is shut down with the server.
 
 The command:
 
