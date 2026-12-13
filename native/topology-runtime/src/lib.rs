@@ -4,10 +4,12 @@
 //! executor for independent, caller-owned tasks. It does not access Minecraft
 //! objects or make arbitrary game callbacks safe for concurrent execution.
 
+mod cancellation;
 mod resource;
 mod scheduler;
 mod task_graph;
 
+pub use cancellation::CancellationToken;
 pub use resource::{Resource, ResourceAccessError, TaskContext};
 pub use scheduler::{ContextTask, DeterministicExecutor, Scheduler, SchedulerError};
 pub use task_graph::{AccessMode, ResourceId, TaskAccess, TaskGraph, TaskGraphError, TaskId};
