@@ -327,6 +327,7 @@ impl Scheduler {
                 let task_trace = Arc::clone(&trace);
                 self.pool.spawn(move || {
                     let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let worker_index = rayon::current_thread_index();
                         task_trace.record(
                             id.index(),
                             SchedulerEventKind::Started,
@@ -336,10 +337,18 @@ impl Scheduler {
                     }))
                     .is_ok()
                     {
-                        task_trace.record(id.index(), SchedulerEventKind::Completed, None);
+                        task_trace.record_on_worker(
+                            id.index(),
+                            rayon::current_thread_index(),
+                            SchedulerEventKind::Completed,
+                        );
                         DynamicEvent::Completed(id)
                     } else {
-                        task_trace.record(id.index(), SchedulerEventKind::Panicked, None);
+                        task_trace.record_on_worker(
+                            id.index(),
+                            rayon::current_thread_index(),
+                            SchedulerEventKind::Panicked,
+                        );
                         DynamicEvent::Panicked(id)
                     };
                     let _ = events.send(event);
