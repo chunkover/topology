@@ -9,6 +9,11 @@ impl TaskId {
     pub const fn index(self) -> usize {
         self.0
     }
+
+    #[must_use]
+    pub(crate) const fn from_index(index: usize) -> Self {
+        Self(index)
+    }
 }
 
 /// Opaque identifier for a resource accessed by a task.
