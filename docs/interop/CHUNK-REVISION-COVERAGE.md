@@ -23,6 +23,12 @@ A workload must declare all revision components it depends on. The commit gate r
 
 The current block-state capture uses the Minecraft chunk's block-state access path and copies primitive raw IDs. It does not retain a live chunk reference in native code.
 
+## Composite revision tokens
+
+`CompositeChunkRevision` groups the authoritative `ChunkSnapshotRevision` with zero or more supplemental invalidation predicates. The commit protocol evaluates these predicates in the same owner-thread validation window as the base block-state snapshot. A false predicate rejects publication as `STALE`; a thrown exception aborts the attempt and is propagated without running the operation.
+
+The composite's coverage is exactly the base token's coverage. Supplemental predicates cannot add components, satisfy `BLOCK_ENTITIES`, or make an unsupported workload eligible. This is intentionally a composition mechanism for conservative invalidation checks, not yet a general multi-provider revision bundle. A future provider must supply its own immutable token, audited write coverage, deterministic revalidation, and tests before it can contribute coverage.
+
 ## Block-entity lifecycle audit (Minecraft 26.4 / Fabric API 0.169.3+26.4)
 
 The pinned Fabric API source provides `ServerBlockEntityEvents.BLOCK_ENTITY_LOAD` and `BLOCK_ENTITY_UNLOAD`. The event interface explicitly says load fires after the entity is in the level but its data may not yet be loaded; unload fires while it is still present. In the Fabric implementation, the server `LevelChunk` mixin fires load after a changed map insertion and unload around replacement/removal paths. The lifecycle implementation also emits unload notifications for block entities remaining in chunks during chunk and level unload.
