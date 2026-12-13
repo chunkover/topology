@@ -168,9 +168,29 @@ task closure, world state, mod data, or arbitrary payload. Snapshot order is
 sequence order. Trace collection is currently always enabled for dynamic graph
 execution across the dynamic graph APIs, including cancellable and
 context-aware variants; the fixed bound limits retained memory, but
-instrumentation overhead has not yet been benchmarked. The trace does not yet
-capture worker identity/idle spans, cancellation transitions, dependency-edge
-origin (explicit versus access-conflict), or non-dynamic executor task events.
+instrumentation overhead has not yet been benchmarked. Worker indices are now attached to execution-phase events; the trace does not
+capture idle spans, cancellation transitions, dependency-edge origin (explicit
+versus access-conflict), or non-dynamic executor task events.
+
+## Per-worker execution timeline
+
+`Scheduler::worker_metrics()` returns one `WorkerMetricsSnapshot` per
+configured Rayon worker. Each snapshot reports task starts, successful
+completions, panics, current/peak active tasks, cumulative task execution time,
+and maximum task execution time. The aggregate `Scheduler::metrics()` remains
+available for whole-pool totals.
+
+Dynamic trace events for `Started`, `Completed`, and `Panicked` include
+`worker_index`, allowing task intervals to be grouped by Rayon worker.
+`Started` events retain their dispatch-to-start queue-wait measurement.
+Worker indices are Rayon pool-local indices, not stable operating-system thread
+identities and must not be persisted as cross-run identities.
+
+This is task execution accounting, not a complete worker idle/busy timeline.
+Rayon does not expose a stable idle-transition callback through this API, so
+idle spans, time-weighted utilization, OS CPU time, and worker migration
+analysis are not currently reported. The metrics are cumulative snapshots and
+are read independently; a snapshot during concurrent execution is approximate.
 
 ## Region scheduling
 
