@@ -24,7 +24,7 @@ public class IdentityBlockEntityMembershipValue(
  * an immutable identity or content snapshot. It does not claim that arbitrary
  * internal BlockEntity fields are covered.
  */
-public class BlockEntityMembershipRevision internal constructor(
+public class BlockEntityMembershipRevision(
     public val generation: Long,
     members: Map<BlockEntityPosition, BlockEntityMembershipValue>,
 ) {
