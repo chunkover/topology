@@ -5,6 +5,9 @@
   "name": "Topology",
   "description": "A parallel runtime foundation for Minecraft Java Edition.",
   "environment": "*",
+  "mixins": [
+    "topology.mixins.json"
+  ],
   "entrypoints": {
     "main": [
       "dev.chunkover.topology.fabric.TopologyFabricEntrypoint"
