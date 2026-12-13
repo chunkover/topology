@@ -74,3 +74,13 @@ jobs:
         run: cargo build --release -p topology-abi
       - name: Validate loader and Fabric 26.4 integration
         run: gradle test :fabric:compileKotlin :fabric:processResources :fabric:compileGametestJava :fabric:processGametestResources :fabric:jar
+      - name: Verify packaged Mixin registration
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact="$(find fabric/build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' | head -n 1)"
+          test -n "$artifact"
+          jar tf "$artifact" | grep -Fx 'topology.mixins.json'
+          jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/fabric/mixin/BlockEntityDirtyMarkMixin.class'
+          unzip -p "$artifact" fabric.mod.json | grep -F 'topology.mixins.json'
+          unzip -p "$artifact" topology.mixins.json | grep -F 'BlockEntityDirtyMarkMixin'
