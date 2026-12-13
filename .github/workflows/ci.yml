@@ -43,5 +43,5 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build native ABI library for FFM integration tests
         run: cargo build --release -p topology-abi
-      - name: Validate
-        run: gradle test
+      - name: Validate loader and Fabric 26.4 integration
+        run: gradle test :fabric:compileKotlin :fabric:processResources :fabric:jar
