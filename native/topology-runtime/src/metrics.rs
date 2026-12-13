@@ -127,8 +127,10 @@ impl SchedulerMetrics {
         if let Some(worker) = worker_index.and_then(|index| self.workers.get(index)) {
             worker.finish_task(elapsed_ns, panicked);
         }
-        self.total_task_time_ns.fetch_add(elapsed_ns, Ordering::Relaxed);
-        self.max_task_time_ns.fetch_max(elapsed_ns, Ordering::Relaxed);
+        self.total_task_time_ns
+            .fetch_add(elapsed_ns, Ordering::Relaxed);
+        self.max_task_time_ns
+            .fetch_max(elapsed_ns, Ordering::Relaxed);
         if panicked {
             self.tasks_panicked.fetch_add(1, Ordering::Relaxed);
         } else {
