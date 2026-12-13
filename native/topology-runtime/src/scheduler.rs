@@ -180,7 +180,6 @@ impl Scheduler {
         };
 
         submit_ready(&mut ready, &mut tasks, &mut active);
-        drop(event_tx);
 
         while active > 0 {
             match event_rx.recv() {
