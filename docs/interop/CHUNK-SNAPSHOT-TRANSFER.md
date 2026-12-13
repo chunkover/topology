@@ -1,6 +1,6 @@
 # Chunk snapshot transfer boundary
 
-**Status:** Experimental ABI v4 bulk transfer and scheduler-backed compute are implemented. Fabric captures live chunk snapshots on the server thread, dispatches FFM from a bounded background executor, and rejects results invalidated by chunk unload/reload. CI passes. General world-state mutation/commit is not implemented.
+**Status:** Experimental ABI v4 bulk transfer and scheduler-backed compute are implemented. Fabric captures live chunk snapshots on the server thread, dispatches FFM from a bounded background executor, and rejects results invalidated by chunk unload/reload or any block-state ID change detected by an exact owner-thread snapshot comparison. CI passes. General world-state mutation/commit is not implemented.
 
 ## Decision
 
@@ -74,17 +74,18 @@ The command is deliberately manual: it does not scan chunks on load or add work 
 
 The native runtime resolves the currently loaded chunk context and captures its epoch when the task graph is admitted. The chunk's cancellation token is linked to dimension/world lifecycle cancellation. Unload advances the epoch and cancels the token; the task publishes its result only through `TaskContext::commit_if_current`. A missing chunk or stale/cancelled computation returns an ABI status instead of a successful result.
 
-On the JVM side, the Fabric adapter tracks only currently loaded chunk coordinates using a monotonic generation sequence. It captures that generation with the snapshot and compares it again when the background computation completes. Unload removes the current generation; a reload receives a different sequence value. Results from the previous lifecycle are therefore discarded before a completion message is posted to the server thread.
+On the JVM side, the Fabric adapter tracks only currently loaded chunk coordinates using a monotonic generation sequence. It creates a `ChunkSnapshotRevision` token from the generation and the exact submitted block-state ID array. When native computation succeeds, completion is posted to the server thread. Before publishing the result, the adapter first checks that the generation is still current, then recaptures the full chunk block-state array on the server thread and compares every ID with the submitted snapshot. Unload removes the current generation; a reload receives a different sequence value. A changed block state or lifecycle therefore causes the result to be discarded.
 
-The current command remains read-only. The result notification is marshalled back to the Minecraft server thread, but there is no general world-state mutation/commit path yet. Native code never receives a Minecraft object. Before adding any mutating workload, Topology must add snapshot revision validation for arbitrary vanilla/mod block changes and perform all mutations on the owning Minecraft thread.
+The current command remains read-only. The exact block-state comparison is a publication gate, not a general mutation commit protocol: it validates block-state IDs only and does not cover block entities, entities, biomes, lighting, scheduled ticks, or other mod-owned state. It also requires a second full chunk scan on the server thread, so it is a correctness-first manual integration step rather than a performance optimization. Native code never receives a Minecraft object. Before adding any mutating workload, Topology must define complete per-workload revision coverage and perform all mutations on the owning Minecraft thread.
 
 ## Validation gates
 
 - Rust tests for pointer validation, alignment, undersized output, dimension overflow, and exact input length.
 - JVM FFM integration test with a known synthetic snapshot and expected ordered summaries (implemented; CI passing).
 - Scheduler-backed ABI/FFM test against a registered chunk context, including rejection after unload (implemented; CI passing).
+- JVM unit tests for snapshot revision matching, load-generation mismatch, changed block-state IDs, and changed snapshot length (implemented; CI pending).
 - Empty and maximum-size input boundary tests.
 - Verify the native function retains no caller pointer after return.
 - Run Rust format/tests/Clippy and Java 25 FFM integration tests (passing in CI run 49082906974).
-- Add deterministic unload/reload-during-compute race tests.
+- Add deterministic unload/reload-during-compute race tests and a live Fabric server test for owner-thread revalidation.
 - The live Fabric extraction path is compiled in CI; a dedicated/integrated server launch and in-game command run remain required before claiming runtime validation.
