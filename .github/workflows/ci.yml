@@ -25,6 +25,8 @@ jobs:
         run: cargo test --workspace --all-targets
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Build native ABI library
+        run: cargo build --release -p topology-abi
 
   kotlin:
     name: Kotlin / Gradle
