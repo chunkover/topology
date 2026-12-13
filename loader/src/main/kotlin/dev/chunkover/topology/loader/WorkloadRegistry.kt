@@ -93,6 +93,7 @@ public class WorkloadRegistration<C : Any, S : Any, R : Any> internal constructo
  */
 public class WorkloadRegistry : AutoCloseable {
     private val descriptors = linkedMapOf<String, WorkloadDescriptor>()
+    private val definitions = linkedMapOf<String, WorkloadDefinition<*, *, *>>()
     private var closed = false
 
     /** Registers a descriptor without attaching executable provider/computer callbacks. */
@@ -114,6 +115,7 @@ public class WorkloadRegistry : AutoCloseable {
     ): WorkloadRegistration<C, S, R> {
         check(!closed) { "workload registry is closed" }
         registerDescriptor(definition.descriptor)
+        definitions[definition.descriptor.id] = definition
         return WorkloadRegistration(definition, Registration(this, definition.descriptor.id))
     }
 
@@ -130,6 +132,14 @@ public class WorkloadRegistry : AutoCloseable {
 
     @Synchronized
     public fun snapshot(): List<WorkloadDescriptor> = descriptors.values.toList()
+
+    /** Returns a registered definition with its generic types preserved as an opaque discovery value. */
+    @Synchronized
+    public fun findDefinition(id: String): WorkloadDefinition<*, *, *>? = definitions[id]
+
+    /** Returns definitions in registration order for diagnostics and future planner integration. */
+    @Synchronized
+    public fun definitionsSnapshot(): List<WorkloadDefinition<*, *, *>> = definitions.values.toList()
 
     @Synchronized
     public fun evaluate(
@@ -149,12 +159,16 @@ public class WorkloadRegistry : AutoCloseable {
     @Synchronized
     override fun close() {
         descriptors.clear()
+        definitions.clear()
         closed = true
     }
 
     @Synchronized
     private fun unregister(id: String) {
-        if (!closed) descriptors.remove(id)
+        if (!closed) {
+            descriptors.remove(id)
+            definitions.remove(id)
+        }
     }
 
     private class Registration(
