@@ -1,6 +1,6 @@
 # Native runtime ABI contract (draft)
 
-**Status:** Experimental v1 implementation in Rust; JVM downcall binding is not implemented yet.  
+**Status:** Experimental v1 scalar control ABI implemented in Rust and connected through Java 25 FFM; lifecycle-event operations and stable ABI guarantees are not implemented.  
 **Scope:** The first in-process JVM-to-Rust control boundary only.  
 **Date:** 2026-12-13
 
@@ -8,7 +8,7 @@
 
 The first binding must prove that a JVM can load the native library, check compatibility, create an independent Rust Scheduler runtime, request cooperative cancellation, and destroy that runtime. It is not the Minecraft world API and must not move game objects or serialize per-task work.
 
-## Proposed v1 surface
+## Experimental v1 surface
 
 The initial ABI should remain scalar-only and avoid borrowed strings, buffers, callbacks, and pointers:
 
@@ -33,6 +33,10 @@ The Rust crate `topology-abi` exports these symbols:
 - `topology_runtime_destroy(handle: u64) -> i32`
 
 The ABI crate is isolated from `topology-runtime`, which retains the workspace-level `unsafe_code = forbid` policy. The exported signatures use fixed-width scalar values only. Every entry point contains Rust panics with `catch_unwind`; this assumes the library is built with unwinding enabled rather than `panic=abort`.
+
+The JVM side uses Java 25's finalized FFM API. `NativeFfmBindings` resolves the four symbols through a shared `Arena` and creates typed downcall MethodHandles. `NativeFfmRuntimeControl` decodes the packed create result, maps non-zero status values to `NativeRuntimeStatusException`, tracks handles created through that binding instance, and cancels/destroys remaining handles before closing the Arena. The current classpath-based test launch explicitly enables native access with `--enable-native-access=ALL-UNNAMED`.
+
+The lifecycle-capable `NativeRuntimeApi` remains a separate interface because the scalar ABI does not yet contain world/dimension/chunk event functions. Do not route lifecycle events to no-op implementations or claim that the current FFM control API is a complete Minecraft bridge.
 
 ## Status model
 
@@ -62,15 +66,11 @@ No Rust panic may unwind across an extern C boundary. Every exported operation m
 
 On the JVM side, status values become typed exceptions or explicit results. Do not rely on native crashes or platform-specific error strings for control flow.
 
-## Safety and implementation gate
+## Safety and implementation decision
 
-The workspace currently sets unsafe_code = forbid. Exported native symbols and pointer-based FFM/JNI adapters must not be added by silently relaxing that policy. Before implementation, choose and document one of:
+The project selected a narrowly isolated `topology-abi` crate for exported C symbols. The core `topology-runtime` crate retains `unsafe_code = forbid`; the ABI crate uses fixed-width scalar signatures and does not accept pointers or expose native memory. This is an experimental boundary, not a blanket relaxation of the core runtime policy.
 
-1. a narrowly isolated ABI crate/module with an explicitly reviewed unsafe boundary and a deliberate lint-policy exception;
-2. a generated binding approach whose safety contract is understood and verified; or
-3. a different transport if the required Java baseline makes in-process FFM impractical.
-
-A scalar-only signature reduces memory-safety surface but does not remove the need to review symbol export, panic containment, calling convention, library loading, and platform packaging.
+Java 25 is the initial JVM baseline. FFM is preferred over JNI for the control boundary. The current Linux CI integration proves library loading and scalar downcalls; symbol packaging and runtime loading still need platform-specific validation on Windows and macOS. A scalar-only signature reduces memory-safety surface but does not remove the need to review symbol export, panic containment, calling convention, library loading, and packaging.
 
 ## Explicitly out of scope for v1
 
@@ -92,4 +92,4 @@ A scalar-only signature reduces memory-safety surface but does not remove the ne
 7. Verify no panic crosses the ABI and all errors map deterministically.
 8. Run Rust format, tests, Clippy, Kotlin tests, and native integration tests.
 
-The Rust scalar ABI now exists and has unit coverage, but until the JVM loading/downcall integration checks pass, NativeRuntimeApi remains an injectable contract rather than a production bridge.
+The Rust scalar ABI and Java 25 FFM control downcalls now exist and are exercised together in Linux CI. This is a working experimental control bridge, not yet a complete production Minecraft bridge: lifecycle events, cross-platform packaging, and game integration remain outstanding.
