@@ -1,12 +1,16 @@
 package dev.chunkover.topology.fabric
 
+import com.mojang.brigadier.Command
 import dev.chunkover.topology.loader.NativeFfmRuntimeControl
 import dev.chunkover.topology.loader.NativeRuntimeBridge
 import dev.chunkover.topology.loader.RuntimeLifecycle
 import net.fabricmc.api.ModInitializer
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
+import net.minecraft.commands.Commands
+import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.chunk.LevelChunk
@@ -29,6 +33,26 @@ public class TopologyFabricEntrypoint : ModInitializer {
         ServerChunkEvents.CHUNK_LOAD.register(::onChunkLoad)
         ServerChunkEvents.CHUNK_UNLOAD.register(::onChunkUnload)
         ServerLifecycleEvents.SERVER_STOPPED.register(::onServerStopped)
+        CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
+            dispatcher.register(
+                Commands.literal("topology")
+                    .then(Commands.literal("analyze-chunk").executes { context ->
+                        val player = context.source.playerOrException
+                        val level = player.level() as ServerLevel
+                        val chunk = level.getChunkAt(player.blockPosition())
+                        val state = stateFor(context.source.server) ?: return@executes 0
+                        val summaries = FabricChunkSnapshotAdapter.captureAndSummarize(level, chunk, state.compute)
+                        val nonAirBlocks = summaries.sumOf { it.nonAirBlocks }
+                        val highestBlockY = summaries.mapNotNull { it.topNonAirY }.maxOrNull()
+                        val highestText = highestBlockY?.toString() ?: "none"
+                        context.source.sendSuccess(
+                            { Component.literal("Topology processed chunk " + chunk.pos + ": " + nonAirBlocks + " non-air blocks; highest Y=" + highestText) },
+                            false,
+                        )
+                        Command.SINGLE_SUCCESS
+                    })
+            )
+        }
 
         LOGGER.info("Topology Fabric 26.4 lifecycle adapter initialized")
     }
@@ -111,7 +135,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             val bridge = NativeRuntimeBridge(nativeApi, workerCount, EXPECTED_ABI_VERSION)
             val lifecycle = RuntimeLifecycle(bridge)
             lifecycle.worldLoaded(SERVER_WORLD_ID)
-            val state = ServerState(lifecycle)
+            val state = ServerState(lifecycle, nativeApi)
             synchronized(states) {
                 states[server]?.let {
                     lifecycle.close()
@@ -146,6 +170,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
 
     private class ServerState(
         val lifecycle: RuntimeLifecycle,
+        val compute: NativeFfmRuntimeControl,
         val levels: MutableMap<String, MutableSet<Pair<Int, Int>>> = linkedMapOf(),
     )
 
