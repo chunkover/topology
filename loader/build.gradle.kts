@@ -15,6 +15,8 @@ val linuxNativeAbi = rootProject.layout.projectDirectory
     .asFile
 
 tasks.test {
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+
     // CI builds the Linux cdylib before running tests. Local JVM-only builds
     // can still run the unit suite without a native artifact.
     if (linuxNativeAbi.isFile) {
