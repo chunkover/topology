@@ -19,7 +19,7 @@ impl RuntimeHandle {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum RuntimeHostError {
     InvalidWorkerCount,
     UnknownHandle(RuntimeHandle),
@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn rejects_zero_workers_without_allocating_a_handle() {
         let host = RuntimeHost::new();
-        assert_eq!(host.create(0), Err(RuntimeHostError::InvalidWorkerCount));
+        assert!(matches!(host.create(0), Err(RuntimeHostError::InvalidWorkerCount)));
         assert_eq!(host.runtime_count().unwrap(), 0);
         let handle = host.create(1).unwrap();
         assert_eq!(handle.value(), 1);
