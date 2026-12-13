@@ -37,6 +37,16 @@ class NativeFfmRuntimeControlTest {
                 native.summarizeChunk(intArrayOf(1), width = 2, depth = 1, height = 1, minY = 0)
             }
 
+            assertFailsWith<NativeRuntimeStatusException> {
+                native.summarizeChunk(
+                    intArrayOf(1, 2),
+                    width = 1,
+                    depth = 1,
+                    height = 2,
+                    minY = Int.MAX_VALUE,
+                )
+            }
+
             val first = native.createRuntime(workerCount = 1)
             val second = native.createRuntime(workerCount = 2)
             assertNotEquals(first, second)
