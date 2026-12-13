@@ -40,6 +40,8 @@ impl WorkerMetrics {
             peak_active_tasks: self.peak_active_tasks.load(Ordering::Relaxed),
             total_task_time_ns: self.total_task_time_ns.load(Ordering::Relaxed),
             max_task_time_ns: self.max_task_time_ns.load(Ordering::Relaxed),
+            measurement_window_ns: 0,
+            busy_basis_points: 0,
         }
     }
 
