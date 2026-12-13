@@ -11,3 +11,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 topology-runtime = { path = "../topology-runtime" }
+
+[lints]
+workspace = true
