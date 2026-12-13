@@ -34,7 +34,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 ## Phase 3 — Scheduler, determinism, and observability foundation
 - [x] Add deterministic dependency graph, bounded Rayon execution, access sets, conflict-aware scheduling, and dynamic ready queue.
 - [x] Add capability-checked task contexts, cancellation, epochs, and lifecycle shutdown.
-- [ ] Add configurable admission/backpressure and scheduler telemetry.
+- [ ] Add configurable admission/backpressure.
+- [x] Add initial bounded aggregate task metrics for scheduler task counts, active/peak concurrency, and execution durations.
 - [ ] Add deterministic replay/trace support for scheduler decisions.
 - [ ] Define per-kernel determinism classes and numeric equivalence policies.
 - [ ] Add bounded metrics, trace retention, diagnostic export, and instrumentation-overhead benchmarks.
