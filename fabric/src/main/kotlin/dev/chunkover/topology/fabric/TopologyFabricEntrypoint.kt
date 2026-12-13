@@ -1,0 +1,154 @@
+package dev.chunkover.topology.fabric
+
+import dev.chunkover.topology.loader.NativeFfmRuntimeControl
+import dev.chunkover.topology.loader.NativeRuntimeBridge
+import dev.chunkover.topology.loader.RuntimeLifecycle
+import net.fabricmc.api.ModInitializer
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
+import net.minecraft.server.MinecraftServer
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.level.chunk.LevelChunk
+import java.nio.file.Path
+import java.util.IdentityHashMap
+import java.util.logging.Level
+import java.util.logging.Logger
+
+/**
+ * First concrete Minecraft adapter.
+ *
+ * This adapter forwards server-side lifecycle notifications only. It never
+ * retains Minecraft objects beyond the callback and does not schedule game
+ * mutations on native workers.
+ */
+public class TopologyFabricEntrypoint : ModInitializer {
+    override fun onInitialize() {
+        ServerLevelEvents.LOAD.register(::onLevelLoad)
+        ServerLevelEvents.UNLOAD.register(::onLevelUnload)
+        ServerChunkEvents.CHUNK_LOAD.register(::onChunkLoad)
+        ServerChunkEvents.CHUNK_UNLOAD.register(::onChunkUnload)
+        ServerLifecycleEvents.SERVER_STOPPED.register(::onServerStopped)
+
+        LOGGER.info("Topology Fabric 26.4 lifecycle adapter initialized")
+    }
+
+    private fun onLevelLoad(server: MinecraftServer, level: ServerLevel) {
+        val state = stateFor(server) ?: return
+        val dimensionId = dimensionId(level)
+        check(dimensionId !in state.levels) { "duplicate level load: $dimensionId" }
+        state.lifecycle.dimensionLoaded(SERVER_WORLD_ID, dimensionId)
+        state.levels[dimensionId] = linkedSetOf()
+    }
+
+    private fun onLevelUnload(server: MinecraftServer, level: ServerLevel) {
+        val state = synchronized(states) { states[server] } ?: return
+        val dimensionId = dimensionId(level)
+        val chunks = state.levels.remove(dimensionId) ?: return
+
+        // Some shutdown paths may not deliver a separate unload callback for
+        // every remaining chunk. Drain our tracked coordinates before closing
+        // the dimension so the native registry sees a valid parent-child order.
+        var failure: Throwable? = null
+        for ((x, z) in chunks.toList()) {
+            runCatching {
+                state.lifecycle.chunkUnloaded(SERVER_WORLD_ID, dimensionId, x, z)
+            }.onFailure { failure = accumulate(failure, it) }
+        }
+        runCatching {
+            state.lifecycle.dimensionUnloaded(SERVER_WORLD_ID, dimensionId)
+        }.onFailure { failure = accumulate(failure, it) }
+        failure?.let { LOGGER.log(Level.WARNING, "Failed to fully unload dimension $dimensionId", it) }
+    }
+
+    private fun onChunkLoad(level: ServerLevel, chunk: LevelChunk) {
+        val state = synchronized(states) { states[level.server] } ?: return
+        val dimensionId = dimensionId(level)
+        val chunks = state.levels[dimensionId] ?: return
+        val coordinate = chunk.pos.x to chunk.pos.z
+        if (chunks.add(coordinate)) {
+            state.lifecycle.chunkLoaded(SERVER_WORLD_ID, dimensionId, coordinate.first, coordinate.second)
+        }
+    }
+
+    private fun onChunkUnload(level: ServerLevel, chunk: LevelChunk) {
+        val state = synchronized(states) { states[level.server] } ?: return
+        val dimensionId = dimensionId(level)
+        val chunks = state.levels[dimensionId] ?: return
+        val coordinate = chunk.pos.x to chunk.pos.z
+        if (chunks.remove(coordinate)) {
+            state.lifecycle.chunkUnloaded(SERVER_WORLD_ID, dimensionId, coordinate.first, coordinate.second)
+        }
+    }
+
+    private fun onServerStopped(server: MinecraftServer) {
+        val state = synchronized(states) { states.remove(server) } ?: return
+        runCatching { state.lifecycle.close() }
+            .onFailure { LOGGER.log(Level.WARNING, "Failed to shut down Topology native runtime", it) }
+    }
+
+    private fun stateFor(server: MinecraftServer): ServerState? {
+        synchronized(states) {
+            states[server]?.let { return it }
+        }
+
+        val library = System.getProperty(NATIVE_LIBRARY_PROPERTY)
+        if (library.isNullOrBlank()) {
+            LOGGER.warning(
+                "Topology native runtime is disabled: set -D$NATIVE_LIBRARY_PROPERTY=<absolute library path>"
+            )
+            return null
+        }
+
+        return try {
+            val workerCount = configuredWorkerCount()
+            val api = NativeFfmRuntimeControl(Path.of(library))
+            val bridge = NativeRuntimeBridge(api, workerCount, EXPECTED_ABI_VERSION)
+            val lifecycle = RuntimeLifecycle(bridge)
+            lifecycle.worldLoaded(SERVER_WORLD_ID)
+            val state = ServerState(lifecycle)
+            synchronized(states) {
+                states[server]?.let {
+                    lifecycle.close()
+                    return it
+                }
+                states[server] = state
+            }
+            state
+        } catch (failure: Throwable) {
+            LOGGER.log(Level.SEVERE, "Unable to initialize Topology native runtime", failure)
+            null
+        }
+    }
+
+    private fun configuredWorkerCount(): Int {
+        val default = (Runtime.getRuntime().availableProcessors().coerceAtLeast(2) - 1)
+        val configured = System.getProperty(WORKER_COUNT_PROPERTY)?.toIntOrNull() ?: default
+        require(configured > 0) { "$WORKER_COUNT_PROPERTY must be a positive integer" }
+        return configured
+    }
+
+    private fun dimensionId(level: ServerLevel): String =
+        level.dimension().location().toString()
+
+    private fun accumulate(previous: Throwable?, next: Throwable): Throwable {
+        if (previous == null) return next
+        previous.addSuppressed(next)
+        return previous
+    }
+
+    private class ServerState(
+        val lifecycle: RuntimeLifecycle,
+        val levels: MutableMap<String, MutableSet<Pair<Int, Int>>> = linkedMapOf(),
+    )
+
+    private companion object {
+        const val EXPECTED_ABI_VERSION = 2
+        const val SERVER_WORLD_ID = "minecraft-server"
+        const val NATIVE_LIBRARY_PROPERTY = "topology.native.library"
+        const val WORKER_COUNT_PROPERTY = "topology.worker-count"
+
+        val LOGGER: Logger = Logger.getLogger("Topology")
+        val states: MutableMap<MinecraftServer, ServerState> = IdentityHashMap()
+    }
+}
