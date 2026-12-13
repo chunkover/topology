@@ -1,4 +1,6 @@
-use crate::{CancellationToken, DimensionContext, EpochDomain, LifecycleError, Resource, ResourceId};
+use crate::{
+    CancellationToken, DimensionContext, EpochDomain, LifecycleError, Resource, ResourceId,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Stable identity for one chunk within a dimension.
@@ -12,17 +14,27 @@ pub struct ChunkId {
 impl ChunkId {
     #[must_use]
     pub fn new(dimension_id: impl Into<String>, x: i32, z: i32) -> Self {
-        Self { dimension_id: dimension_id.into(), x, z }
+        Self {
+            dimension_id: dimension_id.into(),
+            x,
+            z,
+        }
     }
 
     #[must_use]
-    pub fn dimension_id(&self) -> &str { &self.dimension_id }
+    pub fn dimension_id(&self) -> &str {
+        &self.dimension_id
+    }
 
     #[must_use]
-    pub const fn x(&self) -> i32 { self.x }
+    pub const fn x(&self) -> i32 {
+        self.x
+    }
 
     #[must_use]
-    pub const fn z(&self) -> i32 { self.z }
+    pub const fn z(&self) -> i32 {
+        self.z
+    }
 }
 
 /// Lifecycle and scheduling identity for one chunk.
@@ -46,10 +58,8 @@ impl ChunkContext {
             return Err(LifecycleError::DimensionClosed);
         }
         let local_cancellation = CancellationToken::new();
-        let cancellation = CancellationToken::linked(
-            &dimension.cancellation_token(),
-            &local_cancellation,
-        );
+        let cancellation =
+            CancellationToken::linked(&dimension.cancellation_token(), &local_cancellation);
         Ok(Self {
             id: ChunkId::new(dimension.id(), x, z),
             epoch: EpochDomain::new(),
@@ -61,19 +71,27 @@ impl ChunkContext {
     }
 
     #[must_use]
-    pub fn id(&self) -> &ChunkId { &self.id }
+    pub fn id(&self) -> &ChunkId {
+        &self.id
+    }
 
     /// Returns this chunk's lifecycle epoch. Dimension-scoped work should also
     /// capture the parent dimension epoch to reject publication after dimension unload.
     #[must_use]
-    pub fn epoch_domain(&self) -> EpochDomain { self.epoch.clone() }
+    pub fn epoch_domain(&self) -> EpochDomain {
+        self.epoch.clone()
+    }
 
     #[must_use]
-    pub fn cancellation_token(&self) -> CancellationToken { self.cancellation.clone() }
+    pub fn cancellation_token(&self) -> CancellationToken {
+        self.cancellation.clone()
+    }
 
     /// Opaque resource key for TaskAccess::read/write declarations.
     #[must_use]
-    pub fn access_resource_id(&self) -> ResourceId { self.access_marker.id() }
+    pub fn access_resource_id(&self) -> ResourceId {
+        self.access_marker.id()
+    }
 
     /// Closes this chunk and invalidates work captured in its previous epoch.
     pub fn unload(&self) -> Result<(), LifecycleError> {
