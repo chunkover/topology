@@ -29,7 +29,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 
 - [x] Add an initial deterministic dependency-graph model with cycle detection and unit tests.
 - [x] Implement an initial bounded Rayon worker pool for independent task batches.
-- Implement task-graph-aware bounded submission, cancellation, lifecycle, metrics, and backpressure.
+- [x] Implement initial task-graph-aware execution in deterministic parallel waves.
+- Implement bounded admission, cancellation, lifecycle, metrics, and backpressure.
 - Add conflict-aware scheduling and a deterministic test executor.
 - Evaluate Rayon for isolated data-parallel kernels.
 
