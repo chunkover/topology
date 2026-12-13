@@ -4,8 +4,14 @@ use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
-enum DynamicJob { Run(TaskId, Box<dyn FnOnce() + Send>), Stop }
-enum DynamicEvent { Completed(TaskId), Panicked(TaskId) }
+enum DynamicJob {
+    Run(TaskId, Box<dyn FnOnce() + Send>),
+    Stop,
+}
+enum DynamicEvent {
+    Completed(TaskId),
+    Panicked(TaskId),
+}
 
 /// A task closure that receives a lifetime-scoped resource capability context.
 pub type ContextTask = Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>;
@@ -124,7 +130,9 @@ impl Scheduler {
         use std::sync::mpsc;
         use std::sync::{Arc, Mutex};
 
-        let dependencies = graph.scheduling_dependencies().map_err(SchedulerError::Graph)?;
+        let dependencies = graph
+            .scheduling_dependencies()
+            .map_err(SchedulerError::Graph)?;
         let expected: BTreeSet<_> = graph.task_ids().into_iter().collect();
         let supplied: BTreeSet<_> = tasks.keys().copied().collect();
         if let Some(missing) = expected.difference(&supplied).next() {
@@ -134,16 +142,20 @@ impl Scheduler {
             return Err(SchedulerError::UnexpectedTask(*unexpected));
         }
 
-        let mut remaining: BTreeMap<_, _> = dependencies.iter()
-            .map(|(task, deps)| (*task, deps.len())).collect();
+        let mut remaining: BTreeMap<_, _> = dependencies
+            .iter()
+            .map(|(task, deps)| (*task, deps.len()))
+            .collect();
         let mut dependents: BTreeMap<TaskId, Vec<TaskId>> = BTreeMap::new();
         for (task, deps) in &dependencies {
             for dependency in deps {
                 dependents.entry(*dependency).or_default().push(*task);
             }
         }
-        let mut ready: BTreeSet<_> = remaining.iter()
-            .filter_map(|(task, count)| (*count == 0).then_some(*task)).collect();
+        let mut ready: BTreeSet<_> = remaining
+            .iter()
+            .filter_map(|(task, count)| (*count == 0).then_some(*task))
+            .collect();
 
         let (job_tx, job_rx) = mpsc::channel::<DynamicJob>();
         let job_rx = Arc::new(Mutex::new(job_rx));
@@ -156,20 +168,25 @@ impl Scheduler {
             for _ in 0..worker_count {
                 let receiver = Arc::clone(&job_rx);
                 let events = event_tx.clone();
-                scope.spawn(move || loop {
-                    let message = receiver.lock().expect("job receiver poisoned").recv();
-                    match message {
-                        Ok(DynamicJob::Run(id, task)) => {
-                            let event = if std::panic::catch_unwind(
-                                std::panic::AssertUnwindSafe(task)
-                            ).is_ok() {
-                                DynamicEvent::Completed(id)
-                            } else {
-                                DynamicEvent::Panicked(id)
-                            };
-                            if events.send(event).is_err() { break; }
+                scope.spawn(move || {
+                    loop {
+                        let message = receiver.lock().expect("job receiver poisoned").recv();
+                        match message {
+                            Ok(DynamicJob::Run(id, task)) => {
+                                let event =
+                                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(task))
+                                        .is_ok()
+                                    {
+                                        DynamicEvent::Completed(id)
+                                    } else {
+                                        DynamicEvent::Panicked(id)
+                                    };
+                                if events.send(event).is_err() {
+                                    break;
+                                }
+                            }
+                            Ok(DynamicJob::Stop) | Err(_) => break,
                         }
-                        Ok(DynamicJob::Stop) | Err(_) => break,
                     }
                 });
             }
@@ -177,8 +194,9 @@ impl Scheduler {
 
             while let Some(id) = ready.pop_first() {
                 let task = tasks.remove(&id).expect("task set validated");
-                job_tx.send(DynamicJob::Run(id, task))
-                    .map_err(|_| SchedulerError::PoolBuild("dynamic worker channel closed".into()))?;
+                job_tx.send(DynamicJob::Run(id, task)).map_err(|_| {
+                    SchedulerError::PoolBuild("dynamic worker channel closed".into())
+                })?;
                 dispatched += 1;
             }
 
@@ -190,27 +208,41 @@ impl Scheduler {
                             for child in children {
                                 let count = remaining.get_mut(child).expect("dependent exists");
                                 *count -= 1;
-                                if *count == 0 { ready.insert(*child); }
+                                if *count == 0 {
+                                    ready.insert(*child);
+                                }
                             }
                         }
                         while let Some(next) = ready.pop_first() {
                             let task = tasks.remove(&next).expect("task set validated");
                             if job_tx.send(DynamicJob::Run(next, task)).is_err() {
-                                for _ in 0..worker_count { let _ = job_tx.send(DynamicJob::Stop); }
-                                return Err(SchedulerError::PoolBuild("dynamic worker channel closed".into()));
+                                for _ in 0..worker_count {
+                                    let _ = job_tx.send(DynamicJob::Stop);
+                                }
+                                return Err(SchedulerError::PoolBuild(
+                                    "dynamic worker channel closed".into(),
+                                ));
                             }
                             dispatched += 1;
                         }
                     }
                     Ok(DynamicEvent::Panicked(id)) => {
-                        for _ in 0..worker_count { let _ = job_tx.send(DynamicJob::Stop); }
+                        for _ in 0..worker_count {
+                            let _ = job_tx.send(DynamicJob::Stop);
+                        }
                         return Err(SchedulerError::TaskPanicked(id));
                     }
-                    Err(_) => return Err(SchedulerError::PoolBuild("dynamic worker event channel closed".into())),
+                    Err(_) => {
+                        return Err(SchedulerError::PoolBuild(
+                            "dynamic worker event channel closed".into(),
+                        ));
+                    }
                 }
             }
             debug_assert_eq!(dispatched, graph.task_count());
-            for _ in 0..worker_count { let _ = job_tx.send(DynamicJob::Stop); }
+            for _ in 0..worker_count {
+                let _ = job_tx.send(DynamicJob::Stop);
+            }
             Ok(())
         })?;
 
@@ -398,10 +430,26 @@ mod tests {
         let ran = Arc::new(AtomicUsize::new(0));
         let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>> = BTreeMap::new();
         let tx = started_tx.clone();
-        tasks.insert(slow, Box::new(move || { tx.send(()).unwrap(); release_rx.recv().unwrap(); }));
-        tasks.insert(fast, Box::new(move || { started_tx.send(()).unwrap(); }));
+        tasks.insert(
+            slow,
+            Box::new(move || {
+                tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+            }),
+        );
+        tasks.insert(
+            fast,
+            Box::new(move || {
+                started_tx.send(()).unwrap();
+            }),
+        );
         let ran_task = Arc::clone(&ran);
-        tasks.insert(dependent, Box::new(move || { ran_task.fetch_add(1, Ordering::SeqCst); }));
+        tasks.insert(
+            dependent,
+            Box::new(move || {
+                ran_task.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
         let runner = std::thread::spawn(move || scheduler.execute_graph_dynamic(&graph, tasks));
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -420,7 +468,10 @@ mod tests {
         let mut graph = TaskGraph::new();
         let task = graph.add_task();
         let mut tasks = BTreeMap::new();
-        tasks.insert(task, Box::new(|| panic!("expected test panic")) as Box<dyn FnOnce() + Send>);
+        tasks.insert(
+            task,
+            Box::new(|| panic!("expected test panic")) as Box<dyn FnOnce() + Send>,
+        );
         assert!(matches!(scheduler.execute_graph_dynamic(&graph, tasks),
             Err(SchedulerError::TaskPanicked(id)) if id == task));
     }
