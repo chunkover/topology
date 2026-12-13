@@ -24,6 +24,7 @@ pub enum SchedulerError {
     TaskPanicked(TaskId),
     Cancelled,
     Shutdown,
+    Epoch(crate::EpochError),
 }
 
 impl std::fmt::Display for SchedulerError {
@@ -53,6 +54,7 @@ impl std::fmt::Display for SchedulerError {
             }
             Self::Cancelled => formatter.write_str("task graph execution was cancelled"),
             Self::Shutdown => formatter.write_str("scheduler has been shut down"),
+            Self::Epoch(error) => write!(formatter, "epoch snapshot failed: {error}"),
         }
     }
 }
@@ -356,8 +358,46 @@ impl Scheduler {
     pub fn execute_graph_dynamic_with_context_cancellable(
         &self,
         graph: &TaskGraph,
+        tasks: BTreeMap<TaskId, ContextTask>,
+        cancellation: CancellationToken,
+    ) -> Result<Vec<TaskId>, SchedulerError> {
+        self.execute_graph_dynamic_with_context_cancellable_and_epoch(graph, tasks, cancellation, None)
+    }
+
+    /// Executes a dynamic graph with one epoch snapshot shared by every task.
+    /// Capture occurs before dispatch, including tasks released later in the graph.
+    pub fn execute_graph_dynamic_with_context_epoch(
+        &self,
+        graph: &TaskGraph,
+        tasks: BTreeMap<TaskId, ContextTask>,
+        domain: &crate::EpochDomain,
+    ) -> Result<Vec<TaskId>, SchedulerError> {
+        let token = domain.snapshot().map_err(SchedulerError::Epoch)?;
+        self.execute_graph_dynamic_with_context_cancellable_and_epoch(
+            graph, tasks, CancellationToken::new(), Some(token),
+        )
+    }
+
+    /// Epoch-aware dynamic execution with cooperative cancellation.
+    pub fn execute_graph_dynamic_with_context_epoch_cancellable(
+        &self,
+        graph: &TaskGraph,
+        tasks: BTreeMap<TaskId, ContextTask>,
+        cancellation: CancellationToken,
+        domain: &crate::EpochDomain,
+    ) -> Result<Vec<TaskId>, SchedulerError> {
+        let token = domain.snapshot().map_err(SchedulerError::Epoch)?;
+        self.execute_graph_dynamic_with_context_cancellable_and_epoch(
+            graph, tasks, cancellation, Some(token),
+        )
+    }
+
+    fn execute_graph_dynamic_with_context_cancellable_and_epoch(
+        &self,
+        graph: &TaskGraph,
         mut tasks: BTreeMap<TaskId, ContextTask>,
         cancellation: CancellationToken,
+        epoch: Option<crate::EpochToken>,
     ) -> Result<Vec<TaskId>, SchedulerError> {
         let _execution = self.begin_execution()?;
         let cancellation = CancellationToken::linked(&cancellation, &self.cancellation);
@@ -409,11 +449,13 @@ impl Scheduler {
                     .clone();
                 let events = event_tx.clone();
                 let task_cancellation = cancellation.clone();
+                let task_epoch = epoch.clone();
                 self.pool.spawn(move || {
                     let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        task(TaskContext::new(
+                        task(TaskContext::with_epoch(
                             std::sync::Arc::new(access),
                             task_cancellation,
+                            task_epoch,
                         ));
                     }))
                     .is_ok()
