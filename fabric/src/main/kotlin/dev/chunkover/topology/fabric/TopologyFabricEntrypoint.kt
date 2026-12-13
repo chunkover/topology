@@ -18,6 +18,7 @@ import net.minecraft.commands.Commands
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.chunk.LevelChunk
 import java.nio.file.Path
@@ -352,6 +353,20 @@ public class TopologyFabricEntrypoint : ModInitializer {
         const val WORKER_COUNT_PROPERTY = "topology.worker-count"
 
         val LOGGER: Logger = Logger.getLogger("Topology")
+
+        /**
+         * Called by the BlockEntity#setChanged mixin. This advances an
+         * invalidation epoch only; it is not proof of complete data coverage.
+         */
+        @JvmStatic
+        public fun onBlockEntityMarkedChanged(level: ServerLevel, position: BlockPos) {
+            val state = synchronized(states) { states[level.server] } ?: return
+            state.blockEntityLifecycleEpochs.dataMarkedChanged(
+                dimensionId(level),
+                Math.floorDiv(position.x, 16),
+                Math.floorDiv(position.z, 16),
+            )
+        }
         val states: MutableMap<MinecraftServer, ServerState> = IdentityHashMap()
         var nativeUnavailable: Boolean = false
     }
