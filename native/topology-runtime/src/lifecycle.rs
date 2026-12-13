@@ -241,7 +241,10 @@ impl DimensionContext {
         if self.is_closed() {
             return Err(LifecycleError::DimensionClosed);
         }
-        Ok(chunks.get(&(x, z)).filter(|chunk| !chunk.is_closed()).cloned())
+        Ok(chunks
+            .get(&(x, z))
+            .filter(|chunk| !chunk.is_closed())
+            .cloned())
     }
 
     /// Unloads and unregisters a chunk before another context can be created at its coordinates.
@@ -274,7 +277,9 @@ impl DimensionContext {
             if self.closed.swap(true, Ordering::AcqRel) {
                 return Ok(());
             }
-            std::mem::take(&mut *registry).into_values().collect::<Vec<_>>()
+            std::mem::take(&mut *registry)
+                .into_values()
+                .collect::<Vec<_>>()
         };
 
         self.local_cancellation.cancel();
