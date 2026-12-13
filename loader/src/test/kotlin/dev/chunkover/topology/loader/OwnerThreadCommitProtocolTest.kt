@@ -169,11 +169,39 @@ class OwnerThreadCommitProtocolTest {
             currentGeneration = { generationReads++; 1 },
             currentBlockStateIds = { snapshotReads++; intArrayOf(7) },
             requiredComponents = setOf(ChunkRevisionComponent.BLOCK_STATES, ChunkRevisionComponent.BLOCK_ENTITIES),
+            additionalRevisionIsCurrent = { true },
             operation = { commits++ },
         )
         assertEquals(OwnerThreadCommitResult.INSUFFICIENT_REVISION, result)
         assertEquals(0, generationReads)
         assertEquals(0, snapshotReads)
+        assertEquals(0, commits)
+    }
+
+    @Test
+    fun supplementalRevisionGuardCannotPromoteMissingCoverage() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val revision = ChunkSnapshotRevision(1, intArrayOf(7))
+        var guardChecks = 0
+        var commits = 0
+
+        val result = protocol.commitIfCurrent(
+            revision = revision,
+            currentGeneration = { error("coverage must be checked before generation") },
+            currentBlockStateIds = { error("coverage must be checked before snapshot") },
+            requiredComponents = setOf(
+                ChunkRevisionComponent.BLOCK_STATES,
+                ChunkRevisionComponent.BLOCK_ENTITIES,
+            ),
+            additionalRevisionIsCurrent = {
+                guardChecks++
+                true
+            },
+            operation = { commits++ },
+        )
+
+        assertEquals(OwnerThreadCommitResult.INSUFFICIENT_REVISION, result)
+        assertEquals(0, guardChecks)
         assertEquals(0, commits)
     }
 
