@@ -16,7 +16,26 @@ class NativeFfmRuntimeControlTest {
         assertTrue(Files.isRegularFile(libraryPath), "native ABI library does not exist: $libraryPath")
 
         NativeFfmRuntimeControl(libraryPath).use { native ->
-            assertEquals(2, native.abiVersion)
+            assertEquals(3, native.abiVersion)
+
+
+            val summaries = native.summarizeChunk(
+                intArrayOf(1, 0, 0, 2, 3, 0),
+                width = 2,
+                depth = 1,
+                height = 3,
+                minY = -4,
+            )
+            assertEquals(
+                listOf(
+                    NativeChunkColumnSummary(0, 0, -2, 2),
+                    NativeChunkColumnSummary(1, 0, -3, 1),
+                ),
+                summaries,
+            )
+            assertFailsWith<IllegalArgumentException> {
+                native.summarizeChunk(intArrayOf(1), width = 2, depth = 1, height = 1, minY = 0)
+            }
 
             val first = native.createRuntime(workerCount = 1)
             val second = native.createRuntime(workerCount = 2)
