@@ -9,5 +9,5 @@ mod scheduler;
 mod task_graph;
 
 pub use resource::{Resource, ResourceAccessError, TaskContext};
-pub use scheduler::{DeterministicExecutor, Scheduler, SchedulerError};
+pub use scheduler::{ContextTask, DeterministicExecutor, Scheduler, SchedulerError};
 pub use task_graph::{AccessMode, ResourceId, TaskAccess, TaskGraph, TaskGraphError, TaskId};
