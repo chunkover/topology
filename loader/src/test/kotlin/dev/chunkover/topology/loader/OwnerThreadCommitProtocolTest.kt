@@ -101,9 +101,54 @@ class OwnerThreadCommitProtocolTest {
 
         assertEquals(OwnerThreadCommitResult.STALE, result)
         assertEquals(
-            listOf("generation", "block-states", "additional-revision"),
+            listOf("generation", "additional-revision", "block-states"),
             calls,
         )
+        assertEquals(0, commits)
+    }
+
+
+    @Test
+    fun finalBlockStateSnapshotIsReadAfterSupplementalGuards() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val revision = ChunkSnapshotRevision(3, intArrayOf(1, 2, 3))
+        var currentIds = intArrayOf(1, 2, 3)
+        var commits = 0
+
+        val result = protocol.commitIfCurrent(
+            revision = revision,
+            currentGeneration = { 3 },
+            currentBlockStateIds = { currentIds.copyOf() },
+            additionalRevisionIsCurrent = {
+                // Even an incorrectly mutating guard cannot make an old snapshot
+                // appear current because the final snapshot is captured afterwards.
+                currentIds = intArrayOf(1, 2, 4)
+                true
+            },
+            operation = { commits++ },
+        )
+
+        assertEquals(OwnerThreadCommitResult.STALE, result)
+        assertEquals(0, commits)
+    }
+
+    @Test
+    fun failedSupplementalGuardSkipsFinalBlockStateSnapshot() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val revision = ChunkSnapshotRevision(3, intArrayOf(1, 2, 3))
+        var snapshotReads = 0
+        var commits = 0
+
+        val result = protocol.commitIfCurrent(
+            revision = revision,
+            currentGeneration = { 3 },
+            currentBlockStateIds = { snapshotReads++; intArrayOf(1, 2, 3) },
+            additionalRevisionIsCurrent = { false },
+            operation = { commits++ },
+        )
+
+        assertEquals(OwnerThreadCommitResult.STALE, result)
+        assertEquals(0, snapshotReads)
         assertEquals(0, commits)
     }
 
