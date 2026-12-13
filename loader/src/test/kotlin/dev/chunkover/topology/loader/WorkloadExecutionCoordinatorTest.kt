@@ -168,4 +168,5 @@ class WorkloadExecutionCoordinatorTest {
             releaseBlocker.countDown()
             coordinator.close()
         }
-    }}
+    }
+}
