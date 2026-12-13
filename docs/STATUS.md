@@ -18,6 +18,8 @@ The eight product principles are documented and accepted as design requirements.
 
 ## Implemented
 
+- Deterministic JVM publication-race tests now cover a compute result completing after chunk unload and after unload/reload at the same coordinates. Both cases prove that the old generation is rejected before a replacement snapshot is recaptured or any result is published. These tests exercise the JVM owner-thread gate; they do not substitute for a live Minecraft runtime race test.
+
 - Kotlin/JVM Gradle subproject targeting Java 25, with a version-neutral lifecycle contract and Fabric 26.4 server-side event adapter.
 - Rust Cargo workspace, bounded persistent Rayon scheduler, deterministic dependency graph, dynamic ready queue, declared access sets, conflict-aware scheduling, task contexts, cancellation, epochs, ownership/lifecycle primitives, and region task/message primitives.
 - Experimental Native ABI v4 with runtime/world/dimension/chunk lifecycle, synchronous test summary operation, and scheduler-backed chunk-summary operation.
