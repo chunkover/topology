@@ -1,0 +1,68 @@
+# Roadmap
+
+This roadmap is directional. Milestones are gated by evidence and may be reordered.
+
+## Phase 0 — Specification and workspace bootstrap
+
+- [x] Establish project mission, scope, and initial architecture.
+- [x] Record technology choices and deferred decisions.
+- [x] Define parallel-safety and compatibility principles.
+- [ ] Establish buildable Kotlin/Java and Rust workspace.
+- [ ] Add CI for formatting, compilation, and tests.
+
+## Phase 1 — JVM loader foundation
+
+- Select initial Minecraft version, Java baseline, mappings, and integration strategy.
+- Implement metadata discovery, dependency validation, lifecycle, and diagnostics.
+- Add ASM transformation infrastructure with transformation tests.
+- Launch an unmodified client and dedicated server through the development environment.
+
+## Phase 2 — Native boundary
+
+- Implement a minimal Rust library and JVM bridge.
+- Define ABI ownership, memory lifetime, error, and shutdown contracts.
+- Benchmark bridge overhead and batched calls.
+- Add a scalar native kernel and equivalence tests.
+
+## Phase 3 — Scheduler foundation
+
+- Implement bounded task submission, cancellation, lifecycle, metrics, and backpressure.
+- Add dependency graph and conflict-aware scheduling.
+- Add deterministic test executor and stress tests.
+- Evaluate Rayon for isolated data-parallel kernels.
+
+## Phase 4 — First safe parallel workloads
+
+- Profile Minecraft and choose a narrowly scoped workload.
+- Implement immutable snapshot → parallel compute → validated commit.
+- Add save/load and lifecycle tests.
+- Publish before/after benchmarks and known limitations.
+
+## Phase 5 — World and entity execution
+
+- Specify region/partition ownership and cross-boundary interactions.
+- Prototype region scheduling behind an opt-in flag.
+- Validate entities, block entities, fluids, redstone, and mod callbacks separately.
+- Expand only where correctness and measured benefit justify it.
+
+## Phase 6 — Client and server maturation
+
+- Add client frame-aware scheduling and dedicated-server tuning.
+- Validate integrated-server resource arbitration.
+- Add profiling and diagnostics usable by mod developers.
+
+## Phase 7 — Mod ecosystem
+
+- Stabilize first-party API and documentation.
+- Build example mods and compatibility test suites.
+- Add existing-loader adapters one at a time, with published compatibility levels.
+
+## Phase 8 — Native optimization
+
+- Profile native kernels.
+- Add AVX2/AVX-512 and other SIMD paths with runtime dispatch and scalar fallback.
+- Consider optional external orchestration only if a real deployment need appears.
+
+## Release gates
+
+No stable release until installation, upgrade, crash reporting, world-save integrity, supported version matrix, API stability policy, and compatibility limitations are documented and tested.
