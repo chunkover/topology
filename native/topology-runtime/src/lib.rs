@@ -7,5 +7,5 @@
 mod scheduler;
 mod task_graph;
 
-pub use scheduler::{Scheduler, SchedulerError};
+pub use scheduler::{DeterministicExecutor, Scheduler, SchedulerError};
 pub use task_graph::{AccessMode, ResourceId, TaskAccess, TaskGraph, TaskGraphError, TaskId};
