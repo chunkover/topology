@@ -14,6 +14,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Dependency-aware graph execution in deterministic waves; all closures are validated before execution, and each wave completes before the next begins.
 - Single-threaded deterministic reference executor using the same dependency and access-conflict waves as the Rayon scheduler.
 - Declared per-task resource access sets with read/read compatibility and write/read or write/write conflict separation.
+- Opt-in context-aware graph execution with borrowed task capabilities and synchronized Resource<T> storage; undeclared reads/writes are rejected by Resource accessors.
 - CI verification: Rust formatting, all Rust workspace tests, Clippy with warnings denied, and Kotlin Gradle tests passed in GitHub Actions run `49055795727`.
 - Deterministic task dependency graph:
   - stable graph-local task identifiers;
@@ -32,6 +33,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - JNI or Java FFM bridge.
 - Minecraft-aware dependency scheduling and actual world-task execution.
 - World, entity, chunk, rendering, or physics hooks.
+- Universal enforcement for arbitrary external aliases or legacy closure-only tasks.
 - Cap'n Proto schemas or IPC.
 - SIMD kernels.
 - Fabric, Quilt, NeoForge, or Forge compatibility.
