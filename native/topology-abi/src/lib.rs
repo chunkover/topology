@@ -214,15 +214,19 @@ pub extern "C" fn topology_chunk_summarize(
             Some(count) if count <= u32::MAX as usize => count,
             _ => return STATUS_INVALID_ARGUMENT,
         };
-        if width > u16::MAX as u32 || depth > u16::MAX as u32 || height > u16::MAX as u32
-            || min_y.checked_add(height.saturating_sub(1) as i32).is_none() {
+        if width > u16::MAX as u32
+            || depth > u16::MAX as u32
+            || height > u16::MAX as u32
+            || min_y.checked_add(height.saturating_sub(1) as i32).is_none()
+        {
             return STATUS_INVALID_ARGUMENT;
         }
         if block_count as usize != expected || (output_capacity as usize) < columns {
             return STATUS_INVALID_ARGUMENT;
         }
         if (block_state_ids as usize) % mem::align_of::<u32>() != 0
-            || (output as usize) % mem::align_of::<TopologyColumnSummary>() != 0 {
+            || (output as usize) % mem::align_of::<TopologyColumnSummary>() != 0
+        {
             return STATUS_INVALID_ARGUMENT;
         }
         let input_bytes = match expected.checked_mul(mem::size_of::<u32>()) {
@@ -235,8 +239,14 @@ pub extern "C" fn topology_chunk_summarize(
         };
         let input_start = block_state_ids as usize;
         let output_start = output as usize;
-        let input_end = match input_start.checked_add(input_bytes) { Some(v) => v, None => return STATUS_INVALID_ARGUMENT };
-        let output_end = match output_start.checked_add(output_bytes) { Some(v) => v, None => return STATUS_INVALID_ARGUMENT };
+        let input_end = match input_start.checked_add(input_bytes) {
+            Some(v) => v,
+            None => return STATUS_INVALID_ARGUMENT,
+        };
+        let output_end = match output_start.checked_add(output_bytes) {
+            Some(v) => v,
+            None => return STATUS_INVALID_ARGUMENT,
+        };
         if input_start < output_end && output_start < input_end {
             return STATUS_INVALID_ARGUMENT;
         }
@@ -244,18 +254,26 @@ pub extern "C" fn topology_chunk_summarize(
         // SAFETY: caller contract plus null/alignment/length/overlap validation
         // above. The input is copied immediately; no borrowed slice escapes.
         let copied = unsafe { slice::from_raw_parts(block_state_ids, expected) }.to_vec();
-        let snapshot = match ChunkSnapshot::new(width as u16, depth as u16, min_y, height as u16, copied) {
-            Ok(snapshot) => snapshot,
-            Err(_) => return STATUS_INVALID_ARGUMENT,
-        };
+        let snapshot =
+            match ChunkSnapshot::new(width as u16, depth as u16, min_y, height as u16, copied) {
+                Ok(snapshot) => snapshot,
+                Err(_) => return STATUS_INVALID_ARGUMENT,
+            };
         let summaries = topology_runtime::summarize_chunk_columns(&snapshot);
-        let records: Vec<_> = summaries.into_iter().map(|summary| TopologyColumnSummary {
-            x: summary.x,
-            z: summary.z,
-            top_y: summary.top_non_air_y.unwrap_or(0),
-            has_top: if summary.top_non_air_y.is_some() { 1 } else { 0 },
-            non_air_blocks: summary.non_air_blocks,
-        }).collect();
+        let records: Vec<_> = summaries
+            .into_iter()
+            .map(|summary| TopologyColumnSummary {
+                x: summary.x,
+                z: summary.z,
+                top_y: summary.top_non_air_y.unwrap_or(0),
+                has_top: if summary.top_non_air_y.is_some() {
+                    1
+                } else {
+                    0
+                },
+                non_air_blocks: summary.non_air_blocks,
+            })
+            .collect();
 
         // SAFETY: output is aligned, non-null, non-overlapping and has room for
         // every record. The caller keeps the destination exclusively writable.
@@ -285,7 +303,10 @@ mod tests {
         let dimension = dimension_result & HANDLE_MASK;
         assert_eq!(topology_chunk_load(runtime, dimension, -3, 9), STATUS_OK);
         assert_eq!(topology_chunk_unload(runtime, dimension, -3, 9), STATUS_OK);
-        assert_eq!(topology_dimension_destroy(runtime, world, dimension), STATUS_OK);
+        assert_eq!(
+            topology_dimension_destroy(runtime, world, dimension),
+            STATUS_OK
+        );
         assert_eq!(topology_world_destroy(runtime, world), STATUS_OK);
         assert_eq!(topology_runtime_cancel(runtime), STATUS_OK);
         assert_eq!(topology_runtime_destroy(runtime), STATUS_OK);
@@ -303,7 +324,10 @@ mod tests {
     fn rejects_invalid_handles() {
         assert_eq!(topology_runtime_cancel(0), STATUS_INVALID_ARGUMENT);
         assert_eq!(topology_runtime_destroy(0), STATUS_INVALID_ARGUMENT);
-        assert_eq!(topology_runtime_cancel(0x0100_0000_0000_0000), STATUS_INVALID_ARGUMENT);
+        assert_eq!(
+            topology_runtime_cancel(0x0100_0000_0000_0000),
+            STATUS_INVALID_ARGUMENT
+        );
     }
 
     #[test]
@@ -313,7 +337,10 @@ mod tests {
         let dimension = topology_dimension_create(runtime, world) & HANDLE_MASK;
         assert_eq!(topology_chunk_load(runtime, dimension, 0, 0), STATUS_OK);
         assert_eq!(topology_world_destroy(runtime, world), STATUS_OK);
-        assert_eq!(topology_chunk_unload(runtime, dimension, 0, 0), STATUS_UNKNOWN_HANDLE);
+        assert_eq!(
+            topology_chunk_unload(runtime, dimension, 0, 0),
+            STATUS_UNKNOWN_HANDLE
+        );
         assert_eq!(topology_runtime_destroy(runtime), STATUS_OK);
     }
 
