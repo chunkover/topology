@@ -113,7 +113,11 @@ pub struct ChunkContext {
 
 impl ChunkContext {
     /// Creates a chunk scope under an active dimension.
-    pub(crate) fn new(dimension: &DimensionContext, x: i32, z: i32) -> Result<Self, LifecycleError> {
+    pub(crate) fn new(
+        dimension: &DimensionContext,
+        x: i32,
+        z: i32,
+    ) -> Result<Self, LifecycleError> {
         if dimension.is_closed() {
             return Err(LifecycleError::DimensionClosed);
         }
