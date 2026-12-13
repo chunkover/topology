@@ -21,6 +21,7 @@ impl RuntimeHandle {
 #[derive(Debug)]
 pub enum RuntimeHostError {
     InvalidWorkerCount,
+    RuntimeClosed,
     UnknownHandle(RuntimeHandle),
     UnknownWorld(u64),
     UnknownDimension(u64),
@@ -34,6 +35,7 @@ impl std::fmt::Display for RuntimeHostError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidWorkerCount => formatter.write_str("worker count must be non-zero"),
+            Self::RuntimeClosed => formatter.write_str("runtime lifecycle is closed"),
             Self::UnknownHandle(handle) => {
                 write!(formatter, "unknown runtime handle {}", handle.value())
             }
@@ -73,6 +75,7 @@ struct DimensionEntry {
 
 #[derive(Default)]
 struct LifecycleState {
+    closed: bool,
     next_handle: u64,
     worlds: BTreeMap<u64, WorldEntry>,
     dimensions: BTreeMap<u64, DimensionEntry>,
@@ -138,8 +141,15 @@ impl RuntimeHost {
             .ok_or(RuntimeHostError::UnknownHandle(handle))
     }
 
+    fn ensure_open(state: &LifecycleState) -> Result<(), RuntimeHostError> {
+        if state.closed { return Err(RuntimeHostError::RuntimeClosed); }
+        Ok(())
+    }
+
     fn allocate_child_handle(state: &mut LifecycleState) -> Result<u64, RuntimeHostError> {
+        const MAX_HANDLE: u64 = 0x00ff_ffff_ffff_ffff;
         let handle = state.next_handle.max(1);
+        if handle > MAX_HANDLE { return Err(RuntimeHostError::HandleSpaceExhausted); }
         state.next_handle = handle
             .checked_add(1)
             .ok_or(RuntimeHostError::HandleSpaceExhausted)?;
@@ -161,6 +171,7 @@ impl RuntimeHost {
             .lifecycle
             .lock()
             .map_err(|_| RuntimeHostError::Poisoned)?;
+        Self::ensure_open(&state)?;
         let handle = Self::allocate_child_handle(&mut state)?;
         state.worlds.insert(
             handle,
@@ -181,6 +192,7 @@ impl RuntimeHost {
             .lifecycle
             .lock()
             .map_err(|_| RuntimeHostError::Poisoned)?;
+        Self::ensure_open(&state)?;
         let world_context = state
             .worlds
             .get(&world)
@@ -206,6 +218,7 @@ impl RuntimeHost {
             .lifecycle
             .lock()
             .map_err(|_| RuntimeHostError::Poisoned)?;
+        Self::ensure_open(&state)?;
         let dimension = state
             .dimensions
             .get(&dimension)
@@ -245,6 +258,7 @@ impl RuntimeHost {
             .lifecycle
             .lock()
             .map_err(|_| RuntimeHostError::Poisoned)?;
+        Self::ensure_open(&state)?;
         let dimension_entry = state
             .dimensions
             .get(&dimension)
@@ -298,14 +312,21 @@ impl RuntimeHost {
             .lifecycle
             .lock()
             .map_err(|_| RuntimeHostError::Poisoned)?;
+        lifecycle.closed = true;
+        let mut first_error = None;
         for world in lifecycle.worlds.values() {
-            world.context.unload()?;
+            if let Err(error) = world.context.unload() {
+                if first_error.is_none() { first_error = Some(error); }
+            }
         }
         lifecycle.dimensions.clear();
         lifecycle.worlds.clear();
         drop(lifecycle);
         entry.scheduler.shutdown();
-        Ok(())
+        match first_error {
+            Some(error) => Err(RuntimeHostError::Lifecycle(error)),
+            None => Ok(()),
+        }
     }
 
     pub fn runtime_count(&self) -> Result<usize, RuntimeHostError> {
