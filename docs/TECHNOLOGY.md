@@ -35,30 +35,32 @@ Elixir is not part of the initial runtime or tick path. It may be reconsidered f
 
 ## Decision summary
 
-The chosen direction is Kotlin + Java + Rust, with ASM, Rayon, FFM/JNI, and Cap'n Proto used for distinct purposes. Elixir is deferred. Exact dependency versions and minimum supported Java/Minecraft versions remain open until the compatibility and build matrix is selected.
+The chosen direction is Kotlin + Java + Rust, with ASM, Rayon, FFM/JNI, and Cap'n Proto used for distinct purposes. Elixir is deferred. The initial JVM baseline is Java 25, matching the target Minecraft 26.x generation. The exact Minecraft patch, mappings, and loader integration strategy remain open until the game adapter matrix is selected.
 
 ## Native runtime ownership boundary
 
-The Rust crate now includes a process-local `RuntimeHost` that creates,
+The Rust crate includes a process-local `RuntimeHost` that creates,
 tracks, cancels, and shuts down independent Scheduler instances through
-opaque integer handles. It owns no raw pointers and exposes no C ABI symbols.
-This gives the future JVM binding a lifecycle model to map onto, but it is not
-yet callable from Java.
+opaque integer handles. The isolated `topology-abi` crate exports the scalar
+C ABI for ABI version, create, cancel, and destroy. The core
+`topology-runtime` crate retains the workspace-level `unsafe_code = forbid`
+policy.
 
-The workspace currently forbids unsafe Rust. Exporting stable C ABI symbols
-or implementing JNI/FFM downcalls may require a narrowly-scoped unsafe boundary
-or a different generated binding strategy. Do not weaken the workspace safety
-policy implicitly. The selected Minecraft/Java baseline and FFM availability
-must be settled before choosing the concrete binding. The loader therefore
-defines an injectable `NativeRuntimeApi` contract and `NativeRuntimeBridge`
-owner, but no production implementation loads a native library yet.
+Java 25 is the initial JVM baseline. The loader uses the finalized Foreign
+Function & Memory API (FFM), with native access explicitly enabled at process
+startup (for example, `--enable-native-access=ALL-UNNAMED` for the current
+classpath-based loader). A Java helper owns the shared FFM Arena and
+MethodHandles; Kotlin exposes the typed control API and tracks handles owned
+by that library instance. This currently connects the scalar runtime-control
+operations only. It does not yet forward world/dimension/chunk lifecycle
+events, which remain behind the separate lifecycle-capable API contract.
 
 
 ## Native ABI draft
 
-The initial JVM/native control surface is specified in `docs/interop/NATIVE-ABI.md`. It is intentionally limited to ABI version, runtime creation, cancellation, and destruction with scalar values and opaque handles. The draft is not an accepted ABI stability commitment and does not authorize weakening the workspace unsafe-code policy. Native symbols and a production JVM binding remain unimplemented.
+The experimental JVM/native control surface is specified in `docs/interop/NATIVE-ABI.md`. It is intentionally limited to ABI version, runtime creation, cancellation, and destruction with scalar values and opaque handles. It is not an accepted ABI stability commitment.
 
 
 ## Experimental native ABI implementation
 
-The scalar ABI is implemented in the separate `topology-abi` crate. This isolates exported symbol attributes from the core runtime crate, which retains `unsafe_code = forbid`. The ABI exposes version/create/cancel/destroy only; it carries no Minecraft objects, pointers, strings, or task payloads. CI builds the release cdylib. A JVM FFM/JNI binding and cross-platform packaging are still outstanding.
+The scalar ABI is implemented in the separate `topology-abi` crate. This isolates exported symbol attributes from the core runtime crate, which retains `unsafe_code = forbid`. The ABI exposes version/create/cancel/destroy only; it carries no Minecraft objects, pointers, strings, or task payloads. Java 25 FFM downcalls now invoke these symbols in integration tests. Cross-platform packaging and lifecycle-event ABI operations are still outstanding.
