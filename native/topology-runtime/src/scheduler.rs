@@ -108,7 +108,6 @@ impl Scheduler {
     }
 }
 
-
 /// A single-threaded reference executor for deterministic tests and debugging.
 ///
 /// It uses the same dependency and access-conflict waves as Scheduler, but
