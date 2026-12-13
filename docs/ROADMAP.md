@@ -35,6 +35,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add a deterministic single-threaded reference executor for tests and debugging.
 - [x] Add an opt-in capability-checked Resource<T> API for context-aware graph tasks.
 - [x] Add dynamic ready-queue execution with dependency and resource-conflict predecessor tracking.
+- [x] Add capability-checked dynamic execution using scoped task contexts.
 - Extend ownership enforcement to Minecraft state adapters and eliminate unsafe alternate aliases.
 - Evaluate Rayon for isolated data-parallel kernels.
 
