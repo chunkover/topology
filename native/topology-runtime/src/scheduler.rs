@@ -161,10 +161,14 @@ impl Scheduler {
         let mut active = 0usize;
         let mut panic_task = None;
 
+        // Bound queued + running work. Rayon bounds worker threads, but its
+        // submission queue is otherwise not an admission-control mechanism.
+        let max_in_flight = self.worker_count().saturating_mul(2).max(1);
         let submit_ready = |ready: &mut BTreeSet<TaskId>,
                             tasks: &mut BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
                             active: &mut usize| {
-            while let Some(id) = ready.pop_first() {
+            while *active < max_in_flight {
+                let Some(id) = ready.pop_first() else { break };
                 let task = tasks.remove(&id).expect("task set validated");
                 let events = event_tx.clone();
                 self.pool.spawn(move || {
@@ -268,10 +272,13 @@ impl Scheduler {
         let mut active = 0usize;
         let mut panic_task = None;
 
+        // Keep the Rayon submission queue bounded as well as the worker pool.
+        let max_in_flight = self.worker_count().saturating_mul(2).max(1);
         let submit_ready = |ready: &mut BTreeSet<TaskId>,
                             tasks: &mut BTreeMap<TaskId, ContextTask>,
                             active: &mut usize| {
-            while let Some(id) = ready.pop_first() {
+            while *active < max_in_flight {
+                let Some(id) = ready.pop_first() else { break };
                 let task = tasks.remove(&id).expect("task set validated");
                 let access = graph
                     .task_access(id)
