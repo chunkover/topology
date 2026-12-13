@@ -39,6 +39,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add a bounded dynamic-task lifecycle trace with dispatch-to-start queue-wait measurements.
 - [x] Record prerequisite blocked/satisfied edges for dependency-wait diagnosis.
 - [x] Add per-worker task execution counters, duration aggregates, and worker assignment to dynamic trace events.
+- [x] Expose a bounded lifetime worker-utilization estimate with its measurement window.
 - [ ] Add deterministic replay/trace support for scheduler decisions and dependency-edge origin explanations.
 - [ ] Define per-kernel determinism classes and numeric equivalence policies.
 - [ ] Add bounded metrics, trace retention, diagnostic export, and instrumentation-overhead benchmarks.
