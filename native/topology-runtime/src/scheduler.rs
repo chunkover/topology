@@ -77,7 +77,11 @@ struct ExecutionGuard<'a> {
 
 impl Drop for ExecutionGuard<'_> {
     fn drop(&mut self) {
-        let mut state = self.lifecycle.state.lock().expect("lifecycle mutex poisoned");
+        let mut state = self
+            .lifecycle
+            .state
+            .lock()
+            .expect("lifecycle mutex poisoned");
         state.active_executions -= 1;
         if state.active_executions == 0 {
             self.lifecycle.idle.notify_all();
@@ -107,7 +111,11 @@ impl Scheduler {
             .build()
             .map_err(|error| SchedulerError::PoolBuild(error.to_string()))?;
 
-        Ok(Self { pool, worker_count, lifecycle: Lifecycle::default() })
+        Ok(Self {
+            pool,
+            worker_count,
+            lifecycle: Lifecycle::default(),
+        })
     }
 
     fn begin_execution(&self) -> Result<ExecutionGuard<'_>, SchedulerError> {
@@ -116,7 +124,9 @@ impl Scheduler {
             return Err(SchedulerError::Shutdown);
         }
         state.active_executions += 1;
-        Ok(ExecutionGuard { lifecycle: &self.lifecycle })
+        Ok(ExecutionGuard {
+            lifecycle: &self.lifecycle,
+        })
     }
 
     /// Prevents new work from starting and waits for all accepted executions to drain.
@@ -129,14 +139,22 @@ impl Scheduler {
         let mut state = self.lifecycle.state.lock().expect("lifecycle mutex poisoned");
         state.shutdown = true;
         while state.active_executions != 0 {
-            state = self.lifecycle.idle.wait(state).expect("lifecycle mutex poisoned");
+            state = self
+                .lifecycle
+                .idle
+                .wait(state)
+                .expect("lifecycle mutex poisoned");
         }
     }
 
     /// Returns whether shutdown has been requested.
     #[must_use]
     pub fn is_shutdown(&self) -> bool {
-        self.lifecycle.state.lock().expect("lifecycle mutex poisoned").shutdown
+        self.lifecycle
+            .state
+            .lock()
+            .expect("lifecycle mutex poisoned")
+            .shutdown
     }
 
     /// Returns the configured number of worker threads.
@@ -554,7 +572,9 @@ impl Scheduler {
         T: Send,
     {
         let _execution = self.begin_execution()?;
-        Ok(self.pool.install(|| tasks.into_par_iter().map(|task| task()).collect()))
+        Ok(self
+            .pool
+            .install(|| tasks.into_par_iter().map(|task| task()).collect()))
     }
 
     /// Executes a task graph in dependency-ordered parallel waves.
