@@ -492,7 +492,8 @@ impl Scheduler {
             .filter_map(|(task, count)| (*count == 0).then_some(*task))
             .collect();
         for id in &ready {
-            self.trace.record(id.index(), SchedulerEventKind::Ready, None);
+            self.trace
+                .record(id.index(), SchedulerEventKind::Ready, None);
         }
         let (event_tx, event_rx) = mpsc::channel::<DynamicEvent>();
         let mut completed = Vec::with_capacity(graph.task_count());
@@ -521,7 +522,11 @@ impl Scheduler {
                 let task_trace = Arc::clone(&trace);
                 self.pool.spawn(move || {
                     let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        task_trace.record(id.index(), SchedulerEventKind::Started, Some(dispatched_at));
+                        task_trace.record(
+                            id.index(),
+                            SchedulerEventKind::Started,
+                            Some(dispatched_at),
+                        );
                         run_measured(&task_metrics, || {
                             task(TaskContext::with_epoch(
                                 std::sync::Arc::new(access),
@@ -1236,22 +1241,41 @@ mod tests {
 
         let trace = scheduler.trace_snapshot();
         let events_for = |id: TaskId| {
-            trace.iter().filter(|event| event.task_index == id.index()).map(|event| event.kind).collect::<Vec<_>>()
+            trace
+                .iter()
+                .filter(|event| event.task_index == id.index())
+                .map(|event| event.kind)
+                .collect::<Vec<_>>()
         };
-        assert_eq!(events_for(first), vec![
-            SchedulerEventKind::Ready,
-            SchedulerEventKind::Dispatched,
-            SchedulerEventKind::Started,
-            SchedulerEventKind::Completed,
-        ]);
-        assert_eq!(events_for(second), vec![
-            SchedulerEventKind::Ready,
-            SchedulerEventKind::Dispatched,
-            SchedulerEventKind::Started,
-            SchedulerEventKind::Completed,
-        ]);
-        assert!(trace.iter().filter(|event| event.kind == SchedulerEventKind::Started).all(|event| event.queue_wait_ns.is_some()));
-        assert!(trace.windows(2).all(|pair| pair[0].sequence < pair[1].sequence));
+        assert_eq!(
+            events_for(first),
+            vec![
+                SchedulerEventKind::Ready,
+                SchedulerEventKind::Dispatched,
+                SchedulerEventKind::Started,
+                SchedulerEventKind::Completed,
+            ]
+        );
+        assert_eq!(
+            events_for(second),
+            vec![
+                SchedulerEventKind::Ready,
+                SchedulerEventKind::Dispatched,
+                SchedulerEventKind::Started,
+                SchedulerEventKind::Completed,
+            ]
+        );
+        assert!(
+            trace
+                .iter()
+                .filter(|event| event.kind == SchedulerEventKind::Started)
+                .all(|event| event.queue_wait_ns.is_some())
+        );
+        assert!(
+            trace
+                .windows(2)
+                .all(|pair| pair[0].sequence < pair[1].sequence)
+        );
     }
 
     #[test]
