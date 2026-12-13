@@ -180,7 +180,10 @@ mod tests {
         let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>> = BTreeMap::new();
         for (task_id, label) in [(first, 1), (second, 2), (third, 3)] {
             let events = Arc::clone(&events);
-            tasks.insert(task_id, Box::new(move || events.lock().unwrap().push(label)));
+            tasks.insert(
+                task_id,
+                Box::new(move || events.lock().unwrap().push(label)),
+            );
         }
 
         assert_eq!(
