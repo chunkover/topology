@@ -36,7 +36,6 @@ import net.minecraft.world.level.chunk.LevelChunk
 import java.nio.file.Path
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -328,6 +327,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
             // receives only primitive dimensions and the detached IntArray.
             val snapshotMinY = level.minY
             val snapshotHeight = level.height
+            val chunkX = chunk.pos.x
+            val chunkZ = chunk.pos.z
             val descriptor = WorkloadDescriptor(
                 id = "topology.chunk-column-summary",
                 requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
@@ -336,7 +337,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             val definition = WorkloadDefinition(
                 descriptor = descriptor,
                 snapshotProvider = WorkloadSnapshotProvider<Unit, IntArray> {
-                    val generation = chunkGeneration(dimension, chunk.pos.x, chunk.pos.z)
+                    val generation = chunkGeneration(dimension, chunkX, chunkZ)
                         ?: error("Topology has not registered this chunk's current lifecycle")
                     val snapshot = FabricChunkSnapshotAdapter.capture(level, chunk)
                     WorkloadCapture(
@@ -349,8 +350,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
                     compute.summarizeChunkScheduled(
                         SERVER_WORLD_ID,
                         dimension,
-                        chunk.pos.x,
-                        chunk.pos.z,
+                        chunkX,
+                        chunkZ,
                         snapshot,
                         16,
                         16,
@@ -365,7 +366,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
                 isCurrent = { capture ->
                     val result = commitProtocol.commitIfCurrent(
                         revision = capture.revision,
-                        currentGeneration = { chunkGeneration(dimension, chunk.pos.x, chunk.pos.z) },
+                        currentGeneration = { chunkGeneration(dimension, chunkX, chunkZ) },
                         currentBlockStateIds = { FabricChunkSnapshotAdapter.capture(level, chunk) },
                     ) { Unit }
                     result == OwnerThreadCommitResult.COMMITTED
