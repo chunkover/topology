@@ -1,10 +1,10 @@
+use crate::metrics::{run_measured, SchedulerMetrics};
 use crate::{CancellationToken, TaskContext, TaskGraph, TaskGraphError, TaskId};
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Condvar, Mutex};
-use crate::metrics::{run_measured, SchedulerMetrics};
 
 enum DynamicEvent {
     Completed(TaskId),
@@ -299,12 +299,15 @@ impl Scheduler {
                 let events = event_tx.clone();
                 let task_metrics = Arc::clone(&metrics);
                 self.pool.spawn(move || {
-                    let event =
-                        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_measured(&task_metrics, task))).is_ok() {
-                            DynamicEvent::Completed(id)
-                        } else {
-                            DynamicEvent::Panicked(id)
-                        };
+                    let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        run_measured(&task_metrics, task)
+                    }))
+                    .is_ok()
+                    {
+                        DynamicEvent::Completed(id)
+                    } else {
+                        DynamicEvent::Panicked(id)
+                    };
                     let _ = events.send(event);
                 });
                 *active += 1;
@@ -484,11 +487,13 @@ impl Scheduler {
                 let task_metrics = Arc::clone(&metrics);
                 self.pool.spawn(move || {
                     let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        run_measured(&task_metrics, || task(TaskContext::with_epoch(
-                            std::sync::Arc::new(access),
-                            task_cancellation,
-                            task_epoch,
-                        )));
+                        run_measured(&task_metrics, || {
+                            task(TaskContext::with_epoch(
+                                std::sync::Arc::new(access),
+                                task_cancellation,
+                                task_epoch,
+                            ))
+                        });
                     }))
                     .is_ok()
                     {
@@ -783,7 +788,10 @@ mod tests {
         let second = graph.add_task();
         let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>> = BTreeMap::new();
         for id in [first, second] {
-            tasks.insert(id, Box::new(|| std::thread::sleep(std::time::Duration::from_millis(2))));
+            tasks.insert(
+                id,
+                Box::new(|| std::thread::sleep(std::time::Duration::from_millis(2))),
+            );
         }
         scheduler.execute_graph(&graph, tasks).unwrap();
         let metrics = scheduler.metrics();
