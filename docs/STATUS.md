@@ -18,6 +18,8 @@ The eight product principles are documented and accepted as design requirements.
 
 ## Implemented
 
+- Added `/topology status`, a server-console/player-safe diagnostic that reports whether the server-lifetime native runtime is active, configured scheduler worker count, tracked dimensions/chunks, and current bounded bridge-executor activity. The native runtime is initialized by the server-level lifecycle and remains resident until server shutdown; `/topology analyze-chunk` remains a one-shot diagnostic workload and does not enable automatic tick parallelization.
+
 - Deterministic JVM publication-race tests now cover a compute result completing after chunk unload and after unload/reload at the same coordinates. Both cases prove that the old generation is rejected before a replacement snapshot is recaptured or any result is published. These tests exercise the JVM owner-thread gate; they do not substitute for a live Minecraft runtime race test.
 
 - Kotlin/JVM Gradle subproject targeting Java 25, with a version-neutral lifecycle contract and Fabric 26.4 server-side event adapter.
