@@ -109,12 +109,9 @@ internal object FabricBlockEntityMembershipAdapter {
     }
 
     private class PersistedBlockEntityNbtValue(
-        private val snapshot: CompoundTag,
+        snapshot: CompoundTag,
     ) : BlockEntityMembershipValue {
-        init {
-            // Keep an owned copy even when the serializer returns a mutable tag.
-            // This prevents subsequent mutations from rewriting the revision.
-        }
+        private val snapshot: CompoundTag = snapshot.copy()
 
         override fun sameAs(other: BlockEntityMembershipValue): Boolean =
             other is PersistedBlockEntityNbtValue && snapshot == other.snapshot
