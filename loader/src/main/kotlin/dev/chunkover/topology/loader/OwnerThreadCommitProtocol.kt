@@ -87,13 +87,15 @@ public class OwnerThreadCommitProtocol(
                 return OwnerThreadCommitResult.STALE
             }
 
-            val currentSnapshot = currentBlockStateIds()
-            // Supplemental revisions are checked inside the same owner-thread
-            // validation window. They cannot increase declared coverage.
+            // Run supplemental callbacks before the final block-state read.
+            // A callback is required to be read-only, but validating the snapshot
+            // afterwards also rejects accidental block-state mutation by a guard.
+            // Supplemental checks cannot increase declared coverage.
             if (!additionalRevisionIsCurrent()) {
                 return OwnerThreadCommitResult.STALE
             }
 
+            val currentSnapshot = currentBlockStateIds()
             val generationAfterRead = currentGeneration()
             if (generationAfterRead != generationBeforeRead ||
                 !baseRevisionIsCurrent(generationAfterRead, currentSnapshot)
