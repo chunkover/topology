@@ -1,6 +1,6 @@
 use crate::{
-    AccessMode, ChunkContext, RegionContext, RegionId, RegionOwnershipError, Scheduler,
-    SchedulerError, TaskAccess, TaskContext, TaskGraph, TaskGraphError, TaskId,
+    AccessMode, ChunkContext, RegionContext, RegionId, RegionMessage, RegionOwnershipError,
+    Scheduler, SchedulerError, TaskAccess, TaskContext, TaskGraph, TaskGraphError, TaskId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -54,6 +54,7 @@ impl RegionTaskContext {
 pub enum RegionTaskGraphError {
     UnknownTask(TaskId),
     SameRegion,
+    MessageDestinationMismatch { expected: RegionId, actual: RegionId },
     Graph(TaskGraphError),
 }
 
@@ -64,6 +65,10 @@ impl std::fmt::Display for RegionTaskGraphError {
             Self::SameRegion => {
                 formatter.write_str("cross-region dependency requires distinct regions")
             }
+            Self::MessageDestinationMismatch { expected, actual } => write!(
+                formatter,
+                "message targets region {actual:?}, but task was assigned to {expected:?}"
+            ),
             Self::Graph(error) => write!(formatter, "task graph error: {error:?}"),
         }
     }
@@ -137,6 +142,45 @@ impl RegionTaskGraph {
         let mut access = TaskAccess::new();
         access.insert(chunk.access_resource_id(), mode);
         self.add_task_with_access(region, access)
+    }
+
+    /// Creates a scheduler task for one message already removed from this region's mailbox.
+    ///
+    /// The message destination must match the task's region. The returned
+    /// closure is intended to be inserted into the task map passed to
+    /// Scheduler::execute_region_graph_dynamic; the handler therefore runs on
+    /// a scheduler worker, never on the mailbox polling thread. The caller is
+    /// responsible for retaining the returned message/task until submission.
+    pub fn add_message_task<F>(
+        &mut self,
+        region: &Arc<RegionContext>,
+        message: RegionMessage,
+        access: TaskAccess,
+        operation: F,
+    ) -> Result<(TaskId, RegionTask), RegionTaskGraphError>
+    where
+        F: FnOnce(RegionMessage, RegionTaskContext) + Send + 'static,
+    {
+        if region.is_closed() {
+            return Err(RegionTaskGraphError::MessageDestinationMismatch {
+                expected: region.id().clone(),
+                actual: message.destination().clone(),
+            });
+        }
+        if message.destination() != region.id() {
+            return Err(RegionTaskGraphError::MessageDestinationMismatch {
+                expected: region.id().clone(),
+                actual: message.destination().clone(),
+            });
+        }
+        let task = self
+            .add_task_with_access(region, access)
+            .map_err(|_| RegionTaskGraphError::MessageDestinationMismatch {
+                expected: region.id().clone(),
+                actual: message.destination().clone(),
+            })?;
+        let operation: RegionTask = Box::new(move |context| operation(message, context));
+        Ok((task, operation))
     }
 
     /// Adds an explicit dependency from one region's task to another.
@@ -298,6 +342,62 @@ mod tests {
 
         assert_eq!(completed.len(), 2);
         assert_eq!(observed.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn drained_message_is_submitted_and_handled_by_region_scheduler() {
+        let world = WorldContext::new();
+        let dimension = world.create_dimension("minecraft:overworld").unwrap();
+        let source_chunk = dimension.get_or_create_chunk(0, 0).unwrap();
+        let destination_chunk = dimension.get_or_create_chunk(8, 0).unwrap();
+        let source = dimension.get_region_for_chunk(0, 0).unwrap().unwrap();
+        let destination = dimension.get_region_for_chunk(8, 0).unwrap().unwrap();
+        source
+            .send_message_to(&destination, Arc::<[u8]>::from(&b"boundary-event"[..]))
+            .unwrap();
+        let message = destination.drain_messages(1).unwrap().pop().unwrap();
+
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let mut graph = RegionTaskGraph::new();
+        let (task, operation) = graph
+            .add_message_task(&destination, message, TaskAccess::new(), {
+                let observed = Arc::clone(&observed);
+                move |message, context| {
+                    assert_eq!(context.region_id(), message.destination());
+                    observed.lock().unwrap().push(message.payload().to_vec());
+                }
+            })
+            .unwrap();
+        let mut tasks = BTreeMap::new();
+        tasks.insert(task, operation);
+        let scheduler = Scheduler::new(1).unwrap();
+        scheduler.execute_region_graph_dynamic(&graph, tasks).unwrap();
+
+        assert_eq!(*observed.lock().unwrap(), vec![b"boundary-event".to_vec()]);
+        assert_eq!(source.id().dimension_id(), destination.id().dimension_id());
+        assert_eq!(source_chunk.id().x(), 0);
+        assert_eq!(destination_chunk.id().x(), 8);
+    }
+
+    #[test]
+    fn message_task_rejects_a_different_destination_region() {
+        let world = WorldContext::new();
+        let dimension = world.create_dimension("minecraft:overworld").unwrap();
+        let _source_chunk = dimension.get_or_create_chunk(0, 0).unwrap();
+        let _destination_chunk = dimension.get_or_create_chunk(8, 0).unwrap();
+        let source = dimension.get_region_for_chunk(0, 0).unwrap().unwrap();
+        let destination = dimension.get_region_for_chunk(8, 0).unwrap().unwrap();
+        source
+            .send_message_to(&destination, Arc::<[u8]>::from(&b"event"[..]))
+            .unwrap();
+        let message = destination.drain_messages(1).unwrap().pop().unwrap();
+        let mut graph = RegionTaskGraph::new();
+
+        assert!(matches!(
+            graph.add_message_task(&source, message, TaskAccess::new(), |_, _| {}),
+            Err(RegionTaskGraphError::MessageDestinationMismatch { .. })
+        ));
+        assert_eq!(graph.task_count(), 0);
     }
 
     #[test]
