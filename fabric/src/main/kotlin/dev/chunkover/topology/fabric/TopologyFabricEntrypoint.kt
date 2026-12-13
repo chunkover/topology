@@ -1,6 +1,7 @@
 package dev.chunkover.topology.fabric
 
 import com.mojang.brigadier.Command
+import dev.chunkover.topology.loader.BlockEntityLifecycleEpochTracker
 import dev.chunkover.topology.loader.ChunkSnapshotRevision
 import dev.chunkover.topology.loader.NativeFfmRuntimeControl
 import dev.chunkover.topology.loader.OwnerThreadCommitProtocol
@@ -9,6 +10,7 @@ import dev.chunkover.topology.loader.NativeRuntimeBridge
 import dev.chunkover.topology.loader.RuntimeLifecycle
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerBlockEntityEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
@@ -16,6 +18,7 @@ import net.minecraft.commands.Commands
 import net.minecraft.network.chat.Component
 import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.chunk.LevelChunk
 import java.nio.file.Path
 import java.util.IdentityHashMap
@@ -42,6 +45,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
         ServerLevelEvents.LOAD.register(::onLevelLoad)
         ServerLevelEvents.UNLOAD.register(::onLevelUnload)
         ServerChunkEvents.CHUNK_LOAD.register(::onChunkLoad)
+        ServerBlockEntityEvents.BLOCK_ENTITY_LOAD.register(::onBlockEntityLoad)
+        ServerBlockEntityEvents.BLOCK_ENTITY_UNLOAD.register(::onBlockEntityUnload)
         ServerChunkEvents.CHUNK_UNLOAD.register(::onChunkUnload)
         ServerLifecycleEvents.SERVER_STOPPED.register(::onServerStopped)
         CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
@@ -145,6 +150,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         var failure: Throwable? = null
         for ((x, z) in chunks.toList()) {
             state.invalidateChunkGeneration(dimensionId, x, z)
+            state.blockEntityLifecycleEpochs.chunkUnloaded(dimensionId, x, z)
             runCatching {
                 state.lifecycle.chunkUnloaded(SERVER_WORLD_ID, dimensionId, x, z)
             }.onFailure { failure = accumulate(failure, it) }
@@ -164,6 +170,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         if (chunks.add(coordinate)) {
             state.lifecycle.chunkLoaded(SERVER_WORLD_ID, dimensionId, coordinate.first, coordinate.second)
             state.markChunkLoaded(dimensionId, coordinate.first, coordinate.second)
+            state.blockEntityLifecycleEpochs.chunkLoaded(dimensionId, coordinate.first, coordinate.second)
         }
     }
 
@@ -174,8 +181,30 @@ public class TopologyFabricEntrypoint : ModInitializer {
         val coordinate = chunk.pos.x to chunk.pos.z
         if (chunks.remove(coordinate)) {
             state.invalidateChunkGeneration(dimensionId, coordinate.first, coordinate.second)
+            state.blockEntityLifecycleEpochs.chunkUnloaded(dimensionId, coordinate.first, coordinate.second)
             state.lifecycle.chunkUnloaded(SERVER_WORLD_ID, dimensionId, coordinate.first, coordinate.second)
         }
+    }
+
+
+    private fun onBlockEntityLoad(blockEntity: BlockEntity, level: ServerLevel) {
+        advanceBlockEntityLifecycleEpoch(blockEntity, level)
+    }
+
+    private fun onBlockEntityUnload(blockEntity: BlockEntity, level: ServerLevel) {
+        advanceBlockEntityLifecycleEpoch(blockEntity, level)
+    }
+
+    private fun advanceBlockEntityLifecycleEpoch(blockEntity: BlockEntity, level: ServerLevel) {
+        val state = synchronized(states) { states[level.server] } ?: return
+        val position = blockEntity.blockPos
+        val chunkX = Math.floorDiv(position.x, 16)
+        val chunkZ = Math.floorDiv(position.z, 16)
+        state.blockEntityLifecycleEpochs.membershipChanged(
+            dimensionId(level),
+            chunkX,
+            chunkZ,
+        )
     }
 
     private fun onServerStopped(server: MinecraftServer) {
@@ -247,6 +276,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         val levels: MutableMap<String, MutableSet<Pair<Int, Int>>> = linkedMapOf(),
     ) : AutoCloseable {
         private val generations = ConcurrentHashMap<Triple<String, Int, Int>, Long>()
+        val blockEntityLifecycleEpochs = BlockEntityLifecycleEpochTracker()
         private val generationSequence = AtomicLong()
         // ServerState is created by the Fabric lifecycle callback on the
         // Minecraft server thread; all commit-gate calls are marshalled there.
@@ -303,6 +333,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             var failure: Throwable? = null
             runCatching { lifecycle.close() }.onFailure { failure = it }
             generations.clear()
+            blockEntityLifecycleEpochs.clear()
             runCatching {
                 if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
                     error("Topology FFM submission executor did not terminate")
