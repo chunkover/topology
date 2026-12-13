@@ -87,9 +87,9 @@ See [Chunk revision coverage contract](CHUNK-REVISION-COVERAGE.md) for the compo
 - Rust tests for pointer validation, alignment, undersized output, dimension overflow, and exact input length.
 - JVM FFM integration test with a known synthetic snapshot and expected ordered summaries (implemented; CI passing).
 - Scheduler-backed ABI/FFM test against a registered chunk context, including rejection after unload (implemented; CI passing).
-- JVM unit tests for snapshot revision matching, load-generation mismatch, changed block-state IDs, changed snapshot length, owner-thread affinity, stale-action suppression, and commit failure propagation (implemented; CI pending).
+- JVM unit tests for snapshot revision matching, load-generation mismatch, changed block-state IDs, changed snapshot length, owner-thread affinity, stale-action suppression, commit failure propagation, and deterministic completion-after-unload/unload-reload publication races (implemented; CI pending).
 - Empty and maximum-size input boundary tests.
 - Verify the native function retains no caller pointer after return.
 - Run Rust format/tests/Clippy and Java 25 FFM integration tests (passing in CI run 49082906974).
-- Add deterministic unload/reload-during-compute race tests and a live Fabric server test for owner-thread revalidation.
+- Add a live Fabric server test for owner-thread revalidation and save/load lifecycle coverage.
 - The live Fabric extraction path is compiled in CI; a dedicated/integrated server launch and in-game command run remain required before claiming runtime validation.
