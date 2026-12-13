@@ -4,6 +4,9 @@ use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
+/// A task closure that receives a lifetime-scoped resource capability context.
+pub type ContextTask = Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>;
+
 /// Errors returned while constructing or using the native scheduler.
 #[derive(Debug)]
 pub enum SchedulerError {
@@ -79,7 +82,7 @@ impl Scheduler {
     pub fn execute_graph_with_context(
         &self,
         graph: &TaskGraph,
-        mut tasks: BTreeMap<TaskId, Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>>,
+        mut tasks: BTreeMap<TaskId, ContextTask>,
     ) -> Result<Vec<TaskId>, SchedulerError> {
         let levels = validate_task_ids(graph, tasks.keys().copied())?;
         let mut completed = Vec::with_capacity(graph.task_count());
@@ -231,7 +234,7 @@ mod tests {
         let mut graph = TaskGraph::new();
         let task_id = graph.add_task_with_access(TaskAccess::new().write(resource.id()));
         let task_resource = Arc::clone(&resource);
-        let mut tasks: BTreeMap<TaskId, Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>> =
+        let mut tasks: BTreeMap<TaskId, ContextTask> =
             BTreeMap::new();
         tasks.insert(
             task_id,
@@ -255,7 +258,7 @@ mod tests {
         let task_resource = Arc::clone(&resource);
         let rejected = Arc::new(AtomicUsize::new(0));
         let task_rejected = Arc::clone(&rejected);
-        let mut tasks: BTreeMap<TaskId, Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>> =
+        let mut tasks: BTreeMap<TaskId, ContextTask> =
             BTreeMap::new();
         tasks.insert(
             task_id,
