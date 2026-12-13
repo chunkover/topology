@@ -73,3 +73,11 @@ A regression was identified in the context-aware dynamic executor: it blocked in
   decision: workspace policy currently forbids unsafe Rust, while stable
   exported native symbols and JNI/FFM integration need a deliberate boundary.
   Java baseline and Minecraft version are also not finalized.
+
+
+## Experimental native ABI v1
+
+- Added the isolated Rust crate `topology-abi` (`cdylib` + `rlib`) with scalar C symbols for ABI version, runtime creation, cancellation, and destruction. Create returns a packed `u64` (high byte status, low 56 bits handle); other operations return stable integer status codes.
+- The ABI crate is separate from `topology-runtime`, which retains the workspace `unsafe_code = forbid` lint. The ABI has no pointer parameters or raw-memory operations. Exported entry points contain unwinding panics with `catch_unwind`; do not build this library with `panic=abort` if panic-to-status containment is required.
+- Added Rust tests for version, create/cancel/destroy, invalid worker count, invalid handles, and duplicate destruction. CI now builds the release `topology-abi` cdylib after Rust format/tests/Clippy.
+- Still not connected to Kotlin: no Java FFM/JNI downcall implementation, native library discovery/packaging, or end-to-end JVM↔Rust integration test exists. The ABI remains experimental and may change before stable release.
