@@ -3,7 +3,8 @@ use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use crate::metrics::{run_measured, SchedulerMetrics};
 
 enum DynamicEvent {
     Completed(TaskId),
@@ -105,6 +106,7 @@ pub struct Scheduler {
     worker_count: NonZeroUsize,
     lifecycle: Lifecycle,
     cancellation: CancellationToken,
+    metrics: Arc<SchedulerMetrics>,
 }
 
 impl Scheduler {
@@ -123,6 +125,7 @@ impl Scheduler {
             worker_count,
             lifecycle: Lifecycle::default(),
             cancellation: CancellationToken::new(),
+            metrics: Arc::new(SchedulerMetrics::default()),
         })
     }
 
@@ -188,6 +191,12 @@ impl Scheduler {
             .shutdown
     }
 
+    /// Returns a point-in-time snapshot of bounded scheduler task metrics.
+    #[must_use]
+    pub fn metrics(&self) -> crate::metrics::SchedulerMetricsSnapshot {
+        self.metrics.snapshot()
+    }
+
     /// Returns the configured number of worker threads.
     #[must_use]
     pub const fn worker_count(&self) -> usize {
@@ -216,9 +225,13 @@ impl Scheduler {
                     (task, std::sync::Arc::new(access.clone()))
                 })
                 .collect();
+            let metrics = Arc::clone(&self.metrics);
+            let scheduler_cancellation = self.cancellation.clone();
             self.pool.install(|| {
                 wave.into_par_iter().for_each(|(task, access)| {
-                    task(TaskContext::new(access, self.cancellation.clone()));
+                    run_measured(&metrics, || {
+                        task(TaskContext::new(access, scheduler_cancellation.clone()));
+                    });
                 })
             });
             completed.extend(level);
@@ -276,6 +289,7 @@ impl Scheduler {
         // Bound queued + running work. Rayon bounds worker threads, but its
         // submission queue is otherwise not an admission-control mechanism.
         let max_in_flight = self.worker_count().saturating_mul(2).max(1);
+        let metrics = Arc::clone(&self.metrics);
         let submit_ready = |ready: &mut BTreeSet<TaskId>,
                             tasks: &mut BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
                             active: &mut usize| {
@@ -283,9 +297,10 @@ impl Scheduler {
                 let Some(id) = ready.pop_first() else { break };
                 let task = tasks.remove(&id).expect("task set validated");
                 let events = event_tx.clone();
+                let task_metrics = Arc::clone(&metrics);
                 self.pool.spawn(move || {
                     let event =
-                        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(task)).is_ok() {
+                        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_measured(&task_metrics, task))).is_ok() {
                             DynamicEvent::Completed(id)
                         } else {
                             DynamicEvent::Panicked(id)
@@ -452,6 +467,7 @@ impl Scheduler {
 
         // Keep the Rayon submission queue bounded as well as the worker pool.
         let max_in_flight = self.worker_count().saturating_mul(2).max(1);
+        let metrics = Arc::clone(&self.metrics);
         let submit_ready = |ready: &mut BTreeSet<TaskId>,
                             tasks: &mut BTreeMap<TaskId, ContextTask>,
                             active: &mut usize| {
@@ -465,13 +481,14 @@ impl Scheduler {
                 let events = event_tx.clone();
                 let task_cancellation = cancellation.clone();
                 let task_epoch = epoch.clone();
+                let task_metrics = Arc::clone(&metrics);
                 self.pool.spawn(move || {
                     let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        task(TaskContext::with_epoch(
+                        run_measured(&task_metrics, || task(TaskContext::with_epoch(
                             std::sync::Arc::new(access),
                             task_cancellation,
                             task_epoch,
-                        ));
+                        )));
                     }))
                     .is_ok()
                     {
@@ -578,6 +595,7 @@ impl Scheduler {
         let mut panic_task = None;
         let max_in_flight = self.worker_count().saturating_mul(2).max(1);
 
+        let metrics = Arc::clone(&self.metrics);
         let submit_ready =
             |ready: &mut BTreeSet<TaskId>,
              tasks: &mut BTreeMap<TaskId, Box<dyn FnOnce(CancellationToken) + Send>>,
@@ -587,10 +605,11 @@ impl Scheduler {
                     let task = tasks.remove(&id).expect("task set validated");
                     let events = event_tx.clone();
                     let task_token = cancellation.clone();
+                    let task_metrics = Arc::clone(&metrics);
                     self.pool.spawn(move || {
                         let event =
                             if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                task(task_token);
+                                run_measured(&task_metrics, || task(task_token));
                             }))
                             .is_ok()
                             {
@@ -656,9 +675,13 @@ impl Scheduler {
         T: Send,
     {
         let _execution = self.begin_execution()?;
-        Ok(self
-            .pool
-            .install(|| tasks.into_par_iter().map(|task| task()).collect()))
+        let metrics = Arc::clone(&self.metrics);
+        Ok(self.pool.install(|| {
+            tasks
+                .into_par_iter()
+                .map(|task| run_measured(&metrics, task))
+                .collect()
+        }))
     }
 
     /// Executes a task graph in dependency-ordered parallel waves.
@@ -680,8 +703,11 @@ impl Scheduler {
                 .iter()
                 .map(|task_id| tasks.remove(task_id).expect("task set validated"))
                 .collect();
-            self.pool
-                .install(|| wave.into_par_iter().for_each(|task| task()));
+            let metrics = Arc::clone(&self.metrics);
+            self.pool.install(|| {
+                wave.into_par_iter()
+                    .for_each(|task| run_measured(&metrics, task));
+            });
             completed.extend(level);
         }
         Ok(completed)
@@ -748,6 +774,45 @@ mod tests {
     use crate::{Resource, TaskAccess};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn scheduler_metrics_count_tasks_and_track_peak_concurrency() {
+        let scheduler = Scheduler::new(2).unwrap();
+        let mut graph = TaskGraph::new();
+        let first = graph.add_task();
+        let second = graph.add_task();
+        let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>> = BTreeMap::new();
+        for id in [first, second] {
+            tasks.insert(id, Box::new(|| std::thread::sleep(std::time::Duration::from_millis(2))));
+        }
+        scheduler.execute_graph(&graph, tasks).unwrap();
+        let metrics = scheduler.metrics();
+        assert_eq!(metrics.tasks_started, 2);
+        assert_eq!(metrics.tasks_completed, 2);
+        assert_eq!(metrics.tasks_panicked, 0);
+        assert_eq!(metrics.active_tasks, 0);
+        assert!(metrics.peak_active_tasks >= 1);
+        assert!(metrics.total_task_time_ns > 0);
+        assert!(metrics.max_task_time_ns > 0);
+    }
+
+    #[test]
+    fn scheduler_metrics_count_panicked_tasks_without_leaking_active_count() {
+        let scheduler = Scheduler::new(1).unwrap();
+        let mut graph = TaskGraph::new();
+        let id = graph.add_task();
+        let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>> = BTreeMap::new();
+        tasks.insert(id, Box::new(|| panic!("expected test panic")));
+        assert!(matches!(
+            scheduler.execute_graph_dynamic(&graph, tasks),
+            Err(SchedulerError::TaskPanicked(task)) if task == id
+        ));
+        let metrics = scheduler.metrics();
+        assert_eq!(metrics.tasks_started, 1);
+        assert_eq!(metrics.tasks_completed, 0);
+        assert_eq!(metrics.tasks_panicked, 1);
+        assert_eq!(metrics.active_tasks, 0);
+    }
 
     #[test]
     fn shutdown_rejects_new_executions_and_is_idempotent() {
