@@ -5,9 +5,9 @@
 //! callbacks, or borrowed memory cross the boundary. The workspace's
 //! unsafe-code prohibition remains enabled for the runtime crate.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use topology_runtime::{process_runtime_host, RuntimeHostError};
+use topology_runtime::{RuntimeHostError, process_runtime_host};
 
 pub const ABI_VERSION: u32 = 1;
 pub const STATUS_OK: i32 = 0;
@@ -44,9 +44,7 @@ pub extern "C" fn topology_runtime_create(worker_count: u32) -> u64 {
     match catch_unwind(AssertUnwindSafe(|| {
         let host = process_runtime_host();
         match host.create(worker_count as usize) {
-            Ok(handle) if handle.value() <= HANDLE_MASK => {
-                encode_create(STATUS_OK, handle.value())
-            }
+            Ok(handle) if handle.value() <= HANDLE_MASK => encode_create(STATUS_OK, handle.value()),
             Ok(handle) => {
                 let _ = host.destroy(handle);
                 encode_create(STATUS_INTERNAL, 0)
@@ -126,6 +124,9 @@ mod tests {
     fn rejects_invalid_handles() {
         assert_eq!(topology_runtime_cancel(0), STATUS_INVALID_ARGUMENT);
         assert_eq!(topology_runtime_destroy(0), STATUS_INVALID_ARGUMENT);
-        assert_eq!(topology_runtime_cancel(0x0100_0000_0000_0000), STATUS_INVALID_ARGUMENT);
+        assert_eq!(
+            topology_runtime_cancel(0x0100_0000_0000_0000),
+            STATUS_INVALID_ARGUMENT
+        );
     }
 }
