@@ -4,10 +4,6 @@ use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
-enum DynamicJob {
-    Run(TaskId, Box<dyn FnOnce() + Send>),
-    Stop,
-}
 enum DynamicEvent {
     Completed(TaskId),
     Panicked(TaskId),
@@ -120,10 +116,11 @@ impl Scheduler {
 
     /// Executes tasks as soon as all dependency and resource-conflict predecessors finish.
     ///
-    /// Newly-ready dependents are dispatched without waiting for unrelated tasks.
-    /// Conflicting resource accesses are serialized in stable topological order.
-    /// The returned IDs are in observed completion order. A task panic is contained
-    /// and returned as TaskPanicked; tasks not yet dispatched are not executed.
+    /// Newly-ready dependents are submitted to this scheduler's persistent Rayon
+    /// pool without waiting for unrelated tasks. Conflicting declared accesses
+    /// are serialized in stable topological order. Returned IDs are in observed
+    /// completion order. On panic, no further tasks are submitted; already-running
+    /// tasks are drained before TaskPanicked is returned.
     pub fn execute_graph_dynamic(
         &self,
         graph: &TaskGraph,
@@ -131,7 +128,6 @@ impl Scheduler {
     ) -> Result<Vec<TaskId>, SchedulerError> {
         use std::collections::BTreeSet;
         use std::sync::mpsc;
-        use std::sync::{Arc, Mutex};
 
         let dependencies = graph
             .scheduling_dependencies()
@@ -159,54 +155,40 @@ impl Scheduler {
             .iter()
             .filter_map(|(task, count)| (*count == 0).then_some(*task))
             .collect();
-
-        let (job_tx, job_rx) = mpsc::channel::<DynamicJob>();
-        let job_rx = Arc::new(Mutex::new(job_rx));
         let (event_tx, event_rx) = mpsc::channel::<DynamicEvent>();
-        let worker_count = self.worker_count.get();
         let mut completed = Vec::with_capacity(graph.task_count());
-        let mut dispatched = 0usize;
+        let mut active = 0usize;
+        let mut panic_task = None;
 
-        std::thread::scope(|scope| {
-            for _ in 0..worker_count {
-                let receiver = Arc::clone(&job_rx);
-                let events = event_tx.clone();
-                scope.spawn(move || {
-                    loop {
-                        let message = receiver.lock().expect("job receiver poisoned").recv();
-                        match message {
-                            Ok(DynamicJob::Run(id, task)) => {
-                                let event =
-                                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(task))
-                                        .is_ok()
-                                    {
-                                        DynamicEvent::Completed(id)
-                                    } else {
-                                        DynamicEvent::Panicked(id)
-                                    };
-                                if events.send(event).is_err() {
-                                    break;
-                                }
-                            }
-                            Ok(DynamicJob::Stop) | Err(_) => break,
-                        }
-                    }
-                });
-            }
-            drop(event_tx);
-
+        let submit_ready = |ready: &mut BTreeSet<TaskId>,
+                            tasks: &mut BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
+                            active: &mut usize| {
             while let Some(id) = ready.pop_first() {
                 let task = tasks.remove(&id).expect("task set validated");
-                job_tx.send(DynamicJob::Run(id, task)).map_err(|_| {
-                    SchedulerError::PoolBuild("dynamic worker channel closed".into())
-                })?;
-                dispatched += 1;
+                let events = event_tx.clone();
+                self.pool.spawn(move || {
+                    let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(task))
+                        .is_ok()
+                    {
+                        DynamicEvent::Completed(id)
+                    } else {
+                        DynamicEvent::Panicked(id)
+                    };
+                    let _ = events.send(event);
+                });
+                *active += 1;
             }
+        };
 
-            while completed.len() < graph.task_count() {
-                match event_rx.recv() {
-                    Ok(DynamicEvent::Completed(id)) => {
-                        completed.push(id);
+        submit_ready(&mut ready, &mut tasks, &mut active);
+        drop(event_tx);
+
+        while active > 0 {
+            match event_rx.recv() {
+                Ok(DynamicEvent::Completed(id)) => {
+                    active -= 1;
+                    completed.push(id);
+                    if panic_task.is_none() {
                         if let Some(children) = dependents.get(&id) {
                             for child in children {
                                 let count = remaining.get_mut(child).expect("dependent exists");
@@ -216,39 +198,29 @@ impl Scheduler {
                                 }
                             }
                         }
-                        while let Some(next) = ready.pop_first() {
-                            let task = tasks.remove(&next).expect("task set validated");
-                            if job_tx.send(DynamicJob::Run(next, task)).is_err() {
-                                for _ in 0..worker_count {
-                                    let _ = job_tx.send(DynamicJob::Stop);
-                                }
-                                return Err(SchedulerError::PoolBuild(
-                                    "dynamic worker channel closed".into(),
-                                ));
-                            }
-                            dispatched += 1;
-                        }
-                    }
-                    Ok(DynamicEvent::Panicked(id)) => {
-                        for _ in 0..worker_count {
-                            let _ = job_tx.send(DynamicJob::Stop);
-                        }
-                        return Err(SchedulerError::TaskPanicked(id));
-                    }
-                    Err(_) => {
-                        return Err(SchedulerError::PoolBuild(
-                            "dynamic worker event channel closed".into(),
-                        ));
+                        submit_ready(&mut ready, &mut tasks, &mut active);
                     }
                 }
+                Ok(DynamicEvent::Panicked(id)) => {
+                    active -= 1;
+                    if panic_task.is_none() {
+                        panic_task = Some(id);
+                    }
+                    // Drain all tasks already submitted, but do not release
+                    // dependents or submit additional work after a panic.
+                }
+                Err(_) => {
+                    return Err(SchedulerError::PoolBuild(
+                        "dynamic worker event channel closed".into(),
+                    ));
+                }
             }
-            debug_assert_eq!(dispatched, graph.task_count());
-            for _ in 0..worker_count {
-                let _ = job_tx.send(DynamicJob::Stop);
-            }
-            Ok(())
-        })?;
+        }
 
+        if let Some(task) = panic_task {
+            return Err(SchedulerError::TaskPanicked(task));
+        }
+        debug_assert_eq!(completed.len(), graph.task_count());
         Ok(completed)
     }
 
