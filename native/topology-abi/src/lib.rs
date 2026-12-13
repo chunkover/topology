@@ -3,11 +3,14 @@
 //! Raw pointers are accepted only by this isolated crate. The core runtime
 //! owns copied Rust data and never retains caller memory after a downcall.
 
+use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex};
 use std::{mem, ptr, slice};
 
 use topology_runtime::{
-    ChunkSnapshot, MAX_SNAPSHOT_CELLS, RuntimeHandle, RuntimeHostError, process_runtime_host,
+    ChunkSnapshot, ContextTask, MAX_SNAPSHOT_CELLS, RuntimeHandle, RuntimeHostError, TaskAccess,
+    TaskGraph, process_runtime_host, summarize_chunk_columns,
 };
 
 pub const ABI_VERSION: u32 = 3;
@@ -15,6 +18,7 @@ pub const STATUS_OK: i32 = 0;
 pub const STATUS_INVALID_ARGUMENT: i32 = 1;
 pub const STATUS_UNKNOWN_HANDLE: i32 = 2;
 pub const STATUS_INTERNAL: i32 = 3;
+pub const STATUS_STALE: i32 = 4;
 
 const HANDLE_MASK: u64 = 0x00ff_ffff_ffff_ffff;
 
@@ -35,6 +39,7 @@ fn status_for_error(error: RuntimeHostError) -> i32 {
         RuntimeHostError::UnknownHandle(_)
         | RuntimeHostError::UnknownWorld(_)
         | RuntimeHostError::UnknownDimension(_)
+        | RuntimeHostError::UnknownChunk { .. }
         | RuntimeHostError::RuntimeClosed => STATUS_UNKNOWN_HANDLE,
         RuntimeHostError::HandleSpaceExhausted
         | RuntimeHostError::Poisoned
@@ -56,6 +61,82 @@ fn decode_runtime(raw: u64) -> Result<RuntimeHandle, i32> {
 
 fn valid_child_handle(raw: u64) -> bool {
     raw != 0 && raw <= HANDLE_MASK
+}
+
+fn copy_snapshot_from_ffi(
+    block_state_ids: *const u32,
+    block_count: u32,
+    width: u32,
+    depth: u32,
+    height: u32,
+    min_y: i32,
+    output: *mut TopologyColumnSummary,
+    output_capacity: u32,
+) -> Result<ChunkSnapshot, i32> {
+    if block_state_ids.is_null() || output.is_null() || width == 0 || depth == 0 || height == 0 {
+        return Err(STATUS_INVALID_ARGUMENT);
+    }
+    let expected = (width as usize)
+        .checked_mul(depth as usize)
+        .and_then(|area| area.checked_mul(height as usize))
+        .filter(|count| *count <= MAX_SNAPSHOT_CELLS)
+        .ok_or(STATUS_INVALID_ARGUMENT)?;
+    let columns = (width as usize)
+        .checked_mul(depth as usize)
+        .filter(|count| *count <= u32::MAX as usize)
+        .ok_or(STATUS_INVALID_ARGUMENT)?;
+    if width > u16::MAX as u32
+        || depth > u16::MAX as u32
+        || height > u16::MAX as u32
+        || min_y.checked_add(height.saturating_sub(1) as i32).is_none()
+        || block_count as usize != expected
+        || (output_capacity as usize) < columns
+    {
+        return Err(STATUS_INVALID_ARGUMENT);
+    }
+    if (block_state_ids as usize) % mem::align_of::<u32>() != 0
+        || (output as usize) % mem::align_of::<TopologyColumnSummary>() != 0
+    {
+        return Err(STATUS_INVALID_ARGUMENT);
+    }
+    let input_bytes = expected
+        .checked_mul(mem::size_of::<u32>())
+        .ok_or(STATUS_INVALID_ARGUMENT)?;
+    let output_bytes = columns
+        .checked_mul(mem::size_of::<TopologyColumnSummary>())
+        .ok_or(STATUS_INVALID_ARGUMENT)?;
+    let input_start = block_state_ids as usize;
+    let output_start = output as usize;
+    let input_end = input_start.checked_add(input_bytes).ok_or(STATUS_INVALID_ARGUMENT)?;
+    let output_end = output_start.checked_add(output_bytes).ok_or(STATUS_INVALID_ARGUMENT)?;
+    if input_start < output_end && output_start < input_end {
+        return Err(STATUS_INVALID_ARGUMENT);
+    }
+
+    // SAFETY: caller contract plus null/alignment/length/overlap validation.
+    // The input is copied immediately and no caller memory is retained.
+    let copied = unsafe { slice::from_raw_parts(block_state_ids, expected) }.to_vec();
+    ChunkSnapshot::new(width as u16, depth as u16, min_y, height as u16, copied)
+        .map_err(|_| STATUS_INVALID_ARGUMENT)
+}
+
+fn write_summary_records(
+    summaries: Vec<topology_runtime::ChunkColumnSummary>,
+    output: *mut TopologyColumnSummary,
+) {
+    let records: Vec<_> = summaries
+        .into_iter()
+        .map(|summary| TopologyColumnSummary {
+            x: summary.x,
+            z: summary.z,
+            top_y: summary.top_non_air_y.unwrap_or(0),
+            has_top: if summary.top_non_air_y.is_some() { 1 } else { 0 },
+            non_air_blocks: summary.non_air_blocks,
+        })
+        .collect();
+    // SAFETY: output capacity, alignment, validity, and exclusivity were checked
+    // by copy_snapshot_from_ffi and remain the caller's responsibility.
+    unsafe { ptr::copy_nonoverlapping(records.as_ptr(), output, records.len()) };
 }
 
 #[unsafe(no_mangle)]
@@ -328,6 +409,91 @@ pub extern "C" fn topology_chunk_summarize(
         // every record. The caller keeps the destination exclusively writable.
         unsafe { ptr::copy_nonoverlapping(records.as_ptr(), output, records.len()) };
         STATUS_OK
+    })) {
+        Ok(status) => status,
+        Err(_) => STATUS_INTERNAL,
+    }
+}
+
+/// Executes chunk summary work on the runtime's persistent native scheduler.
+/// The loaded chunk's epoch and cancellation token reject work invalidated by unload.
+/// Input is copied before dispatch; output is written only after an epoch-checked publish.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+#[unsafe(no_mangle)]
+pub extern "C" fn topology_chunk_summarize_scheduled(
+    runtime: u64,
+    dimension: u64,
+    chunk_x: i32,
+    chunk_z: i32,
+    block_state_ids: *const u32,
+    block_count: u32,
+    width: u32,
+    depth: u32,
+    height: u32,
+    min_y: i32,
+    output: *mut TopologyColumnSummary,
+    output_capacity: u32,
+) -> i32 {
+    match catch_unwind(AssertUnwindSafe(|| {
+        let runtime = match decode_runtime(runtime) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        if !valid_child_handle(dimension) {
+            return STATUS_INVALID_ARGUMENT;
+        }
+        let snapshot = match copy_snapshot_from_ffi(
+            block_state_ids, block_count, width, depth, height, min_y, output, output_capacity,
+        ) {
+            Ok(snapshot) => Arc::new(snapshot),
+            Err(status) => return status,
+        };
+
+        let result = process_runtime_host().with_chunk_and_scheduler(
+            runtime,
+            dimension,
+            chunk_x,
+            chunk_z,
+            |scheduler, chunk| {
+                let published = Arc::new(Mutex::new(None));
+                let task_published = Arc::clone(&published);
+                let task_snapshot = Arc::clone(&snapshot);
+                let mut graph = TaskGraph::new();
+                let task_id = graph.add_task_with_access(TaskAccess::new());
+                let mut tasks: BTreeMap<_, ContextTask> = BTreeMap::new();
+                tasks.insert(
+                    task_id,
+                    Box::new(move |context| {
+                        if context.is_cancelled() {
+                            return;
+                        }
+                        let summaries = summarize_chunk_columns(&task_snapshot);
+                        let _ = context.commit_if_current(|| {
+                            if let Ok(mut slot) = task_published.lock() {
+                                *slot = Some(summaries);
+                            }
+                        });
+                    }),
+                );
+                let cancellation = chunk.cancellation_token();
+                let epoch = chunk.epoch_domain();
+                match scheduler.execute_graph_dynamic_with_context_epoch_cancellable(
+                    &graph, tasks, cancellation, &epoch,
+                ) {
+                    Ok(_) => match published.lock() {
+                        Ok(mut slot) => slot.take().map_or(STATUS_STALE, |summaries| {
+                            write_summary_records(summaries, output);
+                            STATUS_OK
+                        }),
+                        Err(_) => STATUS_INTERNAL,
+                    },
+                    Err(topology_runtime::SchedulerError::Cancelled)
+                    | Err(topology_runtime::SchedulerError::Epoch(_)) => STATUS_STALE,
+                    Err(_) => STATUS_INTERNAL,
+                }
+            },
+        );
+        result.map_or_else(status_for_error, |status| status)
     })) {
         Ok(status) => status,
         Err(_) => STATUS_INTERNAL,
