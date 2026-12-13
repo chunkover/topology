@@ -14,6 +14,14 @@ use crate::{Scheduler, SchedulerError};
 pub struct RuntimeHandle(u64);
 
 impl RuntimeHandle {
+    /// Reconstructs a handle received through the scalar native ABI.
+    ///
+    /// This does not prove that the handle is currently registered; every
+    /// RuntimeHost operation still validates membership.
+    pub fn from_abi(value: u64) -> Option<Self> {
+        (value != 0).then_some(Self(value))
+    }
+
     pub fn value(self) -> u64 {
         self.0
     }
