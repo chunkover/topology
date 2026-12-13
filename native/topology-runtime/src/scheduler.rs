@@ -1092,7 +1092,7 @@ mod tests {
         let scheduler = Scheduler::new(2).unwrap();
         let tasks: Vec<Box<dyn FnOnce() -> i32 + Send>> =
             vec![Box::new(|| 10), Box::new(|| 20), Box::new(|| 30)];
-        let results = scheduler.execute_batch(tasks);
+        let results = scheduler.execute_batch(tasks).unwrap();
         assert_eq!(results, vec![10, 20, 30]);
         assert_eq!(scheduler.worker_count(), 2);
     }
@@ -1109,7 +1109,7 @@ mod tests {
             })
             .collect();
 
-        scheduler.execute_batch(tasks);
+        scheduler.execute_batch(tasks).unwrap();
         assert_eq!(completed.load(Ordering::SeqCst), 64);
     }
 
