@@ -46,6 +46,12 @@ public class BlockEntityLifecycleEpochTracker {
         epochs.remove(ChunkKey(dimension, x, z))
     }
 
+    /** Removes all tracked chunks belonging to a dimension that is unloading. */
+    @Synchronized
+    public fun dimensionUnloaded(dimension: String) {
+        epochs.keys.removeIf { it.dimension == dimension }
+    }
+
     @Synchronized
     public fun currentEpoch(dimension: String, x: Int, z: Int): Long? =
         epochs[ChunkKey(dimension, x, z)]
