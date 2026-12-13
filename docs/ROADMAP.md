@@ -29,7 +29,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add experimental ABI v2 world/dimension/chunk lifecycle operations with opaque handles and explicit parent validation.
 - [x] Forward Kotlin world/dimension/chunk lifecycle events through Java 25 FFM and exercise the path in Linux CI.
 - [ ] Benchmark bridge overhead and batched calls.
-- [ ] Add a scalar native kernel and equivalence tests.
+- [x] Add a scalar/Rayon native chunk column-summary kernel and Rust-side reference tests.\n- [x] Add experimental ABI v3 bounded bulk snapshot transfer and Java 25 FFM/Kotlin synthetic-data integration test (execution pending).
 
 ## Phase 3 — Scheduler, determinism, and observability foundation
 - [x] Add deterministic dependency graph, bounded Rayon execution, access sets, conflict-aware scheduling, and dynamic ready queue.
@@ -48,8 +48,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 
 ## Phase 4 — Real Minecraft data and CPU baseline
 - [ ] Launch and test Minecraft 26.4 dedicated and integrated servers; verify lifecycle ordering and clean shutdown.
-- [ ] Design bounded, immutable Chunk Snapshot API and JVM/native batch representation.
-- [ ] Implement snapshot → scalar CPU compute → epoch/ownership-validated JVM-thread commit.
+- [x] Design bounded, immutable Chunk Snapshot API and JVM/native batch representation.
+- [ ] Implement live Minecraft snapshot → native scalar CPU compute → epoch/ownership-validated JVM-thread commit (ABI v3 synthetic-array transfer and native compute primitive exist; Fabric extraction/commit remain outstanding).
 - [ ] Add save/load, unload-during-compute, cancellation, and stale-result tests.
 - [ ] Establish reproducible Vanilla and Topology CPU-only benchmarks before optimization.
 - [x] Add an initial bounded Rust-owned block-state snapshot type and deterministic parallel column-summary kernel (native prototype only; not connected to Minecraft).
