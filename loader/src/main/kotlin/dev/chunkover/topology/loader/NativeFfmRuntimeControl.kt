@@ -3,7 +3,7 @@ package dev.chunkover.topology.loader
 import java.nio.file.Path
 
 /**
- * Java 25 FFM implementation of the experimental Topology ABI v2.
+ * Java 25 FFM implementation of the experimental Topology ABI v3.
  *
  * Runtime, world, dimension, and chunk lifecycle calls cross the ABI using
  * opaque integer handles and signed chunk coordinates. Minecraft string IDs
