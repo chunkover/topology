@@ -1,5 +1,7 @@
+use crate::{TaskGraph, TaskGraphError, TaskId};
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
+use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
 /// Errors returned while constructing or using the native scheduler.
@@ -7,6 +9,9 @@ use std::num::NonZeroUsize;
 pub enum SchedulerError {
     InvalidWorkerCount,
     PoolBuild(String),
+    Graph(TaskGraphError),
+    MissingTask(TaskId),
+    UnexpectedTask(TaskId),
 }
 
 impl std::fmt::Display for SchedulerError {
@@ -14,16 +19,20 @@ impl std::fmt::Display for SchedulerError {
         match self {
             Self::InvalidWorkerCount => formatter.write_str("worker count must be non-zero"),
             Self::PoolBuild(message) => write!(formatter, "failed to build worker pool: {message}"),
+            Self::Graph(error) => write!(formatter, "invalid task graph: {error:?}"),
+            Self::MissingTask(task) => write!(formatter, "no executable supplied for task {}", task.index()),
+            Self::UnexpectedTask(task) => write!(formatter, "executable supplied for unknown task {}", task.index()),
         }
     }
 }
 
 impl std::error::Error for SchedulerError {}
 
-/// A bounded worker pool for independent, caller-owned compute tasks.
+/// A bounded worker pool for caller-owned compute tasks.
 ///
-/// Callers must ensure submitted tasks do not concurrently mutate shared
-/// Minecraft state and that all required dependencies have completed.
+/// The graph-aware API only runs tasks in the same dependency level together.
+/// Callers remain responsible for declaring complete dependencies and for
+/// ensuring task access to Minecraft state is safe.
 pub struct Scheduler {
     pool: ThreadPool,
     worker_count: NonZeroUsize,
@@ -50,7 +59,6 @@ impl Scheduler {
     }
 
     /// Executes independent tasks in parallel and waits for the entire batch.
-    ///
     /// Results retain input order. Each task is consumed exactly once.
     pub fn execute_batch<T>(&self, tasks: Vec<Box<dyn FnOnce() -> T + Send>>) -> Vec<T>
     where
@@ -58,11 +66,45 @@ impl Scheduler {
     {
         self.pool.install(|| tasks.into_par_iter().map(|task| task()).collect())
     }
+
+    /// Executes a task graph in dependency-ordered parallel waves.
+    ///
+    /// All task closures are validated before any closure runs. A task starts
+    /// only after every prerequisite in an earlier wave has completed. Tasks
+    /// within one wave may run concurrently. The returned vector contains
+    /// completed task IDs in deterministic wave order.
+    pub fn execute_graph(
+        &self,
+        graph: &TaskGraph,
+        mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
+    ) -> Result<Vec<TaskId>, SchedulerError> {
+        let levels = graph.execution_levels().map_err(SchedulerError::Graph)?;
+        for task_id in graph.task_ids() {
+            if !tasks.contains_key(&task_id) {
+                return Err(SchedulerError::MissingTask(task_id));
+            }
+        }
+        if let Some(unexpected) = tasks.keys().find(|task| !graph.task_ids().contains(task)) {
+            return Err(SchedulerError::UnexpectedTask(*unexpected));
+        }
+
+        let mut completed = Vec::with_capacity(graph.task_count());
+        for level in levels {
+            let wave: Vec<_> = level
+                .iter()
+                .map(|task_id| tasks.remove(task_id).expect("task set validated"))
+                .collect();
+            self.pool.install(|| wave.into_par_iter().for_each(|task| task()));
+            completed.extend(level);
+        }
+        Ok(completed)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
@@ -89,10 +131,10 @@ mod tests {
     #[test]
     fn executes_each_task_once() {
         let scheduler = Scheduler::new(3).unwrap();
-        let completed = std::sync::Arc::new(AtomicUsize::new(0));
+        let completed = Arc::new(AtomicUsize::new(0));
         let tasks: Vec<_> = (0..64)
             .map(|_| {
-                let completed = std::sync::Arc::clone(&completed);
+                let completed = Arc::clone(&completed);
                 Box::new(move || completed.fetch_add(1, Ordering::SeqCst))
                     as Box<dyn FnOnce() -> usize + Send>
             })
@@ -100,5 +142,47 @@ mod tests {
 
         scheduler.execute_batch(tasks);
         assert_eq!(completed.load(Ordering::SeqCst), 64);
+    }
+
+    #[test]
+    fn respects_dependencies_between_execution_waves() {
+        let scheduler = Scheduler::new(2).unwrap();
+        let mut graph = TaskGraph::new();
+        let snapshot = graph.add_task();
+        let compute = graph.add_task();
+        let commit = graph.add_task();
+        graph.add_dependency(compute, snapshot).unwrap();
+        graph.add_dependency(commit, compute).unwrap();
+
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>> = BTreeMap::new();
+        for (task_id, label) in [(snapshot, 1), (compute, 2), (commit, 3)] {
+            let events = Arc::clone(&events);
+            tasks.insert(task_id, Box::new(move || events.lock().unwrap().push(label)));
+        }
+
+        let completed = scheduler.execute_graph(&graph, tasks).unwrap();
+        assert_eq!(completed, vec![snapshot, compute, commit]);
+        assert_eq!(*events.lock().unwrap(), vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn validates_all_task_closures_before_execution() {
+        let scheduler = Scheduler::new(1).unwrap();
+        let mut graph = TaskGraph::new();
+        let expected = graph.add_task();
+        let ran = Arc::new(AtomicUsize::new(0));
+        let mut tasks = BTreeMap::new();
+        let unexpected = TaskId(99);
+        let ran_task = Arc::clone(&ran);
+        tasks.insert(unexpected, Box::new(move || {
+            ran_task.fetch_add(1, Ordering::SeqCst);
+        }) as Box<dyn FnOnce() + Send>);
+
+        assert!(matches!(
+            scheduler.execute_graph(&graph, tasks),
+            Err(SchedulerError::MissingTask(task)) if task == expected
+        ));
+        assert_eq!(ran.load(Ordering::SeqCst), 0);
     }
 }
