@@ -4,7 +4,7 @@
 
 The project combines a Kotlin/Java JVM integration layer with a Rust native runtime. It is intended to grow into an independent modding platform with its own APIs and carefully scoped compatibility layers for existing ecosystems.
 
-> **Status:** early implementation stage. The Rust scheduler foundation and an experimental Java 25 FFM bridge (runtime, world, dimension, and chunk lifecycle) are implemented and tested in Linux CI. A first Fabric 26.4 dedicated-server lifecycle adapter is now present and compiled in CI. Client hooks, game-state adapters, parallel workloads, compatibility guarantees, and performance claims are not ready.
+> **Status:** early implementation stage. The Rust scheduler foundation and an experimental Java 25 FFM bridge (runtime, world, dimension, and chunk lifecycle) are implemented and tested in Linux CI. A first Fabric 26.4 server-side lifecycle adapter is now present and compiled in CI. Client hooks, game-state adapters, parallel workloads, compatibility guarantees, and performance claims are not ready.
 
 ## Documentation
 
