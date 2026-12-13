@@ -2,6 +2,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use crate::{ChunkContext, ChunkLease, ChunkOwnershipError, LifecycleError};
+use crate::message::RegionMailbox;
 
 static NEXT_REGION_OWNER_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -134,6 +135,7 @@ pub struct RegionContext {
     loaded_chunks: AtomicUsize,
     closed: AtomicBool,
     ownership_gate: Mutex<()>,
+    mailbox: RegionMailbox,
 }
 
 impl RegionContext {
@@ -167,6 +169,7 @@ impl RegionContext {
             loaded_chunks: AtomicUsize::new(0),
             closed: AtomicBool::new(false),
             ownership_gate: Mutex::new(()),
+            mailbox: RegionMailbox::new(),
         })
     }
 
@@ -259,14 +262,21 @@ impl RegionContext {
         self.loaded_chunks.fetch_sub(1, Ordering::AcqRel);
         if self.loaded_chunk_count() == 0 {
             self.closed.store(true, Ordering::Release);
+            self.mailbox.close();
         }
         unload_result
     }
 
     pub(crate) fn close(&self) {
         match self.ownership_gate.lock() {
-            Ok(_gate) => self.closed.store(true, Ordering::Release),
-            Err(_) => self.closed.store(true, Ordering::Release),
+            Ok(_gate) => {
+                self.closed.store(true, Ordering::Release);
+                self.mailbox.close();
+            }
+            Err(_) => {
+                self.closed.store(true, Ordering::Release);
+                self.mailbox.close();
+            }
         }
     }
 }
