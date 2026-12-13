@@ -48,7 +48,9 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [ ] Define per-kernel determinism classes and numeric equivalence policies.
 - [ ] Add bounded metrics, trace retention, diagnostic export, and instrumentation-overhead benchmarks.
 - [ ] Extend ownership enforcement to Minecraft state adapters and eliminate unsafe alternate aliases.
-- [x] Add a bounded JVM-side detached workload coordinator with owner-thread capture/publication and revision revalidation (not yet Fabric/Rust integrated).
+- [x] Add a bounded JVM-side detached workload coordinator with owner-thread capture/publication and revision revalidation.
+- [x] Connect the coordinator to Fabric END_SERVER_TICK and route the opt-in chunk-summary diagnostic through a typed workload definition and the existing scheduler-backed Rust ABI.
+- [ ] Add registry-backed workload discovery, audited MOD provider registration, lifecycle-scoped automatic scheduling, and cancellation propagation.
 - [ ] Bind registered workload descriptors to audited immutable snapshot providers, bounded native submission, cancellation propagation, and typed result publication.
 - [ ] Evaluate Rayon for isolated data-parallel kernels.
 
