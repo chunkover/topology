@@ -90,19 +90,22 @@ public class TopologyFabricEntrypoint : ModInitializer {
     private fun stateFor(server: MinecraftServer): ServerState? {
         synchronized(states) {
             states[server]?.let { return it }
+            if (nativeUnavailable) return null
         }
 
         val library = System.getProperty(NATIVE_LIBRARY_PROPERTY)
         if (library.isNullOrBlank()) {
+            synchronized(states) { nativeUnavailable = true }
             LOGGER.warning(
                 "Topology native runtime is disabled: set -D$NATIVE_LIBRARY_PROPERTY=<absolute library path>"
             )
             return null
         }
 
+        var api: NativeFfmRuntimeControl? = null
         return try {
             val workerCount = configuredWorkerCount()
-            val api = NativeFfmRuntimeControl(Path.of(library))
+            api = NativeFfmRuntimeControl(Path.of(library))
             val bridge = NativeRuntimeBridge(api, workerCount, EXPECTED_ABI_VERSION)
             val lifecycle = RuntimeLifecycle(bridge)
             lifecycle.worldLoaded(SERVER_WORLD_ID)
@@ -116,7 +119,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
             }
             state
         } catch (failure: Throwable) {
-            LOGGER.log(Level.SEVERE, "Unable to initialize Topology native runtime", failure)
+            runCatching { api?.close() }.onFailure(failure::addSuppressed)
+            synchronized(states) { nativeUnavailable = true }
+            LOGGER.log(Level.SEVERE, "Unable to initialize Topology native runtime; disabling it for this process", failure)
             null
         }
     }
@@ -150,5 +155,6 @@ public class TopologyFabricEntrypoint : ModInitializer {
 
         val LOGGER: Logger = Logger.getLogger("Topology")
         val states: MutableMap<MinecraftServer, ServerState> = IdentityHashMap()
+        var nativeUnavailable: Boolean = false
     }
 }
