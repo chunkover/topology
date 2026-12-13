@@ -32,7 +32,15 @@ The adapter keeps only identifiers and coordinate sets. It does not retain `Mine
 
 ## Enabling the native runtime
 
-The native library is not yet bundled into the mod. Set the absolute path to a locally built ABI library when launching Minecraft:
+The native library is not yet bundled into the mod. Set the absolute path to a locally built ABI library when launching Minecraft. The filename depends on the operating system:
+
+| OS | Library filename |
+|---|---|
+| Linux | `libtopology_abi.so` |
+| Windows | `topology_abi.dll` |
+| macOS | `libtopology_abi.dylib` |
+
+For example, on Linux:
 
 ```text
 -Dtopology.native.library=/absolute/path/to/libtopology_abi.so
@@ -52,7 +60,15 @@ The optional worker count can be set with:
 
 If `topology.native.library` is absent or native initialization fails, the adapter disables native integration for that process and logs the reason. It does not prevent Minecraft from starting. The default worker count reserves one logical processor where possible.
 
-The current CI build produces and tests a Linux native library. Windows and macOS library builds, packaging, extraction, and runtime validation are not implemented yet.
+## Native build artifacts
+
+GitHub Actions builds the release ABI library on three hosted operating systems:
+
+- Ubuntu: `libtopology_abi.so`
+- Windows: `topology_abi.dll`
+- macOS: `libtopology_abi.dylib`
+
+Each library is uploaded as a workflow artifact for 14 days. These are CI artifacts, not published release assets and not bundled into the Fabric mod. The cross-platform matrix currently verifies Rust compilation and artifact existence only. Java FFM load/call integration tests still run on Linux only; Windows/macOS runtime validation and automatic library extraction are future work.
 
 ## What this does not do
 
@@ -79,4 +95,4 @@ cargo build --release -p topology-abi
 gradle test :fabric:compileKotlin :fabric:processResources :fabric:jar
 ```
 
-The Fabric compile verifies the selected 26.4 API signatures and the production mod artifact assembly path. It does not substitute for a game launch or world-save integrity test.
+The native-artifact matrix additionally builds and uploads the platform-specific ABI library on Ubuntu, Windows, and macOS. The Fabric compile verifies the selected 26.4 API signatures and the production mod artifact assembly path. Neither substitutes for a game launch or world-save integrity test.
