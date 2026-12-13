@@ -109,6 +109,26 @@ class OwnerThreadCommitProtocolTest {
     }
 
     @Test
+    fun refusesWorkloadsWhoseRevisionRequiresUncapturedState() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val revision = ChunkSnapshotRevision(1, intArrayOf(7))
+        var generationReads = 0
+        var snapshotReads = 0
+        var commits = 0
+        val result = protocol.commitIfCurrent(
+            revision = revision,
+            currentGeneration = { generationReads++; 1 },
+            currentBlockStateIds = { snapshotReads++; intArrayOf(7) },
+            requiredComponents = setOf(ChunkRevisionComponent.BLOCK_STATES, ChunkRevisionComponent.BLOCK_ENTITIES),
+            operation = { commits++ },
+        )
+        assertEquals(OwnerThreadCommitResult.INSUFFICIENT_REVISION, result)
+        assertEquals(0, generationReads)
+        assertEquals(0, snapshotReads)
+        assertEquals(0, commits)
+    }
+
+    @Test
     fun propagatesCommitFailureWithoutReportingSuccess() {
         val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
         val revision = ChunkSnapshotRevision(1, intArrayOf(7))
