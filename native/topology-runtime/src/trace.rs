@@ -6,6 +6,8 @@ use std::time::Instant;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SchedulerEventKind {
     Ready,
+    PrerequisiteBlocked,
+    PrerequisiteSatisfied,
     Dispatched,
     Started,
     Completed,
@@ -17,6 +19,8 @@ pub enum SchedulerEventKind {
 pub struct SchedulerTraceEvent {
     pub sequence: u64,
     pub task_index: usize,
+    /// Related prerequisite task for dependency events; otherwise absent.
+    pub related_task_index: Option<usize>,
     pub kind: SchedulerEventKind,
     pub timestamp_ns: u64,
     /// Present on Started events; measured from dispatch to worker start.
@@ -53,6 +57,29 @@ impl SchedulerTrace {
         kind: SchedulerEventKind,
         dispatched_at_ns: Option<u64>,
     ) -> u64 {
+        self.record_with_related(task_index, None, kind, dispatched_at_ns)
+    }
+
+    pub(crate) fn record_prerequisite(
+        &self,
+        task_index: usize,
+        prerequisite_task_index: usize,
+        kind: SchedulerEventKind,
+    ) -> u64 {
+        debug_assert!(matches!(
+            kind,
+            SchedulerEventKind::PrerequisiteBlocked | SchedulerEventKind::PrerequisiteSatisfied
+        ));
+        self.record_with_related(task_index, Some(prerequisite_task_index), kind, None)
+    }
+
+    fn record_with_related(
+        &self,
+        task_index: usize,
+        related_task_index: Option<usize>,
+        kind: SchedulerEventKind,
+        dispatched_at_ns: Option<u64>,
+    ) -> u64 {
         let timestamp_ns = u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX);
         let queue_wait_ns =
             dispatched_at_ns.map(|dispatched| timestamp_ns.saturating_sub(dispatched));
@@ -66,6 +93,7 @@ impl SchedulerTrace {
             state.events.push_back(SchedulerTraceEvent {
                 sequence,
                 task_index,
+                related_task_index,
                 kind,
                 timestamp_ns,
                 queue_wait_ns,
