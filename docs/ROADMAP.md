@@ -30,7 +30,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Forward Kotlin world/dimension/chunk lifecycle events through Java 25 FFM and exercise the path in Linux CI.
 - [ ] Benchmark bridge overhead and batched calls.
 - [x] Add a scalar/Rayon native chunk column-summary kernel and Rust-side reference tests.
-- [x] Add experimental ABI v3 bounded bulk snapshot transfer and Java 25 FFM/Kotlin synthetic-data integration test (execution pending).
+- [x] Add experimental ABI v3 bounded bulk snapshot transfer and Java 25 FFM/Kotlin synthetic-data integration test (CI passing on Linux).
 
 ## Phase 3 — Scheduler, determinism, and observability foundation
 - [x] Add deterministic dependency graph, bounded Rayon execution, access sets, conflict-aware scheduling, and dynamic ready queue.
@@ -50,10 +50,11 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 ## Phase 4 — Real Minecraft data and CPU baseline
 - [ ] Launch and test Minecraft 26.4 dedicated and integrated servers; verify lifecycle ordering and clean shutdown.
 - [x] Design bounded, immutable Chunk Snapshot API and JVM/native batch representation.
-- [ ] Implement live Minecraft snapshot → native scalar CPU compute → epoch/ownership-validated JVM-thread commit (ABI v3 synthetic-array transfer and native compute primitive exist; Fabric extraction/commit remain outstanding).
+- [x] Implement opt-in `/topology analyze-chunk`: capture a real loaded chunk on the server thread, transfer primitive block-state IDs through ABI v3, and run the synchronous native scalar/Rayon summary kernel (read-only; CI compilation passing).
+- [ ] Add asynchronous scheduler integration, chunk generation/epoch validation, stale-result rejection, and owner-thread commit. The current command is synchronous and does not mutate world state.
 - [ ] Add save/load, unload-during-compute, cancellation, and stale-result tests.
 - [ ] Establish reproducible Vanilla and Topology CPU-only benchmarks before optimization.
-- [x] Add an initial bounded Rust-owned block-state snapshot type and deterministic parallel column-summary kernel (native prototype only; not connected to Minecraft).
+- [x] Add an initial bounded Rust-owned block-state snapshot type and deterministic parallel column-summary kernel; Fabric's opt-in command now exercises it with real chunk data.
 - [ ] Select one hot, deterministic numeric kernel from profiling and add a scalar reference implementation.
 
 ## Phase 5 — Data-oriented memory and SIMD Engine
