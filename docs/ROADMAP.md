@@ -16,6 +16,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Select Minecraft 26.4, Mojang's unobfuscated names, and Fabric Loader/Fabric API as the first version-specific integration target.
 - [x] Add a Fabric 26.4 server-side entrypoint for server-level and chunk lifecycle events; compile it in CI.
 - [x] Add a declarative workload descriptor/registry with revision-coverage eligibility and deterministic-contract checks (metadata only; execution is not yet exposed).
+- [x] Define typed workload definitions, snapshot-provider captures, and result-typed compute contracts with revision-coverage eligibility (interfaces only; provider affinity and snapshot immutability are not yet enforced).
 - [ ] Implement metadata discovery, dependency validation, lifecycle, and diagnostics.
 - [ ] Add ASM transformation infrastructure with transformation tests.
 - [ ] Launch an unmodified client and dedicated server through the development environment.
