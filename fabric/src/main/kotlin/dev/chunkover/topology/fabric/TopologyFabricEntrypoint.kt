@@ -22,9 +22,9 @@ import java.util.logging.Logger
 /**
  * First concrete Minecraft adapter.
  *
- * This adapter forwards server-side lifecycle notifications only. It never
- * retains Minecraft objects beyond the callback and does not schedule game
- * mutations on native workers.
+ * Lifecycle hooks forward stable identifiers only. The opt-in analyze command
+ * captures one chunk on the server thread and sends primitive data to native
+ * workers; native code never receives Minecraft objects or mutates game state.
  */
 public class TopologyFabricEntrypoint : ModInitializer {
     override fun onInitialize() {
@@ -40,7 +40,12 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         val player = context.source.playerOrException
                         val level = player.level() as ServerLevel
                         val chunk = level.getChunkAt(player.blockPosition())
-                        val state = stateFor(context.source.server) ?: return@executes 0
+                        val state = stateFor(context.source.server) ?: run {
+                            context.source.sendFailure(
+                                Component.literal("Topology native runtime is unavailable; configure -D$NATIVE_LIBRARY_PROPERTY=<absolute library path>"),
+                            )
+                            return@executes 0
+                        }
                         val summaries = FabricChunkSnapshotAdapter.captureAndSummarize(level, chunk, state.compute)
                         val nonAirBlocks = summaries.sumOf { it.nonAirBlocks }
                         val highestBlockY = summaries.mapNotNull { it.topNonAirY }.maxOrNull()
