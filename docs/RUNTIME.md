@@ -124,6 +124,29 @@ A task should declare:
 
 The scheduler may run tasks concurrently only when their declared access sets do not conflict and required dependencies have completed. The level-synchronous APIs conservatively separate conflicts into waves; the dynamic API encodes the same conflict ordering as additional DAG edges and releases work as soon as possible. The context-aware API adds capability checks and per-resource read/write locks for Resource values, but this is not a universal ownership system for arbitrary Minecraft objects. Unknown or legacy operations stay on the established serialized execution path.
 
+## Scheduler metrics
+
+The native `Scheduler` exposes `metrics()`, returning a point-in-time
+`SchedulerMetricsSnapshot`. The initial snapshot contains bounded aggregate
+counters:
+
+- tasks started, completed, and panicked;
+- currently active tasks and peak observed concurrency;
+- cumulative and maximum task execution time in nanoseconds.
+
+Metrics are maintained with atomic counters and do not retain task IDs, closures,
+world data, or per-task records. The active gauge is released during unwinding,
+so a caught task panic is counted without leaving the gauge elevated. A snapshot
+is approximate while tasks are running because its fields are read independently.
+
+The current counters cover tasks executed through the `Scheduler` batch,
+graph, context-aware, and dynamic graph APIs. The single-threaded
+`DeterministicExecutor` is a reference/testing utility and is not included.
+These aggregates are a first observability primitive, not a tracing system:
+queue wait time, per-task identity, dependency traces, cancellation counts,
+backend decisions, export, retention controls, and instrumentation-overhead
+benchmarks remain future work. Metrics do not make arbitrary task access safe.
+
 ## Region scheduling
 
 Spatial regions are a useful first ownership strategy, inspired by regionized server designs. They are not a universal solution: entities can cross boundaries, redstone and fluids can span boundaries, and mods may access global state. Boundary interactions need explicit handoff, ordering, or serialized handling. Region size and scheduling policy must be measured rather than hard-coded as universally optimal.
