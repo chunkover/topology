@@ -251,9 +251,12 @@ class OwnerThreadCommitProtocolTest {
         assertEquals(OwnerThreadCommitResult.STALE, result)
         assertEquals(0, commits)
         assertEquals(
-            setOf(ChunkRevisionComponent.BLOCK_STATES),
-            composite.coverage.missingFor(setOf(ChunkRevisionComponent.BLOCK_STATES))
-                .let { if (it.isEmpty()) setOf(ChunkRevisionComponent.BLOCK_STATES) else emptySet() },
+            emptySet(),
+            composite.coverage.missingFor(setOf(ChunkRevisionComponent.BLOCK_STATES)),
+        )
+        assertEquals(
+            setOf(ChunkRevisionComponent.BLOCK_ENTITIES),
+            composite.coverage.missingFor(setOf(ChunkRevisionComponent.BLOCK_ENTITIES)),
         )
     }
 
