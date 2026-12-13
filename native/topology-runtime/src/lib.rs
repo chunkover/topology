@@ -19,7 +19,7 @@ pub use chunk::{ChunkContext, ChunkId, ChunkLease, ChunkOwnershipError};
 pub use epoch::{EpochDomain, EpochError, EpochToken};
 pub use lifecycle::{DimensionContext, LifecycleError, WorldContext};
 pub use region::{RegionContext, RegionId, RegionLayout, RegionOwnershipError};
-pub use region_scheduler::{RegionTask, RegionTaskContext, RegionTaskGraph};
+pub use region_scheduler::{RegionTask, RegionTaskContext, RegionTaskGraph, RegionTaskGraphError};
 pub use resource::{Resource, ResourceAccessError, TaskContext};
 pub use scheduler::{ContextTask, DeterministicExecutor, Scheduler, SchedulerError};
 pub use task_graph::{AccessMode, ResourceId, TaskAccess, TaskGraph, TaskGraphError, TaskId};
