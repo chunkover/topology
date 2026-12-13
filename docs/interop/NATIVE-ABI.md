@@ -1,7 +1,8 @@
 # Native runtime ABI contract
 
 **Status:** Experimental ABI v3. Runtime lifecycle and synchronous bounded chunk-summary transfer are implemented in Rust and exposed through Java 25 FFM. This is not yet connected to live Minecraft chunk extraction or commit.
-**Date:** 2026-12-13
+**Date:** 2026-12-13  
+Rust formatting is enforced by the repository CI.
 
 ## ABI version 3
 
