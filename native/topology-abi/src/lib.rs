@@ -13,7 +13,7 @@ use topology_runtime::{
     TaskGraph, process_runtime_host, summarize_chunk_columns,
 };
 
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
 pub const STATUS_OK: i32 = 0;
 pub const STATUS_INVALID_ARGUMENT: i32 = 1;
 pub const STATUS_UNKNOWN_HANDLE: i32 = 2;
@@ -526,6 +526,66 @@ mod tests {
         assert_eq!(topology_runtime_cancel(runtime), STATUS_OK);
         assert_eq!(topology_runtime_destroy(runtime), STATUS_OK);
         assert_eq!(topology_runtime_destroy(runtime), STATUS_UNKNOWN_HANDLE);
+    }
+
+    #[test]
+    fn scheduled_summary_runs_on_loaded_chunk_and_rejects_unloaded_chunk() {
+        let runtime = topology_runtime_create(2) & HANDLE_MASK;
+        let world = topology_world_create(runtime) & HANDLE_MASK;
+        let dimension = topology_dimension_create(runtime, world) & HANDLE_MASK;
+        assert_eq!(topology_chunk_load(runtime, dimension, -2, 7), STATUS_OK);
+
+        let input = [1_u32, 0, 0, 2, 3, 0];
+        let mut output = [TopologyColumnSummary {
+            x: 0,
+            z: 0,
+            top_y: 0,
+            has_top: 0,
+            non_air_blocks: 0,
+        }; 2];
+        assert_eq!(
+            topology_chunk_summarize_scheduled(
+                runtime,
+                dimension,
+                -2,
+                7,
+                input.as_ptr(),
+                input.len() as u32,
+                2,
+                1,
+                3,
+                -4,
+                output.as_mut_ptr(),
+                output.len() as u32,
+            ),
+            STATUS_OK
+        );
+        assert_eq!(output[0].top_y, -2);
+        assert_eq!(output[0].non_air_blocks, 2);
+        assert_eq!(output[1].top_y, -3);
+        assert_eq!(output[1].non_air_blocks, 1);
+
+        assert_eq!(topology_chunk_unload(runtime, dimension, -2, 7), STATUS_OK);
+        assert_eq!(
+            topology_chunk_summarize_scheduled(
+                runtime,
+                dimension,
+                -2,
+                7,
+                input.as_ptr(),
+                input.len() as u32,
+                2,
+                1,
+                3,
+                -4,
+                output.as_mut_ptr(),
+                output.len() as u32,
+            ),
+            STATUS_UNKNOWN_HANDLE
+        );
+        assert_eq!(topology_dimension_destroy(runtime, world, dimension), STATUS_OK);
+        assert_eq!(topology_world_destroy(runtime, world), STATUS_OK);
+        assert_eq!(topology_runtime_destroy(runtime), STATUS_OK);
     }
 
     #[test]
