@@ -57,7 +57,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add a reusable owner-thread commit gate that validates generation and exact block-state snapshot before invoking a publication action; reject calls from non-owner threads.
 - [ ] Extend the gate into a workload-scoped world-state commit protocol with complete revision coverage, explicit mutation contracts, and atomic owner-thread application, including block entities and other non-block-state data.
 - [x] Add ABI integration coverage for scheduler-backed compute on a loaded chunk and rejection after unload.
-- [x] Add unit tests for exact snapshot revision matching, generation mismatch, changed block-state IDs, and length mismatch.
+- [x] Add unit tests for exact snapshot revision matching, generation mismatch, changed block-state IDs, length mismatch, owner-thread affinity, stale-action suppression, and commit failure propagation.
 - [ ] Add deterministic race tests for unload-during-compute and unload/reload while queued, plus save/load coverage.
 - [ ] Establish reproducible Vanilla and Topology CPU-only benchmarks before optimization.
 - [x] Add an initial bounded Rust-owned block-state snapshot type and deterministic parallel column-summary kernel; Fabric's opt-in command now exercises it with real chunk data.
