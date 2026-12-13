@@ -52,6 +52,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [ ] Implement snapshot → scalar CPU compute → epoch/ownership-validated JVM-thread commit.
 - [ ] Add save/load, unload-during-compute, cancellation, and stale-result tests.
 - [ ] Establish reproducible Vanilla and Topology CPU-only benchmarks before optimization.
+- [x] Add an initial bounded Rust-owned block-state snapshot type and deterministic parallel column-summary kernel (native prototype only; not connected to Minecraft).
 - [ ] Select one hot, deterministic numeric kernel from profiling and add a scalar reference implementation.
 
 ## Phase 5 — Data-oriented memory and SIMD Engine
