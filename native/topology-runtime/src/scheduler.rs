@@ -684,37 +684,36 @@ impl Scheduler {
             Box<dyn FnOnce(CancellationToken) + Send>,
         >,
                             active: &mut usize| {
-                while *active < max_in_flight && !cancellation.is_cancelled() {
-                    let Some(id) = ready.pop_first() else { break };
-                    let task = tasks.remove(&id).expect("task set validated");
-                    let dispatched_at = trace.record(id.index(), SchedulerEventKind::Dispatched, None);
-                    let events = event_tx.clone();
-                    let task_token = cancellation.clone();
-                    let task_metrics = Arc::clone(&metrics);
-                    let task_trace = Arc::clone(&trace);
-                    self.pool.spawn(move || {
-                        let event =
-                            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                task_trace.record(
-                                    id.index(),
-                                    SchedulerEventKind::Started,
-                                    Some(dispatched_at),
-                                );
-                                run_measured(&task_metrics, || task(task_token));
-                            }))
-                            .is_ok()
-                            {
-                                task_trace.record(id.index(), SchedulerEventKind::Completed, None);
-                                DynamicEvent::Completed(id)
-                            } else {
-                                task_trace.record(id.index(), SchedulerEventKind::Panicked, None);
-                                DynamicEvent::Panicked(id)
-                            };
-                        let _ = events.send(event);
-                    });
-                    *active += 1;
-                }
-            };
+            while *active < max_in_flight && !cancellation.is_cancelled() {
+                let Some(id) = ready.pop_first() else { break };
+                let task = tasks.remove(&id).expect("task set validated");
+                let dispatched_at = trace.record(id.index(), SchedulerEventKind::Dispatched, None);
+                let events = event_tx.clone();
+                let task_token = cancellation.clone();
+                let task_metrics = Arc::clone(&metrics);
+                let task_trace = Arc::clone(&trace);
+                self.pool.spawn(move || {
+                    let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        task_trace.record(
+                            id.index(),
+                            SchedulerEventKind::Started,
+                            Some(dispatched_at),
+                        );
+                        run_measured(&task_metrics, || task(task_token));
+                    }))
+                    .is_ok()
+                    {
+                        task_trace.record(id.index(), SchedulerEventKind::Completed, None);
+                        DynamicEvent::Completed(id)
+                    } else {
+                        task_trace.record(id.index(), SchedulerEventKind::Panicked, None);
+                        DynamicEvent::Panicked(id)
+                    };
+                    let _ = events.send(event);
+                });
+                *active += 1;
+            }
+        };
 
         submit_ready(&mut ready, &mut tasks, &mut active);
         while active > 0 {
