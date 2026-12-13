@@ -131,13 +131,20 @@ public class WorkloadExecutionCoordinator(
             "workload capture must run on the designated owner thread"
         }
         if (closed.get()) return WorkloadSubmission.CLOSED
-
-        val capture = definition.snapshotProvider.capture(context)
-        val eligibility = definition.evaluate(capture)
-        if (eligibility != WorkloadEligibility.ELIGIBLE) {
-            return WorkloadSubmission.Ineligible(eligibility)
-        }
         if (!permits.tryAcquire()) return WorkloadSubmission.SATURATED
+
+        val capture: WorkloadCapture<S>
+        try {
+            capture = definition.snapshotProvider.capture(context)
+            val eligibility = definition.evaluate(capture)
+            if (eligibility != WorkloadEligibility.ELIGIBLE) {
+                permits.release()
+                return WorkloadSubmission.Ineligible(eligibility)
+            }
+        } catch (failure: Throwable) {
+            permits.release()
+            throw failure
+        }
 
         val task = WorkloadTask<R>()
         try {
@@ -150,7 +157,7 @@ public class WorkloadExecutionCoordinator(
                 task.transition(WorkloadTaskState.QUEUED, WorkloadTaskState.RUNNING)
                 try {
                     val result = definition.computer.compute(capture.value)
-                    if (task.isCancellationRequested()) {
+                    if (task.isCancellationRequested() || closed.get()) {
                         task.forceState(WorkloadTaskState.CANCELLED)
                         permits.release()
                         return@execute
@@ -158,7 +165,7 @@ public class WorkloadExecutionCoordinator(
                     task.forceState(WorkloadTaskState.COMPLETED)
                     val completion = {
                         try {
-                            if (task.isCancellationRequested()) {
+                            if (task.isCancellationRequested() || closed.get()) {
                                 task.forceState(WorkloadTaskState.CANCELLED)
                             } else if (!isCurrent(capture)) {
                                 task.forceState(WorkloadTaskState.STALE)
