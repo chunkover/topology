@@ -93,7 +93,10 @@ impl Scheduler {
                     (task, TaskContext::new(access))
                 })
                 .collect();
-            self.pool.install(|| wave.into_par_iter().for_each(|(task, context)| task(context)));
+            self.pool.install(|| {
+                wave.into_par_iter()
+                    .for_each(|(task, context)| task(context))
+            });
             completed.extend(level);
         }
         Ok(completed)
@@ -228,10 +231,14 @@ mod tests {
         let mut graph = TaskGraph::new();
         let task_id = graph.add_task_with_access(TaskAccess::new().write(resource.id()));
         let task_resource = Arc::clone(&resource);
-        let mut tasks: BTreeMap<TaskId, Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>> = BTreeMap::new();
-        tasks.insert(task_id, Box::new(move |context| {
-            *task_resource.write(&context).unwrap() = 42;
-        }));
+        let mut tasks: BTreeMap<TaskId, Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>> =
+            BTreeMap::new();
+        tasks.insert(
+            task_id,
+            Box::new(move |context| {
+                *task_resource.write(&context).unwrap() = 42;
+            }),
+        );
 
         assert_eq!(scheduler.execute_graph_with_context(&graph, tasks).unwrap(), vec![task_id]);
     }
@@ -245,12 +252,16 @@ mod tests {
         let task_resource = Arc::clone(&resource);
         let rejected = Arc::new(AtomicUsize::new(0));
         let task_rejected = Arc::clone(&rejected);
-        let mut tasks: BTreeMap<TaskId, Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>> = BTreeMap::new();
-        tasks.insert(task_id, Box::new(move |context| {
-            if task_resource.write(&context).is_err() {
-                task_rejected.fetch_add(1, Ordering::SeqCst);
-            }
-        }));
+        let mut tasks: BTreeMap<TaskId, Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>> =
+            BTreeMap::new();
+        tasks.insert(
+            task_id,
+            Box::new(move |context| {
+                if task_resource.write(&context).is_err() {
+                    task_rejected.fetch_add(1, Ordering::SeqCst);
+                }
+            }),
+        );
 
         scheduler.execute_graph_with_context(&graph, tasks).unwrap();
         assert_eq!(rejected.load(Ordering::SeqCst), 1);
