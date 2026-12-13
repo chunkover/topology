@@ -42,7 +42,7 @@ This is a generic executor primitive, not a Minecraft integration. Access sets a
 - Region coordinates use Euclidean division (`div_euclid`) of signed chunk coordinates by the configured width/depth. This avoids the truncation-toward-zero error around negative chunk coordinates.
 - A region is created lazily when its first chunk is registered. All loaded chunks mapping to the same region coordinates share one `Arc<RegionContext>`. Its owner identifier is unique and stable for that RegionContext's lifetime.
 - `DimensionContext::get_region_for_chunk` returns the active region containing a chunk coordinate, and `region_count` reports active region contexts. The registry removes and closes a region when its last registered chunk unloads; a later reload receives a new RegionContext and owner identifier.
-- Region membership is spatial metadata only at this stage. It does not yet schedule tasks, acquire chunk leases on behalf of a region, serialize cross-region interactions, migrate entities, or hook into Minecraft's chunk lifecycle. Region scheduler and ownership-transfer semantics remain subsequent work.
+- `RegionContext::acquire_chunk` and `release_chunk` issue and revoke chunk ownership leases under the region's stable owner identifier. They reject chunks from another dimension or outside the region's partition. Region closure is serialized against new lease acquisition, and chunk unload revokes any active lease. This is the first ownership bridge, not a complete scheduler: it does not yet execute region tasks, coordinate cross-region interactions, migrate entities, or hook into Minecraft's chunk lifecycle.
 
 ## Lifecycle epochs and validated commits
 
