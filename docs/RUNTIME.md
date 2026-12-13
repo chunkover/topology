@@ -24,7 +24,9 @@ The loader also defines typed `WorkloadDefinition<C, S, R>`, `WorkloadSnapshotPr
 
 The snapshot provider is specified to run on the Minecraft owner thread and return detached, immutable data; the computer is specified to operate only on that detached value. These are documented contracts, not yet mechanically enforced. Generic Kotlin types cannot prove deep immutability or prevent a closure from capturing live game objects. Construction and capture are not automatically invoked by the registry, and the computer is not yet submitted to the native scheduler.
 
-This remains a contract/API milestone, not a complete public mod execution API. Owner-thread enforcement, provider lifecycle binding, callback isolation, native submission, cancellation ownership, typed result delivery, commit-gate integration, and lifecycle-scoped automatic scheduling remain future work.
+A bounded `WorkloadExecutionCoordinator` now provides an initial JVM execution path. Submission is restricted to the designated owner thread; capture runs synchronously there, detached computation runs on a fixed-size worker pool with a bounded queue, and results enter a separately bounded completion queue. The owner thread explicitly drains completions; each result is revalidated by a caller-supplied predicate before its typed publication callback runs. Saturation, ineligible captures, stale results, task failure, and cooperative cancellation are represented explicitly.
+
+This is not yet connected to the Fabric server lifecycle or the Rust Scheduler. The caller-supplied revalidation predicate must validate every declared component; the coordinator cannot infer Minecraft mutation coverage. Cancellation is cooperative and queued tasks are skipped when dequeued rather than physically removed. Closing the coordinator discards undrained results. Provider lifecycle binding, audited Fabric revision adapters, native submission, cancellation propagation into Rust, automatic workload selection, and a production commit-gate integration remain future work.
 
 ## Implemented initial executor
 
