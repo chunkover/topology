@@ -12,6 +12,10 @@ pub struct WorkerMetricsSnapshot {
     pub peak_active_tasks: usize,
     pub total_task_time_ns: u64,
     pub max_task_time_ns: u64,
+    /// Elapsed scheduler lifetime used as the utilization measurement window.
+    pub measurement_window_ns: u64,
+    /// Estimated lifetime worker utilization in basis points (10,000 = 100%).
+    pub busy_basis_points: u16,
 }
 
 #[derive(Default)]
@@ -93,11 +97,22 @@ impl SchedulerMetrics {
         }
     }
 
-    pub(crate) fn worker_snapshots(&self) -> Vec<WorkerMetricsSnapshot> {
+    pub(crate) fn worker_snapshots(&self, measurement_window_ns: u64) -> Vec<WorkerMetricsSnapshot> {
         self.workers
             .iter()
             .enumerate()
-            .map(|(index, worker)| worker.snapshot(index))
+            .map(|(index, worker)| {
+                let mut snapshot = worker.snapshot(index);
+                snapshot.measurement_window_ns = measurement_window_ns;
+                snapshot.busy_basis_points = if measurement_window_ns == 0 {
+                    0
+                } else {
+                    let basis_points = (u128::from(snapshot.total_task_time_ns) * 10_000)
+                        / u128::from(measurement_window_ns);
+                    u16::try_from(basis_points.min(10_000)).unwrap_or(10_000)
+                };
+                snapshot
+            })
             .collect()
     }
 
