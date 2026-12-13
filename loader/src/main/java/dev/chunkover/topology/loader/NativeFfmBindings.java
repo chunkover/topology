@@ -137,7 +137,8 @@ public final class NativeFfmBindings implements AutoCloseable {
         }
 
         try (Arena callArena = Arena.ofConfined()) {
-            MemorySegment input = callArena.allocateArray(ValueLayout.JAVA_INT, blockStateIds);
+            MemorySegment input = callArena.allocate((long) blockStateIds.length * Integer.BYTES, Integer.BYTES);
+            MemorySegment.copy(blockStateIds, 0, input, ValueLayout.JAVA_INT, 0L, blockStateIds.length);
             MemorySegment output = callArena.allocate(columns * 16L, 8);
             int status = (int) chunkSummarize.invokeExact(
                     input, blockStateIds.length, width, depth, height, minY, output, (int) columns
