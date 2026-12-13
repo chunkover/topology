@@ -12,6 +12,8 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Rust Cargo workspace and a native runtime library crate.
 - Bounded Rayon worker pool for batches of independent caller-owned tasks, with configurable worker count and input-order result collection.
 - Dependency-aware graph execution in deterministic waves; all closures are validated before execution, and each wave completes before the next begins.
+- Dynamic ready-queue execution for closure-only tasks: dependency and resource-conflict predecessors are tracked in an effective DAG, and newly-ready work is dispatched without a global wave barrier.
+- Dynamic executor validation covers early dependent release while unrelated work remains active, completion accounting, and contained task panics.
 - Single-threaded deterministic reference executor using the same dependency and access-conflict waves as the Rayon scheduler.
 - Declared per-task resource access sets with read/read compatibility and write/read or write/write conflict separation.
 - Opt-in context-aware graph execution with borrowed task capabilities and synchronized Resource<T> storage; undeclared reads/writes are rejected by Resource accessors.
@@ -33,6 +35,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - JNI or Java FFM bridge.
 - Minecraft-aware dependency scheduling and actual world-task execution.
 - World, entity, chunk, rendering, or physics hooks.
+- Cancellation, bounded task admission, lifecycle-aware shutdown, and scheduler metrics.
 - Universal enforcement for arbitrary external aliases or legacy closure-only tasks.
 - Cap'n Proto schemas or IPC.
 - SIMD kernels.
