@@ -1,5 +1,5 @@
 use crate::{
-    CancellationToken, ChunkContext, EpochDomain, EpochError, RegionContext, RegionId, RegionLayout,
+    CancellationToken, ChunkContext, EpochDomain, EpochError, RegionContext, RegionLayout,
 };
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -586,6 +586,7 @@ mod tests {
         let first_chunk = dimension.get_or_create_chunk(0, 0).unwrap();
         let same_region_chunk = dimension.get_or_create_chunk(3, 2).unwrap();
         let other_region_chunk = dimension.get_or_create_chunk(4, 0).unwrap();
+        assert_eq!(other_region_chunk.id().x(), 4);
 
         let first_region = dimension.get_region_for_chunk(0, 0).unwrap().unwrap();
         let same_region = dimension.get_region_for_chunk(3, 2).unwrap().unwrap();
