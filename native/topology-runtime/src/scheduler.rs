@@ -361,7 +361,12 @@ impl Scheduler {
         tasks: BTreeMap<TaskId, ContextTask>,
         cancellation: CancellationToken,
     ) -> Result<Vec<TaskId>, SchedulerError> {
-        self.execute_graph_dynamic_with_context_cancellable_and_epoch(graph, tasks, cancellation, None)
+        self.execute_graph_dynamic_with_context_cancellable_and_epoch(
+            graph,
+            tasks,
+            cancellation,
+            None,
+        )
     }
 
     /// Executes a dynamic graph with one epoch snapshot shared by every task.
@@ -374,7 +379,10 @@ impl Scheduler {
     ) -> Result<Vec<TaskId>, SchedulerError> {
         let token = domain.snapshot().map_err(SchedulerError::Epoch)?;
         self.execute_graph_dynamic_with_context_cancellable_and_epoch(
-            graph, tasks, CancellationToken::new(), Some(token),
+            graph,
+            tasks,
+            CancellationToken::new(),
+            Some(token),
         )
     }
 
@@ -388,7 +396,10 @@ impl Scheduler {
     ) -> Result<Vec<TaskId>, SchedulerError> {
         let token = domain.snapshot().map_err(SchedulerError::Epoch)?;
         self.execute_graph_dynamic_with_context_cancellable_and_epoch(
-            graph, tasks, cancellation, Some(token),
+            graph,
+            tasks,
+            cancellation,
+            Some(token),
         )
     }
 
@@ -1238,18 +1249,26 @@ mod tests {
         let published = Arc::new(AtomicUsize::new(0));
         let published_by_task = Arc::clone(&published);
         let mut tasks: BTreeMap<TaskId, ContextTask> = BTreeMap::new();
-        tasks.insert(compute, Box::new(move |context| {
-            assert_eq!(context.epoch_generation(), Some(0));
-            started_tx.send(()).unwrap();
-            release_rx.recv().unwrap();
-        }));
-        tasks.insert(publish, Box::new(move |context| {
-            assert_eq!(context.epoch_generation(), Some(0));
-            let result = context.commit_if_current(|| {
-                published_by_task.fetch_add(1, Ordering::SeqCst);
-            }).unwrap();
-            assert!(result.is_none());
-        }));
+        tasks.insert(
+            compute,
+            Box::new(move |context| {
+                assert_eq!(context.epoch_generation(), Some(0));
+                started_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+            }),
+        );
+        tasks.insert(
+            publish,
+            Box::new(move |context| {
+                assert_eq!(context.epoch_generation(), Some(0));
+                let result = context
+                    .commit_if_current(|| {
+                        published_by_task.fetch_add(1, Ordering::SeqCst);
+                    })
+                    .unwrap();
+                assert!(result.is_none());
+            }),
+        );
 
         let runner = std::thread::spawn(move || {
             scheduler.execute_graph_dynamic_with_context_epoch(&graph, tasks, &domain)
