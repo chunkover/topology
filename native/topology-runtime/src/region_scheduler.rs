@@ -50,7 +50,6 @@ impl RegionTaskContext {
     }
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RegionTaskGraphError {
     UnknownTask(TaskId),
