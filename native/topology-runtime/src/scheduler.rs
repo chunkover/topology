@@ -302,11 +302,12 @@ impl Scheduler {
                     .expect("task access must exist")
                     .clone();
                 let events = event_tx.clone();
+                let task_cancellation = cancellation.clone();
                 self.pool.spawn(move || {
                     let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         task(TaskContext::new(
                             std::sync::Arc::new(access),
-                            cancellation.clone(),
+                            task_cancellation,
                         ));
                     }))
                     .is_ok()
