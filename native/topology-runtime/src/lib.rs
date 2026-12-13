@@ -4,8 +4,10 @@
 //! executor for independent, caller-owned tasks. It does not access Minecraft
 //! objects or make arbitrary game callbacks safe for concurrent execution.
 
+mod resource;
 mod scheduler;
 mod task_graph;
 
+pub use resource::{Resource, ResourceAccessError, TaskContext};
 pub use scheduler::{DeterministicExecutor, Scheduler, SchedulerError};
 pub use task_graph::{AccessMode, ResourceId, TaskAccess, TaskGraph, TaskGraphError, TaskId};
