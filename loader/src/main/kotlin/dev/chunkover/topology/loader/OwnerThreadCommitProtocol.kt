@@ -29,6 +29,28 @@ public class OwnerThreadCommitProtocol(
     // validation callback or publication action from recursively entering the
     // same protocol and interleaving a second validation/commit window.
     private var commitInProgress: Boolean = false
+    /**
+     * Validates a composite revision. Supplemental checks can only reject a
+     * result; their presence never increases the captured component coverage.
+     */
+    public fun <T> commitIfCurrent(
+        revision: CompositeChunkRevision,
+        currentGeneration: () -> Long?,
+        currentBlockStateIds: () -> IntArray,
+        requiredComponents: Set<ChunkRevisionComponent> = setOf(ChunkRevisionComponent.BLOCK_STATES),
+        additionalRevisionIsCurrent: () -> Boolean = { true },
+        operation: () -> T,
+    ): OwnerThreadCommitResult = commitIfCurrent(
+        revision = revision.base,
+        currentGeneration = currentGeneration,
+        currentBlockStateIds = currentBlockStateIds,
+        requiredComponents = requiredComponents,
+        additionalRevisionIsCurrent = {
+            revision.supplementalChecksAreCurrent() && additionalRevisionIsCurrent()
+        },
+        operation = operation,
+    )
+
     public fun <T> commitIfCurrent(
         revision: ChunkSnapshotRevision,
         currentGeneration: () -> Long?,
