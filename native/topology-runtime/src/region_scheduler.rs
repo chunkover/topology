@@ -1,0 +1,245 @@
+use crate::{
+    AccessMode, ChunkContext, RegionContext, RegionId, RegionOwnershipError, Scheduler,
+    SchedulerError, TaskAccess, TaskContext, TaskGraph, TaskGraphError, TaskId,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A task closure associated with one spatial region.
+pub type RegionTask = Box<dyn FnOnce(RegionTaskContext) + Send>;
+
+/// Capability context supplied to one region task.
+pub struct RegionTaskContext {
+    region_id: RegionId,
+    task: TaskContext,
+}
+
+impl RegionTaskContext {
+    #[must_use]
+    pub fn region_id(&self) -> &RegionId {
+        &self.region_id
+    }
+
+    /// Returns the task's declared resource capability context.
+    #[must_use]
+    pub fn task_context(&self) -> &TaskContext {
+        &self.task
+    }
+
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.task.is_cancelled()
+    }
+
+    #[must_use]
+    pub fn epoch_generation(&self) -> Option<u64> {
+        self.task.epoch_generation()
+    }
+
+    /// Publishes only while the graph's captured epoch is still current.
+    pub fn commit_if_current<R>(
+        &self,
+        operation: impl FnOnce() -> R,
+    ) -> Result<Option<R>, crate::EpochError> {
+        self.task.commit_if_current(operation)
+    }
+}
+
+/// Region-labelled task graph built on Topology's dependency and access graph.
+///
+/// Access declarations remain explicit. Use add_chunk_task for a single
+/// chunk resource, or add_task_with_access for tasks touching multiple
+/// chunks/resources. Region labels provide execution context; they do not
+/// infer hidden accesses or make arbitrary game callbacks thread-safe.
+#[derive(Debug, Default, Clone)]
+pub struct RegionTaskGraph {
+    graph: TaskGraph,
+    regions: BTreeMap<TaskId, RegionId>,
+}
+
+impl RegionTaskGraph {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a task associated with a region and explicit resource accesses.
+    pub fn add_task_with_access(
+        &mut self,
+        region: &RegionContext,
+        access: TaskAccess,
+    ) -> TaskId {
+        let task = self.graph.add_task_with_access(access);
+        self.regions.insert(task, region.id().clone());
+        task
+    }
+
+    /// Adds a task that accesses one chunk resource in the specified mode.
+    ///
+    /// The chunk must belong to the region's dimension and spatial partition.
+    pub fn add_chunk_task(
+        &mut self,
+        region: &RegionContext,
+        chunk: &ChunkContext,
+        mode: AccessMode,
+    ) -> Result<TaskId, RegionOwnershipError> {
+        if region.is_closed() {
+            return Err(RegionOwnershipError::Closed);
+        }
+        if chunk.id().dimension_id() != region.id().dimension_id() {
+            return Err(RegionOwnershipError::ForeignDimension);
+        }
+        let coordinates = region
+            .layout()
+            .region_coordinates(chunk.id().x(), chunk.id().z());
+        if coordinates != (region.id().x(), region.id().z()) {
+            return Err(RegionOwnershipError::OutsideRegion);
+        }
+
+        let mut access = TaskAccess::new();
+        access.insert(chunk.access_resource_id(), mode);
+        Ok(self.add_task_with_access(region, access))
+    }
+
+    /// Adds a prerequisite edge between region tasks.
+    pub fn add_dependency(
+        &mut self,
+        task: TaskId,
+        dependency: TaskId,
+    ) -> Result<(), TaskGraphError> {
+        self.graph.add_dependency(task, dependency)
+    }
+
+    #[must_use]
+    pub fn region_id(&self, task: TaskId) -> Option<&RegionId> {
+        self.regions.get(&task)
+    }
+
+    #[must_use]
+    pub fn task_ids(&self) -> Vec<TaskId> {
+        self.graph.task_ids()
+    }
+
+    #[must_use]
+    pub fn task_count(&self) -> usize {
+        self.graph.task_count()
+    }
+
+    pub(crate) fn graph(&self) -> &TaskGraph {
+        &self.graph
+    }
+}
+
+impl Scheduler {
+    /// Executes region-labelled tasks using the existing dynamic dependency scheduler.
+    ///
+    /// All task IDs are validated before dispatch. Conflicting chunk/resource
+    /// declarations are serialized by the underlying graph scheduler; independent
+    /// tasks may run concurrently. Each task receives its stable RegionId and the
+    /// normal TaskContext capability/cancellation/epoch interface.
+    pub fn execute_region_graph_dynamic(
+        &self,
+        graph: &RegionTaskGraph,
+        tasks: BTreeMap<TaskId, RegionTask>,
+    ) -> Result<Vec<TaskId>, SchedulerError> {
+        let expected: BTreeSet<_> = graph.task_ids().into_iter().collect();
+        let supplied: BTreeSet<_> = tasks.keys().copied().collect();
+        if let Some(missing) = expected.difference(&supplied).next() {
+            return Err(SchedulerError::MissingTask(*missing));
+        }
+        if let Some(unexpected) = supplied.difference(&expected).next() {
+            return Err(SchedulerError::UnexpectedTask(*unexpected));
+        }
+
+        let mut context_tasks = BTreeMap::new();
+        for (task_id, operation) in tasks {
+            let region_id = graph
+                .region_id(task_id)
+                .expect("validated region task must have a region")
+                .clone();
+            let context_task = Box::new(move |task_context| {
+                operation(RegionTaskContext {
+                    region_id,
+                    task: task_context,
+                });
+            });
+            context_tasks.insert(task_id, context_task);
+        }
+
+        self.execute_graph_dynamic_with_context(graph.graph(), context_tasks)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{RegionLayout, WorldContext};
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn executes_region_tasks_with_region_identity_and_task_capabilities() {
+        let world = WorldContext::new();
+        let dimension = world.create_dimension("minecraft:overworld").unwrap();
+        let first_chunk = dimension.get_or_create_chunk(0, 0).unwrap();
+        let second_chunk = dimension.get_or_create_chunk(1, 0).unwrap();
+        let region = dimension.get_region_for_chunk(0, 0).unwrap().unwrap();
+        let expected_region_id = region.id().clone();
+
+        let mut graph = RegionTaskGraph::new();
+        let first = graph
+            .add_chunk_task(&region, &first_chunk, AccessMode::Write)
+            .unwrap();
+        let second = graph
+            .add_chunk_task(&region, &second_chunk, AccessMode::Write)
+            .unwrap();
+        assert_eq!(graph.task_count(), 2);
+        assert_eq!(graph.region_id(first), Some(region.id()));
+
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let first_observed = Arc::clone(&observed);
+        let second_observed = Arc::clone(&observed);
+        let mut tasks: BTreeMap<TaskId, RegionTask> = BTreeMap::new();
+        tasks.insert(
+            first,
+            Box::new(move |context| {
+                assert_eq!(context.region_id(), &expected_region_id);
+                assert!(!context.is_cancelled());
+                first_observed.lock().unwrap().push(context.region_id().clone());
+            }),
+        );
+        tasks.insert(
+            second,
+            Box::new(move |context| {
+                second_observed.lock().unwrap().push(context.region_id().clone());
+            }),
+        );
+
+        let scheduler = Scheduler::new(2).unwrap();
+        let completed = scheduler.execute_region_graph_dynamic(&graph, tasks).unwrap();
+
+        assert_eq!(completed.len(), 2);
+        assert_eq!(observed.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn rejects_chunk_task_outside_region() {
+        let world = WorldContext::new();
+        let dimension = world
+            .create_dimension_with_region_layout(
+                "minecraft:overworld",
+                RegionLayout::new(4, 4).unwrap(),
+            )
+            .unwrap();
+        let first = dimension.get_or_create_chunk(0, 0).unwrap();
+        let other = dimension.get_or_create_chunk(4, 0).unwrap();
+        let region = dimension.get_region_for_chunk(0, 0).unwrap().unwrap();
+        let mut graph = RegionTaskGraph::new();
+
+        assert!(matches!(
+            graph.add_chunk_task(&region, &other, AccessMode::Write),
+            Err(RegionOwnershipError::OutsideRegion)
+        ));
+        assert!(graph
+            .add_chunk_task(&region, &first, AccessMode::Read)
+            .is_ok());
+    }
+}
