@@ -7,11 +7,12 @@ import dev.chunkover.topology.loader.BlockEntityMembershipRevision;
 import net.fabricmc.fabric.api.gametest.v1.CustomTestMethodInvoker;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.chat.Component;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.chunk.LevelChunk;
 
 /**
@@ -88,8 +89,9 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
             FabricBlockEntityMembershipAdapter.INSTANCE.capture(helper.getLevel(), chunk, 7L);
 
         BlockEntity blockEntity = chunk.getBlockEntity(absoluteChest);
-        helper.assertTrue(blockEntity != null, "chest fixture must have a live Block Entity");
-        blockEntity.setCustomName(Component.literal("Topology revision test"));
+        helper.assertTrue(blockEntity instanceof ChestBlockEntity,
+            "chest fixture must have a live ChestBlockEntity");
+        ((ChestBlockEntity) blockEntity).setItem(0, new ItemStack(Blocks.STONE));
 
         helper.assertTrue(
             !FabricBlockEntityMembershipAdapter.INSTANCE.matches(
