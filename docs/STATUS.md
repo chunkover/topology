@@ -57,3 +57,19 @@ The initial JVM scaffold currently uses a provisional Java 21 toolchain. This is
 A regression was identified in the context-aware dynamic executor: it blocked inside `ThreadPool::scope` while waiting for a worker event. With one configured worker, the coordinator occupied the only worker and deadlocked. The implementation now submits owned capability snapshots to the persistent pool and waits from the caller thread; CI is being rerun to validate the fix.
 
 - Added bounded FIFO mailbox batch draining for region dispatch loops; batches are removed atomically, byte budgets are reclaimed on dequeue, and closed mailboxes reject drains. `RegionTaskGraph::add_message_task` now bridges a drained message to a scheduler task, validates its destination region, and keeps handler execution on the bounded worker pool. Dequeue and task submission are not transactional or exactly-once: the caller owns retry/discard policy if submission fails.
+
+## Native runtime host and JVM bridge
+
+- Rust `RuntimeHost` now manages multiple Scheduler instances using opaque
+  process-local integer handles. It supports create, cancel, destroy/shutdown,
+  unknown-handle rejection, and a process-wide host accessor. It contains no
+  raw pointers and is not yet an exported C ABI.
+- Kotlin now defines an injectable `NativeRuntimeApi` contract and
+  `NativeRuntimeBridge`. It validates an expected ABI version before runtime
+  creation, forwards world/dimension/chunk lifecycle events, and cancels then
+  destroys its handle on close. Unit tests use a fake API; no native library is
+  loaded and no JVM-to-Rust call is connected yet.
+- A concrete FFM/JNI binding remains blocked on the explicit ABI boundary
+  decision: workspace policy currently forbids unsafe Rust, while stable
+  exported native symbols and JNI/FFM integration need a deliberate boundary.
+  Java baseline and Minecraft version are also not finalized.
