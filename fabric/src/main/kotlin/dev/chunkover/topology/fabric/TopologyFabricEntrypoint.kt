@@ -105,8 +105,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
         var api: NativeFfmRuntimeControl? = null
         return try {
             val workerCount = configuredWorkerCount()
-            api = NativeFfmRuntimeControl(Path.of(library))
-            val bridge = NativeRuntimeBridge(api, workerCount, EXPECTED_ABI_VERSION)
+            val nativeApi = NativeFfmRuntimeControl(Path.of(library))
+            api = nativeApi
+            val bridge = NativeRuntimeBridge(nativeApi, workerCount, EXPECTED_ABI_VERSION)
             val lifecycle = RuntimeLifecycle(bridge)
             lifecycle.worldLoaded(SERVER_WORLD_ID)
             val state = ServerState(lifecycle)
