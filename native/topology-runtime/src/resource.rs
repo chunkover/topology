@@ -43,8 +43,8 @@ pub struct TaskContext<'a> {
     access: &'a TaskAccess,
 }
 
-impl TaskContext {
-    pub(crate) fn new(access: TaskAccess) -> Self {
+impl<'a> TaskContext<'a> {
+    pub(crate) fn new(access: &'a TaskAccess) -> Self {
         Self { access }
     }
 
