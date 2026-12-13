@@ -109,7 +109,12 @@ class WorkloadExecutionCoordinatorTest {
                 Thread.yield()
             }
             assertEquals(WorkloadTaskState.FAILED, task.state)
-            assertEquals(1, coordinator.drainCompletions())
+            var drained = 0
+            while (drained == 0 && System.nanoTime() < deadline) {
+                drained = coordinator.drainCompletions()
+                Thread.yield()
+            }
+            assertEquals(1, drained)
             assertTrue(failureDelivered.await(5, TimeUnit.SECONDS))
             assertEquals(WorkloadTaskState.FAILED, task.state)
             assertEquals(owner, callbackThread.get())
