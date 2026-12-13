@@ -27,6 +27,6 @@ pub use message::{
 pub use region::{RegionContext, RegionId, RegionLayout, RegionOwnershipError};
 pub use region_scheduler::{RegionTask, RegionTaskContext, RegionTaskGraph, RegionTaskGraphError};
 pub use resource::{Resource, ResourceAccessError, TaskContext};
-pub use runtime_host::{process_runtime_host, RuntimeHandle, RuntimeHost, RuntimeHostError};
+pub use runtime_host::{RuntimeHandle, RuntimeHost, RuntimeHostError, process_runtime_host};
 pub use scheduler::{ContextTask, DeterministicExecutor, Scheduler, SchedulerError};
 pub use task_graph::{AccessMode, ResourceId, TaskAccess, TaskGraph, TaskGraphError, TaskId};
