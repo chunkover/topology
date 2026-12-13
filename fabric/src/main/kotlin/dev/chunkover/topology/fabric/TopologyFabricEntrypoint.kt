@@ -324,6 +324,10 @@ public class TopologyFabricEntrypoint : ModInitializer {
             publish: (List<dev.chunkover.topology.loader.NativeChunkColumnSummary>) -> Unit,
         ): WorkloadSubmission<List<dev.chunkover.topology.loader.NativeChunkColumnSummary>> {
             check(!closed.get()) { "Topology server runtime is closing" }
+            // Read Minecraft metadata on the owner thread. Worker computation
+            // receives only primitive dimensions and the detached IntArray.
+            val snapshotMinY = level.minY
+            val snapshotHeight = level.height
             val descriptor = WorkloadDescriptor(
                 id = "topology.chunk-column-summary",
                 requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
@@ -350,8 +354,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         snapshot,
                         16,
                         16,
-                        level.height,
-                        level.minY,
+                        snapshotHeight,
+                        snapshotMinY,
                     )
                 },
             )
