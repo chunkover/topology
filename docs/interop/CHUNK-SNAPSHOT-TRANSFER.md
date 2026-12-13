@@ -1,6 +1,6 @@
 # Chunk snapshot transfer boundary
 
-**Status:** Experimental ABI v3 bulk transfer and Java 25 FFM downcall are implemented and covered by synthetic integration tests. Live Fabric chunk extraction and owner-thread commit are not implemented.
+**Status:** Experimental ABI v3 bulk transfer, Java 25 FFM downcall, and opt-in Fabric live-chunk extraction are implemented. CI passes. Asynchronous scheduling, epoch validation, and world-state commit are not implemented.
 
 ## Decision
 
@@ -8,7 +8,7 @@ Do not transfer block-state IDs through one FFM call per cell, and do not serial
 
 This keeps the Minecraft objects and all live world ownership on the JVM, avoids long-lived cross-language aliases, and amortizes FFM call overhead.
 
-## Proposed operation
+## Exported operation
 
 Exported C ABI signature:
 
@@ -40,17 +40,23 @@ The callee must validate dimensions and capacities before creating slices, copy 
 
 The core `topology-runtime` crate must continue to forbid unsafe code. Any raw-pointer conversion must be isolated in `topology-abi`, reviewed as a small FFI boundary, and protected by explicit null, alignment, length, capacity, and overflow checks. The workspace lint must not accidentally weaken the core crate's prohibition.
 
-The Java side should allocate both segments from a confined Arena, populate the input while on the Minecraft owning thread, invoke the synchronous downcall, read the output only after return, and close the Arena only after the call completes. No MemorySegment or native address may escape the adapter.
+The Java side allocates both segments from a confined Arena, copies the input array, invokes the synchronous downcall, reads the output only after return, and closes the Arena after the call completes. No MemorySegment or native address escapes the FFM wrapper.
+
+## Live Fabric capture
+
+The Fabric adapter provides the opt-in server command `/topology analyze-chunk`. It obtains the player's current loaded `LevelChunk`, reads the world's `minY` and `height`, then copies every block state in Y-major, Z, X order using the official block-state raw ID mapping. Capture occurs on the server thread and uses a reusable mutable position object to avoid allocating a `BlockPos` for every cell. Only the resulting primitive `IntArray` crosses FFM; the native kernel copies it again into Rust-owned storage before Rayon processing.
+
+The command is deliberately manual: it does not scan chunks on load or add work to every server tick. It reports the computed non-air count and highest non-air Y. It is a correctness/integration milestone, not evidence of a performance improvement.
 
 ## Lifecycle and stale results
 
-This first bulk operation is synchronous and pure: it does not mutate Minecraft state or retain a chunk reference. A later asynchronous task API must carry a JVM-generated chunk generation/epoch and reject results if the chunk unloads or changes before commit. The commit must occur on the owning Minecraft thread after revalidation.
+This first bulk operation is synchronous and pure: it does not mutate Minecraft state or retain a chunk reference. The current command is synchronous and read-only, so it has no stale-result commit path. Any later asynchronous task API must carry a JVM-generated chunk generation/epoch and reject results if the chunk unloads or changes before commit. Any world mutation must occur on the owning Minecraft thread after revalidation.
 
 ## Validation gates
 
 - Rust tests for pointer validation, alignment, undersized output, dimension overflow, and exact input length.
-- JVM FFM integration test with a known synthetic snapshot and expected ordered summaries (implemented; CI verification pending).
+- JVM FFM integration test with a known synthetic snapshot and expected ordered summaries (implemented; CI passing).
 - Empty and maximum-size input boundary tests.
 - Verify the native function retains no caller pointer after return.
 - Run Rust format/tests/Clippy and Java 25 FFM integration tests.
-- Do not claim Minecraft integration until a Fabric adapter actually extracts real chunk state and invokes this operation.
+- The live Fabric extraction path is compiled in CI; a dedicated/integrated server launch and in-game command run remain required before claiming runtime validation.
