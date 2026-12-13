@@ -88,6 +88,10 @@ Update synchronization is a separate contract. Implementations may customize `ge
 **Decision:** Topology will not invoke generic BlockEntity save/update serialization as part of revision capture. The Fabric adapter uses live object identity plus explicit dirty-mark/lifecycle invalidation, and copies only already-persisted pending NBT. No `PERSISTED_BLOCK_ENTITY_DATA` or `BLOCK_ENTITIES` coverage is introduced by this audit. A future workload may define a dedicated serializer only after its concrete BlockEntity types, registry context, side-effect behavior, persisted-field completeness, and update/mutation paths have been audited and tested. That scoped serializer must not be generalized to arbitrary MOD BlockEntities.
 
 
+## Composite provider gate regression tests
+
+`OwnerThreadCommitProtocolTest` covers the composite path's eligibility and failure boundaries: unsupported required components are rejected before generation/snapshot reads or supplemental callbacks; the first false supplemental guard short-circuits later guards; and a thrown guard exception releases the non-reentrant gate so a later independent commit can proceed. These tests protect the distinction between revision composition and actual component coverage.
+
 ## Cross-component invalidation regression tests
 
 `BlockEntityRevisionInvalidationTest` exercises the lifecycle epoch tracker together with membership revisions. It verifies that an observed `setChanged()` notification invalidates a previously captured membership token even when the live object identity is unchanged; replacement and unload/reload also invalidate the old token. A separate negative test mutates a field on the same live object without issuing a dirty mark and confirms that identity-only membership comparison still accepts the old token. Fabric GameTests additionally exercise a real chest dirty mark and verify that the additional owner-thread commit predicate rejects publication. This is an intentional regression test for the known blind spot, not evidence that arbitrary internal state is safe to read concurrently.
