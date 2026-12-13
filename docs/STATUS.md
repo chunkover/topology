@@ -13,6 +13,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Bounded Rayon worker pool for batches of independent caller-owned tasks, with configurable worker count and input-order result collection.
 - Dependency-aware graph execution in deterministic waves; all closures are validated before execution, and each wave completes before the next begins.
 - Dynamic ready-queue execution for closure-only tasks: dependency and resource-conflict predecessors are tracked in an effective DAG, and newly-ready work is dispatched without a global wave barrier.
+- Dynamic graph tasks execute on the scheduler's persistent bounded Rayon pool; no per-invocation worker threads are created. Panic handling stops further dispatch and drains already-running tasks.
 - Dynamic executor validation covers early dependent release while unrelated work remains active, completion accounting, and contained task panics.
 - Single-threaded deterministic reference executor using the same dependency and access-conflict waves as the Rayon scheduler.
 - Declared per-task resource access sets with read/read compatibility and write/read or write/write conflict separation.
@@ -45,4 +46,4 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 
 The initial JVM scaffold currently uses a provisional Java 21 toolchain. This is a bootstrap choice, not a finalized Minecraft support commitment. The supported Minecraft and Java matrix must be decided before game integration.
 
-GitHub Actions CI is green for the current runtime implementation: Rust formatting, Rust tests, Clippy, and Kotlin Gradle tests all passed in run `49055795727`.
+GitHub Actions CI for the persistent Rayon dynamic executor: Rust formatting, Rust tests, and Clippy passed in run `49057905782`; Kotlin Gradle validation is still running at the time of this update.
