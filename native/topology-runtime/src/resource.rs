@@ -1,4 +1,4 @@
-use crate::{AccessMode, CancellationToken, ResourceId, TaskAccess};
+use crate::{AccessMode, CancellationToken, EpochError, EpochToken, ResourceId, TaskAccess};
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -44,6 +44,7 @@ impl std::error::Error for ResourceAccessError {}
 pub struct TaskContext {
     access: Arc<TaskAccess>,
     cancellation: CancellationToken,
+    epoch: Option<EpochToken>,
     // A capability must remain on the task's worker and cannot be moved into
     // detached cross-thread work after the scheduler considers the task done.
     _not_send: PhantomData<Rc<()>>,
@@ -51,10 +52,36 @@ pub struct TaskContext {
 
 impl TaskContext {
     pub(crate) fn new(access: Arc<TaskAccess>, cancellation: CancellationToken) -> Self {
-        Self {
-            access,
-            cancellation,
-            _not_send: PhantomData,
+        Self::with_epoch(access, cancellation, None)
+    }
+
+    pub(crate) fn with_epoch(
+        access: Arc<TaskAccess>,
+        cancellation: CancellationToken,
+        epoch: Option<EpochToken>,
+    ) -> Self {
+        Self { access, cancellation, epoch, _not_send: PhantomData }
+    }
+
+    /// Returns the generation captured when this task graph was admitted.
+    #[must_use]
+    pub fn epoch_generation(&self) -> Option<u64> {
+        self.epoch.as_ref().map(EpochToken::generation)
+    }
+
+    /// Returns the epoch token attached to this task, if epoch-aware execution is used.
+    #[must_use]
+    pub fn epoch_token(&self) -> Option<&EpochToken> {
+        self.epoch.as_ref()
+    }
+
+    /// Publishes a result only if this task's captured epoch is still current.
+    /// Returns `Ok(None)` when this context has no epoch or its epoch is stale.
+    /// The closure runs while epoch advancement is excluded; keep it short.
+    pub fn commit_if_current<R>(&self, commit: impl FnOnce() -> R) -> Result<Option<R>, EpochError> {
+        match &self.epoch {
+            Some(token) => token.commit_if_current(commit),
+            None => Ok(None),
         }
     }
 
