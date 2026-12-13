@@ -89,9 +89,13 @@ mod tests {
     #[test]
     fn executes_each_task_once() {
         let scheduler = Scheduler::new(3).unwrap();
-        let completed = AtomicUsize::new(0);
+        let completed = std::sync::Arc::new(AtomicUsize::new(0));
         let tasks: Vec<_> = (0..64)
-            .map(|_| Box::new(|| completed.fetch_add(1, Ordering::SeqCst)) as Box<dyn FnOnce() -> usize + Send>)
+            .map(|_| {
+                let completed = std::sync::Arc::clone(&completed);
+                Box::new(move || completed.fetch_add(1, Ordering::SeqCst))
+                    as Box<dyn FnOnce() -> usize + Send>
+            })
             .collect();
 
         scheduler.execute_batch(tasks);
