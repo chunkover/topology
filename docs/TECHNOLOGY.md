@@ -52,3 +52,8 @@ policy implicitly. The selected Minecraft/Java baseline and FFM availability
 must be settled before choosing the concrete binding. The loader therefore
 defines an injectable `NativeRuntimeApi` contract and `NativeRuntimeBridge`
 owner, but no production implementation loads a native library yet.
+
+
+## Native ABI draft
+
+The initial JVM/native control surface is specified in `docs/interop/NATIVE-ABI.md`. It is intentionally limited to ABI version, runtime creation, cancellation, and destruction with scalar values and opaque handles. The draft is not an accepted ABI stability commitment and does not authorize weakening the workspace unsafe-code policy. Native symbols and a production JVM binding remain unimplemented.
