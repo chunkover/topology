@@ -292,10 +292,7 @@ impl RegionContext {
     /// This gives a dispatcher a bounded unit of work before returning to its
     /// event loop. A zero limit returns an empty batch; a closed region returns
     /// `RegionMessageError::Closed`.
-    pub fn drain_messages(
-        &self,
-        maximum: usize,
-    ) -> Result<Vec<RegionMessage>, RegionMessageError> {
+    pub fn drain_messages(&self, maximum: usize) -> Result<Vec<RegionMessage>, RegionMessageError> {
         self.mailbox.drain(maximum)
     }
 
@@ -475,7 +472,10 @@ mod tests {
     fn draining_closed_mailbox_returns_closed() {
         let destination = region("minecraft:overworld", 1, 0);
         destination.close();
-        assert_eq!(destination.drain_messages(4), Err(RegionMessageError::Closed));
+        assert_eq!(
+            destination.drain_messages(4),
+            Err(RegionMessageError::Closed)
+        );
     }
 
     #[test]
