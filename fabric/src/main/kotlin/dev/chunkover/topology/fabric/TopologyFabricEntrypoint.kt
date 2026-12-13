@@ -54,6 +54,11 @@ public class TopologyFabricEntrypoint : ModInitializer {
         CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
             dispatcher.register(
                 Commands.literal("topology")
+                    .then(Commands.literal("status").executes { context ->
+                        val status = runtimeStatus(context.source.server)
+                        context.source.sendSuccess({ Component.literal(status) }, false)
+                        Command.SINGLE_SUCCESS
+                    })
                     .then(Commands.literal("analyze-chunk").executes { context ->
                         val player = context.source.playerOrException
                         val level = player.level() as ServerLevel
@@ -217,6 +222,20 @@ public class TopologyFabricEntrypoint : ModInitializer {
             .onFailure { LOGGER.log(Level.WARNING, "Failed to shut down Topology native runtime", it) }
     }
 
+    private fun runtimeStatus(server: MinecraftServer): String {
+        val state = synchronized(states) { states[server] }
+        if (state != null) {
+            return state.statusSummary()
+        }
+
+        val library = System.getProperty(NATIVE_LIBRARY_PROPERTY)
+        return if (library.isNullOrBlank()) {
+            "Topology runtime: disabled (set -D$NATIVE_LIBRARY_PROPERTY=<absolute library path> and restart the server)"
+        } else {
+            "Topology runtime: unavailable (native initialization failed; inspect the server log)"
+        }
+    }
+
     private fun stateFor(server: MinecraftServer): ServerState? {
         synchronized(states) {
             states[server]?.let { return it }
@@ -310,6 +329,15 @@ public class TopologyFabricEntrypoint : ModInitializer {
 
         fun chunkGeneration(dimension: String, x: Int, z: Int): Long? =
             generations[Triple(dimension, x, z)]
+
+        /** Called on the server thread by /topology status. */
+        fun statusSummary(): String {
+            val loadedChunkCount = levels.values.sumOf { it.size }
+            val loadedDimensionCount = levels.size
+            return "Topology runtime: active; native scheduler workers=$workerCount; " +
+                "loaded dimensions=$loadedDimensionCount; tracked chunks=$loadedChunkCount; " +
+                "bridge tasks active=${executor.activeCount}, queued=${executor.queue.size}"
+        }
 
         fun isCurrentChunkGeneration(dimension: String, x: Int, z: Int, expected: Long): Boolean =
             !closed.get() && chunkGeneration(dimension, x, z) == expected
