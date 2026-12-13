@@ -7,6 +7,17 @@ kotlin {
     jvmToolchain(25)
 }
 
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = "topology-gametest"
+        enableGameTests = true
+        enableClientGameTests = false
+        // Deliberately do not set eula=true. A developer must accept the
+        // Minecraft EULA themselves before running the GameTest server.
+    }
+}
+
 dependencies {
     minecraft("com.mojang:minecraft:26.4")
     implementation("net.fabricmc:fabric-loader:0.20.1")
