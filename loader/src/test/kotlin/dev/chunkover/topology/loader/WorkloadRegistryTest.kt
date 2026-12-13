@@ -31,6 +31,58 @@ class WorkloadRegistryTest {
     }
 
     @Test
+    fun registersTypedDefinitionWithoutExecutingItsCallbacks() {
+        var providerCalls = 0
+        var computerCalls = 0
+        val definition = WorkloadDefinition(
+            descriptor = descriptor(id = "example.detached-sum"),
+            snapshotProvider = WorkloadSnapshotProvider<Int, List<Int>> {
+                providerCalls++
+                WorkloadCapture(
+                    listOf(it),
+                    CompositeChunkRevision.of(ChunkSnapshotRevision(1, intArrayOf(it))),
+                )
+            },
+            computer = WorkloadComputer<List<Int>, Int> {
+                computerCalls++
+                it.sum()
+            },
+        )
+        val registry = WorkloadRegistry()
+        val registration = registry.register(definition)
+
+        assertSame(definition, registration.definition)
+        assertSame(definition.descriptor, registration.descriptor)
+        assertSame(definition.descriptor, registry.find("example.detached-sum"))
+        assertEquals(0, providerCalls)
+        assertEquals(0, computerCalls)
+
+        registration.close()
+        assertNull(registry.find("example.detached-sum"))
+        registry.close()
+    }
+
+    @Test
+    fun typedRegistrationRejectsDuplicateIdentifiers() {
+        val registry = WorkloadRegistry()
+        val definition = WorkloadDefinition(
+            descriptor = descriptor(id = "example.unique"),
+            snapshotProvider = WorkloadSnapshotProvider<Unit, String> {
+                WorkloadCapture(
+                    "snapshot",
+                    CompositeChunkRevision.of(ChunkSnapshotRevision(1, intArrayOf(0))),
+                )
+            },
+            computer = WorkloadComputer<String, String> { it },
+        )
+        registry.register(definition).use {
+            assertFailsWith<IllegalArgumentException> { registry.register(definition) }
+        }
+        assertNull(registry.find("example.unique"))
+        registry.close()
+    }
+
+    @Test
     fun reportsUnsupportedRevisionRequirementsAsIneligible() {
         val registry = WorkloadRegistry()
         registry.register(descriptor(required = setOf(
