@@ -147,6 +147,25 @@ queue wait time, per-task identity, dependency traces, cancellation counts,
 backend decisions, export, retention controls, and instrumentation-overhead
 benchmarks remain future work. Metrics do not make arbitrary task access safe.
 
+## Bounded scheduler event trace
+
+The scheduler retains a bounded FIFO event history (currently 4096 records)
+for dynamic graph execution. Read it with `Scheduler::trace_snapshot()`.
+Each record contains a monotonic sequence number, task index, event kind, and
+timestamp relative to scheduler creation. The initial event kinds are
+`Ready`, `Dispatched`, `Started`, `Completed`, and `Panicked`.
+A `Started` event includes queue wait time measured from dispatch to worker
+start; this includes time waiting in the executor queue and should not be
+misrepresented as pure OS thread scheduling latency.
+
+When capacity is reached, the oldest records are evicted. The trace stores no
+task closure, world state, mod data, or arbitrary payload. Snapshot order is
+sequence order. Trace collection is currently always enabled for dynamic graph
+execution; the fixed bound limits retained memory, but instrumentation overhead
+has not yet been benchmarked. The trace does not yet capture per-dependency
+blocking reasons, worker identity/idle spans, cancellation transitions, or
+non-dynamic executor task events.
+
 ## Region scheduling
 
 Spatial regions are a useful first ownership strategy, inspired by regionized server designs. They are not a universal solution: entities can cross boundaries, redstone and fluids can span boundaries, and mods may access global state. Boundary interactions need explicit handoff, ordering, or serialized handling. Region size and scheduling policy must be measured rather than hard-coded as universally optimal.
