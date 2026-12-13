@@ -240,11 +240,7 @@ impl Scheduler {
         graph: &TaskGraph,
         tasks: BTreeMap<TaskId, ContextTask>,
     ) -> Result<Vec<TaskId>, SchedulerError> {
-        self.execute_graph_dynamic_with_context_cancellable(
-            graph,
-            tasks,
-            CancellationToken::new(),
-        )
+        self.execute_graph_dynamic_with_context_cancellable(graph, tasks, CancellationToken::new())
     }
 
     /// Executes a context-aware dynamic graph with cooperative cancellation.
@@ -801,11 +797,7 @@ mod tests {
         );
 
         let runner = std::thread::spawn(move || {
-            scheduler.execute_graph_dynamic_with_context_cancellable(
-                &graph,
-                tasks,
-                cancellation,
-            )
+            scheduler.execute_graph_dynamic_with_context_cancellable(&graph, tasks, cancellation)
         });
 
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
