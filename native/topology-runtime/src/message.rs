@@ -288,6 +288,9 @@ mod tests {
         let source = region("minecraft:overworld", 0, 0);
         let destination = region("minecraft:overworld", 1, 0);
         source.close();
-        assert_eq!(source.send_message_to(&destination, Arc::<[u8]>::from(&b"late"[..])), Err(RegionMessageError::Closed));
+        assert_eq!(
+            source.send_message_to(&destination, Arc::<[u8]>::from(&b"late"[..])),
+            Err(RegionMessageError::Closed)
+        );
     }
 }
