@@ -32,7 +32,9 @@ impl std::fmt::Display for RuntimeHostError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidWorkerCount => formatter.write_str("worker count must be non-zero"),
-            Self::UnknownHandle(handle) => write!(formatter, "unknown runtime handle {}", handle.value()),
+            Self::UnknownHandle(handle) => {
+                write!(formatter, "unknown runtime handle {}", handle.value())
+            }
             Self::HandleSpaceExhausted => formatter.write_str("runtime handle space exhausted"),
             Self::Poisoned => formatter.write_str("runtime host registry lock poisoned"),
             Self::Scheduler(error) => write!(formatter, "scheduler error: {error}"),
@@ -97,7 +99,9 @@ impl RuntimeHost {
         operation: impl FnOnce(&Scheduler) -> T,
     ) -> Result<T, RuntimeHostError> {
         let state = self.state.lock().map_err(|_| RuntimeHostError::Poisoned)?;
-        let entry = state.runtimes.get(&handle)
+        let entry = state
+            .runtimes
+            .get(&handle)
             .ok_or(RuntimeHostError::UnknownHandle(handle))?;
         Ok(operation(&entry.scheduler))
     }
@@ -109,7 +113,9 @@ impl RuntimeHost {
     pub fn destroy(&self, handle: RuntimeHandle) -> Result<(), RuntimeHostError> {
         let entry = {
             let mut state = self.state.lock().map_err(|_| RuntimeHostError::Poisoned)?;
-            state.runtimes.remove(&handle)
+            state
+                .runtimes
+                .remove(&handle)
                 .ok_or(RuntimeHostError::UnknownHandle(handle))?
         };
         entry.scheduler.shutdown()?;
@@ -154,7 +160,10 @@ mod tests {
     #[test]
     fn rejects_zero_workers_without_allocating_a_handle() {
         let host = RuntimeHost::new();
-        assert!(matches!(host.create(0), Err(RuntimeHostError::InvalidWorkerCount)));
+        assert!(matches!(
+            host.create(0),
+            Err(RuntimeHostError::InvalidWorkerCount)
+        ));
         assert_eq!(host.runtime_count().unwrap(), 0);
         let handle = host.create(1).unwrap();
         assert_eq!(handle.value(), 1);
