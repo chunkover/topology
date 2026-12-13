@@ -655,12 +655,21 @@ impl Scheduler {
         for (task, deps) in &dependencies {
             for dependency in deps {
                 dependents.entry(*dependency).or_default().push(*task);
+                self.trace.record_prerequisite(
+                    task.index(),
+                    dependency.index(),
+                    SchedulerEventKind::PrerequisiteBlocked,
+                );
             }
         }
         let mut ready: BTreeSet<_> = remaining
             .iter()
             .filter_map(|(task, count)| (*count == 0).then_some(*task))
             .collect();
+        for id in &ready {
+            self.trace
+                .record(id.index(), SchedulerEventKind::Ready, None);
+        }
         let (event_tx, event_rx) = mpsc::channel::<DynamicEvent>();
         let mut completed = Vec::with_capacity(graph.task_count());
         let mut active = 0usize;
@@ -668,6 +677,7 @@ impl Scheduler {
         let max_in_flight = self.worker_count().saturating_mul(2).max(1);
 
         let metrics = Arc::clone(&self.metrics);
+        let trace = Arc::clone(&self.trace);
         let submit_ready =
             |ready: &mut BTreeSet<TaskId>,
              tasks: &mut BTreeMap<TaskId, Box<dyn FnOnce(CancellationToken) + Send>>,
@@ -675,18 +685,27 @@ impl Scheduler {
                 while *active < max_in_flight && !cancellation.is_cancelled() {
                     let Some(id) = ready.pop_first() else { break };
                     let task = tasks.remove(&id).expect("task set validated");
+                    let dispatched_at = trace.record(id.index(), SchedulerEventKind::Dispatched, None);
                     let events = event_tx.clone();
                     let task_token = cancellation.clone();
                     let task_metrics = Arc::clone(&metrics);
+                    let task_trace = Arc::clone(&trace);
                     self.pool.spawn(move || {
                         let event =
                             if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                task_trace.record(
+                                    id.index(),
+                                    SchedulerEventKind::Started,
+                                    Some(dispatched_at),
+                                );
                                 run_measured(&task_metrics, || task(task_token));
                             }))
                             .is_ok()
                             {
+                                task_trace.record(id.index(), SchedulerEventKind::Completed, None);
                                 DynamicEvent::Completed(id)
                             } else {
+                                task_trace.record(id.index(), SchedulerEventKind::Panicked, None);
                                 DynamicEvent::Panicked(id)
                             };
                         let _ = events.send(event);
@@ -704,10 +723,20 @@ impl Scheduler {
                     if panic_task.is_none() && !cancellation.is_cancelled() {
                         if let Some(children) = dependents.get(&id) {
                             for child in children {
+                                self.trace.record_prerequisite(
+                                    child.index(),
+                                    id.index(),
+                                    SchedulerEventKind::PrerequisiteSatisfied,
+                                );
                                 let count = remaining.get_mut(child).expect("dependent exists");
                                 *count -= 1;
                                 if *count == 0 {
                                     ready.insert(*child);
+                                    self.trace.record(
+                                        child.index(),
+                                        SchedulerEventKind::Ready,
+                                        None,
+                                    );
                                 }
                             }
                         }
