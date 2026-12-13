@@ -23,8 +23,8 @@ import net.minecraft.world.level.chunk.LevelChunk;
 /**
  * Exercises the real Fabric chunk adapter inside a running Minecraft server.
  *
- * These tests exercise block-state capture and narrowly scoped Block Entity
- * membership / persisted-NBT invalidation. They do not imply complete coverage
+ * These tests exercise block-state capture and conservative Block Entity
+ * membership / lifecycle invalidation. They do not imply complete coverage
  * of transient Block Entity state, fluids, entities, or other revision domains.
  */
 public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvoker {
@@ -84,14 +84,16 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
     }
 
     @GameTest
-    public void detectsPersistedBlockEntityDataChanges(GameTestHelper helper) {
+    public void detectsObservedDirtyMarkForLiveBlockEntity(GameTestHelper helper) {
         BlockPos localChest = new BlockPos(4, 1, 4);
         helper.setBlock(localChest, Blocks.CHEST);
 
         BlockPos absoluteChest = helper.absolutePos(localChest);
         LevelChunk chunk = helper.getLevel().getChunkAt(absoluteChest);
         BlockEntityMembershipRevision revision =
-            FabricBlockEntityMembershipAdapter.INSTANCE.capture(helper.getLevel(), chunk, 7L);
+            TopologyFabricEntrypoint.captureBlockEntityMembershipRevision(helper.getLevel(), chunk);
+        helper.assertTrue(revision != null,
+            "the loaded GameTest chunk must have a tracked Block Entity revision");
 
         BlockEntity blockEntity = chunk.getBlockEntity(absoluteChest);
         helper.assertTrue(blockEntity instanceof ChestBlockEntity,
@@ -99,10 +101,10 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
         ((ChestBlockEntity) blockEntity).setItem(0, new ItemStack(Blocks.STONE));
 
         helper.assertTrue(
-            !FabricBlockEntityMembershipAdapter.INSTANCE.matches(
-                helper.getLevel(), chunk, revision, 7L
+            !TopologyFabricEntrypoint.matchesBlockEntityMembershipRevision(
+                helper.getLevel(), chunk, revision
             ),
-            "changing serialized Block Entity data must invalidate its captured revision"
+            "an observed BlockEntity#setChanged must invalidate its captured revision"
         );
         helper.succeed();
     }
@@ -115,7 +117,9 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
         BlockPos absoluteChest = helper.absolutePos(localChest);
         LevelChunk chunk = helper.getLevel().getChunkAt(absoluteChest);
         BlockEntityMembershipRevision blockEntityRevision =
-            FabricBlockEntityMembershipAdapter.INSTANCE.capture(helper.getLevel(), chunk, 9L);
+            TopologyFabricEntrypoint.captureBlockEntityMembershipRevision(helper.getLevel(), chunk);
+        helper.assertTrue(blockEntityRevision != null,
+            "the loaded GameTest chunk must have a tracked Block Entity revision");
 
         BlockEntity blockEntity = chunk.getBlockEntity(absoluteChest);
         helper.assertTrue(blockEntity instanceof ChestBlockEntity,
@@ -130,14 +134,14 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
             () -> 1L,
             () -> new int[] { 42 },
             Set.of(ChunkRevisionComponent.BLOCK_STATES),
-            () -> FabricBlockEntityMembershipAdapter.INSTANCE.matches(
-                helper.getLevel(), chunk, blockEntityRevision, 9L
+            () -> TopologyFabricEntrypoint.matchesBlockEntityMembershipRevision(
+                helper.getLevel(), chunk, blockEntityRevision
             ),
             () -> published[0] = true
         );
 
         helper.assertTrue(result == OwnerThreadCommitResult.STALE,
-            "a changed Block Entity NBT revision must reject owner-thread publication");
+            "an observed Block Entity dirty mark must reject owner-thread publication");
         helper.assertTrue(!published[0],
             "the publication action must not run when the additional revision is stale");
         helper.succeed();
