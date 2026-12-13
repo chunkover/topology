@@ -93,11 +93,17 @@ pub struct EpochToken {
 impl EpochToken {
     /// Returns the generation captured by this token.
     #[must_use]
-    pub const fn generation(&self) -> u64 { self.generation }
+    pub const fn generation(&self) -> u64 {
+        self.generation
+    }
 
     /// Checks whether this token still belongs to its issuing domain's current generation.
     pub fn is_current(&self) -> Result<bool, EpochError> {
-        let current = self.state.generation.lock().map_err(|_| EpochError::Poisoned)?;
+        let current = self
+            .state
+            .generation
+            .lock()
+            .map_err(|_| EpochError::Poisoned)?;
         Ok(*current == self.generation)
     }
 
