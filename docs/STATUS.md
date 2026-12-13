@@ -60,19 +60,20 @@ A regression was identified in the context-aware dynamic executor: it blocked in
 
 ## Native runtime host and JVM bridge
 
-- Rust `RuntimeHost` now manages multiple Scheduler instances using opaque
+- Rust `RuntimeHost` manages multiple Scheduler instances using opaque
   process-local integer handles. It supports create, cancel, destroy/shutdown,
-  unknown-handle rejection, and a process-wide host accessor. It contains no
-  raw pointers and is not yet an exported C ABI.
+  unknown-handle rejection, and a process-wide host accessor. The separate
+  `topology-abi` crate exposes its scalar control operations through C ABI.
 - Kotlin now defines an injectable `NativeRuntimeApi` contract and
   `NativeRuntimeBridge`. It validates an expected ABI version before runtime
   creation, forwards world/dimension/chunk lifecycle events, and cancels then
   destroys its handle on close. Unit tests use a fake API; no native library is
   loaded and no JVM-to-Rust call is connected yet.
-- A concrete FFM/JNI binding remains blocked on the explicit ABI boundary
-  decision: workspace policy currently forbids unsafe Rust, while stable
-  exported native symbols and JNI/FFM integration need a deliberate boundary.
-  Java baseline and Minecraft version are also not finalized.
+- The Java 25 FFM control binding is implemented separately in
+  `NativeFfmRuntimeControl`. It does not implement the lifecycle-capable
+  `NativeRuntimeApi`, because Rust ABI v1 has no world/dimension/chunk event
+  functions. The Minecraft version-specific adapter and exact patch/mappings
+  are still not finalized.
 
 
 ## Experimental native ABI v1
