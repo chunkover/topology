@@ -10,14 +10,14 @@ import java.lang.invoke.MethodHandle;
 import java.nio.file.Path;
 
 /**
- * Small Java 25 FFM downcall layer for the scalar Topology C ABI.
+ * Java 25 FFM downcall layer for the Topology C ABI, including bounded bulk snapshots.
  *
  * Keeping signature-polymorphic MethodHandle.invokeExact calls in Java avoids
  * Kotlin interop ambiguity. No pointer or native-memory view escapes this class.
  */
 public final class NativeFfmBindings implements AutoCloseable {
     private final Arena arena;
-    private final MethodHandle abiVersion;
+    private final MethodHandle abiVersion;\n    private final MethodHandle chunkSummarize;
     private final MethodHandle create;
     private final MethodHandle worldCreate;
     private final MethodHandle dimensionCreate;
@@ -114,7 +114,61 @@ public final class NativeFfmBindings implements AutoCloseable {
         catch (Throwable failure) { throw propagate("failed to destroy Topology world", failure); }
     }
 
-    public synchronized int cancel(long handle) {
+
+    /**
+     * Transfers a dense snapshot in one synchronous downcall and returns
+     * fixed-layout per-column summaries. Caller arrays never escape this call.
+     */
+    public ChunkColumnSummary[] summarizeChunk(
+            int[] blockStateIds, int width, int depth, int height, int minY
+    ) {
+        checkOpen();
+        if (blockStateIds == null) throw new IllegalArgumentException("blockStateIds must not be null");
+        if (width <= 0 || depth <= 0 || height <= 0) throw new IllegalArgumentException("snapshot dimensions must be positive");
+        long expected = (long) width * depth * height;
+        long columns = (long) width * depth;
+        if (expected > 131_072L || expected != blockStateIds.length || columns > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("snapshot dimensions or block count are invalid");
+        }
+
+        try (Arena callArena = Arena.ofConfined()) {
+            MemorySegment input = callArena.allocateArray(ValueLayout.JAVA_INT, blockStateIds);
+            MemorySegment output = callArena.allocate(columns * 16L, 8);
+            int status = (int) chunkSummarize.invokeExact(
+                    input, blockStateIds.length, width, depth, height, minY, output, (int) columns
+            );
+            if (status != 0) {
+                throw new NativeRuntimeStatusException("chunk summarize", status);
+            }
+
+            ChunkColumnSummary[] summaries = new ChunkColumnSummary[(int) columns];
+            for (int i = 0; i < summaries.length; i++) {
+                long offset = (long) i * 16L;
+                short x = output.get(ValueLayout.JAVA_SHORT, offset);
+                short z = output.get(ValueLayout.JAVA_SHORT, offset + 2);
+                int topY = output.get(ValueLayout.JAVA_INT, offset + 4);
+                int hasTop = output.get(ValueLayout.JAVA_INT, offset + 8);
+                int nonAir = output.get(ValueLayout.JAVA_INT, offset + 12);
+                if (hasTop != 0 && hasTop != 1) {
+                    throw new IllegalStateException("native ABI returned invalid has_top flag: " + hasTop);
+                }
+                summaries[i] = new ChunkColumnSummary(
+                        Short.toUnsignedInt(x), Short.toUnsignedInt(z),
+                        hasTop == 1, topY, Integer.toUnsignedLong(nonAir)
+                );
+            }
+            return summaries;
+        } catch (Throwable failure) {
+            if (failure instanceof RuntimeException runtimeException) throw runtimeException;
+            if (failure instanceof Error error) throw error;
+            throw propagate("failed to summarize chunk snapshot", failure);
+        }
+    }
+
+    public record ChunkColumnSummary(
+            int x, int z, boolean hasTop, int topY, long nonAirBlocks
+    ) {}
+\n    public synchronized int cancel(long handle) {
         checkOpen();
         try {
             return (int) cancel.invokeExact(handle);
