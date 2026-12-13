@@ -8,7 +8,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 
 ## Implemented
 
-- Kotlin/JVM Gradle subproject with a minimal loader identity entry point.
+- Kotlin/JVM Gradle subproject with a minimal loader identity entry point and a version-neutral `RuntimeBridge`/`RuntimeLifecycle` contract. The coordinator validates world → dimension → chunk load/unload ordering, forwards identifier-only lifecycle events, and drains children before parents on close. This is an adapter seam only: no Minecraft hooks or native bridge implementation is connected yet.
 - Rust Cargo workspace and a native runtime library crate.
 - Bounded Rayon worker pool for batches of independent caller-owned tasks, with configurable worker count and input-order result collection.
 - Dependency-aware graph execution in deterministic waves; all closures are validated before execution, and each wave completes before the next begins.
@@ -43,7 +43,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - ASM transformations.
 - JNI or Java FFM bridge.
 - Minecraft-aware dependency scheduling and actual world-task execution.
-- Minecraft world/dimension/chunk load and unload event hooks, entity/rendering/physics hooks.
+- Minecraft world/dimension/chunk load and unload event hooks, entity/rendering/physics hooks. The JVM lifecycle coordinator is tested independently but is not wired to Minecraft classes.
 - Configurable admission limits and scheduler metrics. Dynamic graph cancellation is cooperative; running tasks must poll and return. Dynamic admission currently has a fixed `2 * worker_count` window.
 - Universal enforcement for arbitrary external aliases or legacy closure-only tasks.
 - Cap'n Proto schemas or IPC.
