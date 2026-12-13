@@ -113,7 +113,7 @@ pub struct ChunkContext {
 
 impl ChunkContext {
     /// Creates a chunk scope under an active dimension.
-    pub fn new(dimension: &DimensionContext, x: i32, z: i32) -> Result<Self, LifecycleError> {
+    pub(crate) fn new(dimension: &DimensionContext, x: i32, z: i32) -> Result<Self, LifecycleError> {
         if dimension.is_closed() {
             return Err(LifecycleError::DimensionClosed);
         }
@@ -230,7 +230,7 @@ impl ChunkContext {
     }
 
     /// Closes this chunk, revokes ownership, and invalidates its previous epoch.
-    pub fn unload(&self) -> Result<(), LifecycleError> {
+    pub(crate) fn unload(&self) -> Result<(), LifecycleError> {
         {
             let mut state = self
                 .ownership
