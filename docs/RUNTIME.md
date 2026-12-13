@@ -186,11 +186,19 @@ Dynamic trace events for `Started`, `Completed`, and `Panicked` include
 Worker indices are Rayon pool-local indices, not stable operating-system thread
 identities and must not be persisted as cross-run identities.
 
-This is task execution accounting, not a complete worker idle/busy timeline.
-Rayon does not expose a stable idle-transition callback through this API, so
-idle spans, time-weighted utilization, OS CPU time, and worker migration
-analysis are not currently reported. The metrics are cumulative snapshots and
-are read independently; a snapshot during concurrent execution is approximate.
+Each worker snapshot also reports `measurement_window_ns` and
+`busy_basis_points`. The latter is an estimated lifetime occupancy ratio:
+cumulative measured task execution time divided by elapsed time since the
+Scheduler was constructed, expressed in basis points (10,000 = 100%) and
+clamped to 100%. This denominator includes periods when the scheduler was idle;
+it is not an instantaneous utilization gauge and should not be compared across
+different measurement windows without accounting for that difference.
+
+This is still not a complete worker idle/busy timeline. Rayon does not expose a
+stable idle-transition callback through this API, so idle spans, OS CPU time,
+and worker migration analysis are not reported. The metrics are cumulative
+snapshots and are read independently; a snapshot during concurrent execution
+is approximate.
 
 ## Region scheduling
 
