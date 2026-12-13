@@ -1374,6 +1374,26 @@ mod tests {
         );
         assert!(
             trace
+                .iter()
+                .filter(|event| {
+                    matches!(
+                        event.kind,
+                        SchedulerEventKind::Started
+                            | SchedulerEventKind::Completed
+                            | SchedulerEventKind::Panicked
+                    )
+                })
+                .all(|event| event.worker_index == Some(0))
+        );
+        let worker_metrics = scheduler.worker_metrics();
+        assert_eq!(worker_metrics.len(), 1);
+        assert_eq!(worker_metrics[0].worker_index, 0);
+        assert_eq!(worker_metrics[0].tasks_started, 2);
+        assert_eq!(worker_metrics[0].tasks_completed, 2);
+        assert_eq!(worker_metrics[0].active_tasks, 0);
+        assert!(worker_metrics[0].total_task_time_ns > 0);
+        assert!(
+            trace
                 .windows(2)
                 .all(|pair| pair[0].sequence < pair[1].sequence)
         );
