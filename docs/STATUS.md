@@ -11,7 +11,8 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Kotlin/JVM Gradle subproject with a minimal loader identity entry point.
 - Rust Cargo workspace and a native runtime library crate.
 - Bounded Rayon worker pool for batches of independent caller-owned tasks, with configurable worker count and input-order result collection.
-- Dependency-aware graph execution in deterministic, level-synchronous waves; all closures are validated before execution, and each wave completes before the next begins.
+- Dependency-aware graph execution in deterministic waves; all closures are validated before execution, and each wave completes before the next begins.
+- Declared per-task resource access sets with read/read compatibility and write/read or write/write conflict separation.
 - Deterministic task dependency graph:
   - stable graph-local task identifiers;
   - prerequisite edge insertion;
