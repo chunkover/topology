@@ -139,3 +139,15 @@ Client work has frame deadlines and responsiveness constraints. The scheduler mu
 ## Resource management
 
 Worker count should be configurable and bounded. Defaults should account for the JVM, integrated server, rendering, operating-system work, and available processors rather than blindly creating one worker per reported logical CPU. Shutdown, world unload, dimension change, and server stop must cancel or drain tasks safely.
+
+
+## Bounded mailbox draining
+
+A region dispatcher may use `RegionContext::drain_messages(maximum)` to take a
+bounded FIFO batch without blocking a scheduler worker. The batch is removed
+atomically under the mailbox mutex, and queued-byte accounting is released for
+each returned message. A zero limit is an empty poll; a closed mailbox returns
+`RegionMessageError::Closed`. Dispatchers should process the returned batch
+outside the mailbox lock and yield between batches so one busy region cannot
+monopolize a control loop. This API does not itself create scheduler tasks or
+provide exactly-once handler execution.
