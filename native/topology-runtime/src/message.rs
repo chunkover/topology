@@ -5,6 +5,10 @@ use crate::{RegionContext, RegionId};
 
 /// Default number of pending messages accepted by one region mailbox.
 pub const DEFAULT_REGION_MAILBOX_CAPACITY: usize = 256;
+/// Maximum size of one region message payload (1 MiB).
+pub const MAX_REGION_MESSAGE_BYTES: usize = 1024 * 1024;
+/// Maximum aggregate payload bytes queued in one region mailbox (8 MiB).
+pub const MAX_REGION_MAILBOX_BYTES: usize = 8 * 1024 * 1024;
 
 /// An immutable message accepted by a destination region.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +45,8 @@ pub enum RegionMessageError {
     SameRegion,
     ForeignDimension,
     Full { capacity: usize },
+    MessageTooLarge { maximum: usize, actual: usize },
+    ByteCapacityExceeded { capacity: usize, pending: usize, incoming: usize },
     SequenceExhausted,
     Poisoned,
 }
@@ -57,6 +63,8 @@ impl std::fmt::Display for RegionMessageError {
                 formatter,
                 "destination mailbox is full (capacity {capacity})"
             ),
+            Self::MessageTooLarge { maximum, actual } => write!(formatter, "region message payload exceeds maximum ({actual} > {maximum} bytes)"),
+            Self::ByteCapacityExceeded { capacity, pending, incoming } => write!(formatter, "destination mailbox byte capacity exceeded ({pending} + {incoming} > {capacity} bytes)"),
             Self::SequenceExhausted => formatter.write_str("region message sequence exhausted"),
             Self::Poisoned => formatter.write_str("region mailbox lock was poisoned"),
         }
@@ -68,6 +76,7 @@ impl std::error::Error for RegionMessageError {}
 struct MailboxState {
     queue: VecDeque<RegionMessage>,
     next_sequence: u64,
+    queued_bytes: usize,
     closed: bool,
 }
 
@@ -84,6 +93,7 @@ impl RegionMailbox {
             state: Mutex::new(MailboxState {
                 queue: VecDeque::new(),
                 next_sequence: 0,
+                queued_bytes: 0,
                 closed: false,
             }),
         }
@@ -95,6 +105,12 @@ impl RegionMailbox {
         destination: &RegionId,
         payload: Arc<[u8]>,
     ) -> Result<u64, RegionMessageError> {
+        if payload.len() > MAX_REGION_MESSAGE_BYTES {
+            return Err(RegionMessageError::MessageTooLarge {
+                maximum: MAX_REGION_MESSAGE_BYTES,
+                actual: payload.len(),
+            });
+        }
         let mut state = self
             .state
             .lock()
@@ -105,6 +121,20 @@ impl RegionMailbox {
         if state.queue.len() >= self.capacity {
             return Err(RegionMessageError::Full {
                 capacity: self.capacity,
+            });
+        }
+        let new_queued_bytes = state.queued_bytes.checked_add(payload.len()).ok_or(
+            RegionMessageError::ByteCapacityExceeded {
+                capacity: MAX_REGION_MAILBOX_BYTES,
+                pending: state.queued_bytes,
+                incoming: payload.len(),
+            },
+        )?;
+        if new_queued_bytes > MAX_REGION_MAILBOX_BYTES {
+            return Err(RegionMessageError::ByteCapacityExceeded {
+                capacity: MAX_REGION_MAILBOX_BYTES,
+                pending: state.queued_bytes,
+                incoming: payload.len(),
             });
         }
         let sequence = state.next_sequence;
@@ -118,6 +148,7 @@ impl RegionMailbox {
             payload,
         });
         state.next_sequence = next_sequence;
+        state.queued_bytes = new_queued_bytes;
         Ok(sequence)
     }
 
@@ -129,7 +160,11 @@ impl RegionMailbox {
         if state.closed {
             return Err(RegionMessageError::Closed);
         }
-        Ok(state.queue.pop_front())
+        let message = state.queue.pop_front();
+        if let Some(message) = &message {
+            state.queued_bytes -= message.payload().len();
+        }
+        Ok(message)
     }
 
     pub(crate) fn pending(&self) -> Result<usize, RegionMessageError> {
@@ -140,10 +175,19 @@ impl RegionMailbox {
         Ok(state.queue.len())
     }
 
+    pub(crate) fn pending_bytes(&self) -> Result<usize, RegionMessageError> {
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| RegionMessageError::Poisoned)?;
+        Ok(state.queued_bytes)
+    }
+
     pub(crate) fn close(&self) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.closed = true;
         state.queue.clear();
+        state.queued_bytes = 0;
     }
 }
 
@@ -185,10 +229,15 @@ impl RegionContext {
         self.mailbox.pending()
     }
 
-    /// Returns the fixed capacity of this region mailbox.
+    /// Returns the fixed message-count capacity of this region mailbox.
     #[must_use]
     pub const fn message_capacity(&self) -> usize {
         self.mailbox.capacity
+    }
+
+    /// Returns the number of queued payload bytes.
+    pub fn pending_message_bytes(&self) -> Result<usize, RegionMessageError> {
+        self.mailbox.pending_bytes()
     }
 }
 
@@ -262,6 +311,53 @@ mod tests {
         assert_eq!(
             destination.pending_message_count(),
             Ok(DEFAULT_REGION_MAILBOX_CAPACITY)
+        );
+    }
+
+    #[test]
+    fn rejects_oversized_payloads_before_enqueue() {
+        let source = region("minecraft:overworld", 0, 0);
+        let destination = region("minecraft:overworld", 1, 0);
+        let payload = vec![0_u8; MAX_REGION_MESSAGE_BYTES + 1];
+        assert_eq!(
+            source.send_message_to(&destination, Arc::<[u8]>::from(payload)),
+            Err(RegionMessageError::MessageTooLarge {
+                maximum: MAX_REGION_MESSAGE_BYTES,
+                actual: MAX_REGION_MESSAGE_BYTES + 1,
+            })
+        );
+        assert_eq!(destination.pending_message_count(), Ok(0));
+        assert_eq!(destination.pending_message_bytes(), Ok(0));
+    }
+
+    #[test]
+    fn enforces_aggregate_mailbox_byte_budget_and_reclaims_on_receive() {
+        let source = region("minecraft:overworld", 0, 0);
+        let destination = region("minecraft:overworld", 1, 0);
+        let payload = Arc::<[u8]>::from(vec![1_u8; MAX_REGION_MESSAGE_BYTES]);
+        for _ in 0..(MAX_REGION_MAILBOX_BYTES / MAX_REGION_MESSAGE_BYTES) {
+            source.send_message_to(&destination, Arc::clone(&payload)).unwrap();
+        }
+        assert_eq!(
+            destination.pending_message_bytes(),
+            Ok(MAX_REGION_MAILBOX_BYTES)
+        );
+        assert_eq!(
+            source.send_message_to(&destination, Arc::clone(&payload)),
+            Err(RegionMessageError::ByteCapacityExceeded {
+                capacity: MAX_REGION_MAILBOX_BYTES,
+                pending: MAX_REGION_MAILBOX_BYTES,
+                incoming: MAX_REGION_MESSAGE_BYTES,
+            })
+        );
+        destination.try_receive_message().unwrap().unwrap();
+        assert_eq!(
+            destination.pending_message_bytes(),
+            Ok(MAX_REGION_MAILBOX_BYTES - MAX_REGION_MESSAGE_BYTES)
+        );
+        assert_eq!(
+            source.send_message_to(&destination, Arc::clone(&payload)),
+            Ok(8)
         );
     }
 
