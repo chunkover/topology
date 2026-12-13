@@ -250,15 +250,23 @@ impl RegionContext {
         self.loaded_chunks.fetch_add(1, Ordering::AcqRel);
     }
 
-    pub(crate) fn remove_chunk(&self) {
+    pub(crate) fn unload_chunk(&self, chunk: &ChunkContext) -> Result<(), LifecycleError> {
+        let _gate = self
+            .ownership_gate
+            .lock()
+            .map_err(|_| LifecycleError::Poisoned)?;
+        let unload_result = chunk.unload();
         self.loaded_chunks.fetch_sub(1, Ordering::AcqRel);
+        if self.loaded_chunk_count() == 0 {
+            self.closed.store(true, Ordering::Release);
+        }
+        unload_result
     }
 
     pub(crate) fn close(&self) {
-        if let Ok(_gate) = self.ownership_gate.lock() {
-            self.closed.store(true, Ordering::Release);
-        } else {
-            self.closed.store(true, Ordering::Release);
+        match self.ownership_gate.lock() {
+            Ok(_gate) => self.closed.store(true, Ordering::Release),
+            Err(_) => self.closed.store(true, Ordering::Release),
         }
     }
 }
