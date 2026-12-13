@@ -55,7 +55,10 @@ pub enum RegionTaskGraphError {
     UnknownTask(TaskId),
     SameRegion,
     RegionClosed,
-    MessageDestinationMismatch { expected: RegionId, actual: RegionId },
+    MessageDestinationMismatch {
+        expected: RegionId,
+        actual: RegionId,
+    },
     Graph(TaskGraphError),
 }
 
@@ -367,7 +370,9 @@ mod tests {
         let mut tasks = BTreeMap::new();
         tasks.insert(task, operation);
         let scheduler = Scheduler::new(1).unwrap();
-        scheduler.execute_region_graph_dynamic(&graph, tasks).unwrap();
+        scheduler
+            .execute_region_graph_dynamic(&graph, tasks)
+            .unwrap();
 
         assert_eq!(*observed.lock().unwrap(), vec![b"boundary-event".to_vec()]);
         assert_eq!(source.id().dimension_id(), destination.id().dimension_id());
