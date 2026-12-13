@@ -13,15 +13,20 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 
 ## Phase 1 — JVM loader foundation
 
-- Select initial Minecraft version, Java baseline, mappings, and integration strategy.
+- [x] Select Java 25 as the initial JVM baseline for the Minecraft 26.x generation.
+- Select the exact Minecraft patch, mappings, and version-specific integration strategy.
 - Implement metadata discovery, dependency validation, lifecycle, and diagnostics.
 - Add ASM transformation infrastructure with transformation tests.
 - Launch an unmodified client and dedicated server through the development environment.
 
 ## Phase 2 — Native boundary
 
-- Implement a minimal Rust library and JVM bridge.
-- Define ABI ownership, memory lifetime, error, and shutdown contracts.
+- [x] Implement a minimal Rust native library and process-local runtime host.
+- [x] Define experimental scalar ABI ownership, error, and shutdown contracts.
+- [x] Implement the scalar C ABI in an isolated crate while keeping unsafe Rust forbidden in the core runtime.
+- [x] Implement Java 25 FFM downcalls for ABI version, runtime creation, cancellation, and destruction.
+- [x] Add Linux JVM↔Rust integration tests to CI.
+- Add world/dimension/chunk lifecycle operations to the ABI only after their Rust-side state transitions and failure semantics are specified.
 - Benchmark bridge overhead and batched calls.
 - Add a scalar native kernel and equivalence tests.
 
