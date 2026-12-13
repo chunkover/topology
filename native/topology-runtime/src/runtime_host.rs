@@ -34,9 +34,13 @@ impl std::fmt::Display for RuntimeHostError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidWorkerCount => formatter.write_str("worker count must be non-zero"),
-            Self::UnknownHandle(handle) => write!(formatter, "unknown runtime handle {}", handle.value()),
+            Self::UnknownHandle(handle) => {
+                write!(formatter, "unknown runtime handle {}", handle.value())
+            }
             Self::UnknownWorld(handle) => write!(formatter, "unknown world handle {handle}"),
-            Self::UnknownDimension(handle) => write!(formatter, "unknown dimension handle {handle}"),
+            Self::UnknownDimension(handle) => {
+                write!(formatter, "unknown dimension handle {handle}")
+            }
             Self::HandleSpaceExhausted => formatter.write_str("runtime handle space exhausted"),
             Self::Poisoned => formatter.write_str("runtime host registry lock poisoned"),
             Self::Scheduler(error) => write!(formatter, "scheduler error: {error}"),
@@ -48,10 +52,14 @@ impl std::fmt::Display for RuntimeHostError {
 impl std::error::Error for RuntimeHostError {}
 
 impl From<SchedulerError> for RuntimeHostError {
-    fn from(error: SchedulerError) -> Self { Self::Scheduler(error) }
+    fn from(error: SchedulerError) -> Self {
+        Self::Scheduler(error)
+    }
 }
 impl From<LifecycleError> for RuntimeHostError {
-    fn from(error: LifecycleError) -> Self { Self::Lifecycle(error) }
+    fn from(error: LifecycleError) -> Self {
+        Self::Lifecycle(error)
+    }
 }
 
 struct WorldEntry {
@@ -85,25 +93,37 @@ pub struct RuntimeHost {
 }
 
 impl Default for RuntimeHost {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl RuntimeHost {
     pub fn new() -> Self {
         Self {
-            state: Mutex::new(HostState { next_handle: 1, runtimes: BTreeMap::new() }),
+            state: Mutex::new(HostState {
+                next_handle: 1,
+                runtimes: BTreeMap::new(),
+            }),
         }
     }
 
     pub fn create(&self, worker_count: usize) -> Result<RuntimeHandle, RuntimeHostError> {
-        if worker_count == 0 { return Err(RuntimeHostError::InvalidWorkerCount); }
+        if worker_count == 0 {
+            return Err(RuntimeHostError::InvalidWorkerCount);
+        }
         let entry = Arc::new(RuntimeEntry {
             scheduler: Arc::new(Scheduler::new(worker_count)?),
-            lifecycle: Mutex::new(LifecycleState { next_handle: 1, ..LifecycleState::default() }),
+            lifecycle: Mutex::new(LifecycleState {
+                next_handle: 1,
+                ..LifecycleState::default()
+            }),
         });
         let mut state = self.state.lock().map_err(|_| RuntimeHostError::Poisoned)?;
         let raw = state.next_handle;
-        state.next_handle = raw.checked_add(1).ok_or(RuntimeHostError::HandleSpaceExhausted)?;
+        state.next_handle = raw
+            .checked_add(1)
+            .ok_or(RuntimeHostError::HandleSpaceExhausted)?;
         let handle = RuntimeHandle(raw);
         state.runtimes.insert(handle, entry);
         Ok(handle)
@@ -111,23 +131,36 @@ impl RuntimeHost {
 
     fn entry(&self, handle: RuntimeHandle) -> Result<Arc<RuntimeEntry>, RuntimeHostError> {
         let state = self.state.lock().map_err(|_| RuntimeHostError::Poisoned)?;
-        state.runtimes.get(&handle).cloned().ok_or(RuntimeHostError::UnknownHandle(handle))
+        state
+            .runtimes
+            .get(&handle)
+            .cloned()
+            .ok_or(RuntimeHostError::UnknownHandle(handle))
     }
 
     fn allocate_child_handle(state: &mut LifecycleState) -> Result<u64, RuntimeHostError> {
         let handle = state.next_handle.max(1);
-        state.next_handle = handle.checked_add(1).ok_or(RuntimeHostError::HandleSpaceExhausted)?;
+        state.next_handle = handle
+            .checked_add(1)
+            .ok_or(RuntimeHostError::HandleSpaceExhausted)?;
         Ok(handle)
     }
 
-    pub fn with_scheduler<T>(&self, handle: RuntimeHandle, operation: impl FnOnce(&Scheduler) -> T) -> Result<T, RuntimeHostError> {
+    pub fn with_scheduler<T>(
+        &self,
+        handle: RuntimeHandle,
+        operation: impl FnOnce(&Scheduler) -> T,
+    ) -> Result<T, RuntimeHostError> {
         let entry = self.entry(handle)?;
         Ok(operation(&entry.scheduler))
     }
 
     pub fn create_world(&self, runtime: RuntimeHandle) -> Result<u64, RuntimeHostError> {
         let entry = self.entry(runtime)?;
-        let mut state = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
+        let mut state = entry
+            .lifecycle
+            .lock()
+            .map_err(|_| RuntimeHostError::Poisoned)?;
         let handle = Self::allocate_child_handle(&mut state)?;
         state.worlds.insert(handle, WorldEntry { context: Arc::new(WorldContext::new()) });
         Ok(handle)
@@ -136,7 +169,10 @@ impl RuntimeHost {
     pub fn create_dimension(&self, runtime: RuntimeHandle, world: u64) -> Result<u64, RuntimeHostError> {
         let entry = self.entry(runtime)?;
         let mut state = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
-        let world_context = state.worlds.get(&world).ok_or(RuntimeHostError::UnknownWorld(world))?;
+        let world_context = state
+            .worlds
+            .get(&world)
+            .ok_or(RuntimeHostError::UnknownWorld(world))?;
         let dimension_id = format!("topology:dimension/{world}/{}", state.next_handle);
         let context = world_context.context.create_dimension(dimension_id)?;
         let handle = Self::allocate_child_handle(&mut state)?;
@@ -146,8 +182,14 @@ impl RuntimeHost {
 
     pub fn load_chunk(&self, runtime: RuntimeHandle, dimension: u64, x: i32, z: i32) -> Result<(), RuntimeHostError> {
         let entry = self.entry(runtime)?;
-        let state = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
-        let dimension = state.dimensions.get(&dimension).ok_or(RuntimeHostError::UnknownDimension(dimension))?;
+        let state = entry
+            .lifecycle
+            .lock()
+            .map_err(|_| RuntimeHostError::Poisoned)?;
+        let dimension = state
+            .dimensions
+            .get(&dimension)
+            .ok_or(RuntimeHostError::UnknownDimension(dimension))?;
         dimension.context.get_or_create_chunk(x, z)?;
         Ok(())
     }
@@ -163,8 +205,13 @@ impl RuntimeHost {
     pub fn destroy_dimension(&self, runtime: RuntimeHandle, world: u64, dimension: u64) -> Result<(), RuntimeHostError> {
         let entry = self.entry(runtime)?;
         let mut state = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
-        let dimension_entry = state.dimensions.get(&dimension).ok_or(RuntimeHostError::UnknownDimension(dimension))?;
-        if dimension_entry.world != world { return Err(RuntimeHostError::UnknownDimension(dimension)); }
+        let dimension_entry = state
+            .dimensions
+            .get(&dimension)
+            .ok_or(RuntimeHostError::UnknownDimension(dimension))?;
+        if dimension_entry.world != world {
+            return Err(RuntimeHostError::UnknownDimension(dimension));
+        }
         let world_context = state.worlds.get(&world).ok_or(RuntimeHostError::UnknownWorld(world))?;
         world_context.context.unload_dimension(dimension_entry.context.id())?;
         state.dimensions.remove(&dimension);
@@ -174,7 +221,10 @@ impl RuntimeHost {
     pub fn destroy_world(&self, runtime: RuntimeHandle, world: u64) -> Result<(), RuntimeHostError> {
         let entry = self.entry(runtime)?;
         let mut state = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
-        let world_entry = state.worlds.get(&world).ok_or(RuntimeHostError::UnknownWorld(world))?;
+        let world_entry = state
+            .worlds
+            .get(&world)
+            .ok_or(RuntimeHostError::UnknownWorld(world))?;
         world_entry.context.unload()?;
         state.dimensions.retain(|_, dimension| dimension.world != world);
         state.worlds.remove(&world);
@@ -188,10 +238,16 @@ impl RuntimeHost {
     pub fn destroy(&self, handle: RuntimeHandle) -> Result<(), RuntimeHostError> {
         let entry = {
             let mut state = self.state.lock().map_err(|_| RuntimeHostError::Poisoned)?;
-            state.runtimes.remove(&handle).ok_or(RuntimeHostError::UnknownHandle(handle))?
+            state
+                .runtimes
+                .remove(&handle)
+                .ok_or(RuntimeHostError::UnknownHandle(handle))?
         };
         entry.scheduler.shutdown();
-        let mut lifecycle = entry.lifecycle.lock().map_err(|_| RuntimeHostError::Poisoned)?;
+        let mut lifecycle = entry
+            .lifecycle
+            .lock()
+            .map_err(|_| RuntimeHostError::Poisoned)?;
         for world in lifecycle.worlds.values() {
             world.context.unload()?;
         }
@@ -207,7 +263,9 @@ impl RuntimeHost {
 }
 
 static PROCESS_HOST: OnceLock<RuntimeHost> = OnceLock::new();
-pub fn process_runtime_host() -> &'static RuntimeHost { PROCESS_HOST.get_or_init(RuntimeHost::new) }
+pub fn process_runtime_host() -> &'static RuntimeHost {
+    PROCESS_HOST.get_or_init(RuntimeHost::new)
+}
 
 #[cfg(test)]
 mod tests {
@@ -223,7 +281,10 @@ mod tests {
         host.cancel(first).unwrap();
         host.destroy(first).unwrap();
         assert_eq!(host.runtime_count().unwrap(), 1);
-        assert!(matches!(host.cancel(first), Err(RuntimeHostError::UnknownHandle(handle)) if handle == first));
+        assert!(matches!(
+            host.cancel(first),
+            Err(RuntimeHostError::UnknownHandle(handle)) if handle == first
+        ));
         host.destroy(second).unwrap();
         assert_eq!(host.runtime_count().unwrap(), 0);
     }
@@ -249,7 +310,10 @@ mod tests {
         let world_a = host.create_world(runtime).unwrap();
         let world_b = host.create_world(runtime).unwrap();
         let dimension = host.create_dimension(runtime, world_a).unwrap();
-        assert!(matches!(host.destroy_dimension(runtime, world_b, dimension), Err(RuntimeHostError::UnknownDimension(_))));
+        assert!(matches!(
+            host.destroy_dimension(runtime, world_b, dimension),
+            Err(RuntimeHostError::UnknownDimension(_))
+        ));
         host.destroy(runtime).unwrap();
     }
 
@@ -279,7 +343,10 @@ mod tests {
     #[test]
     fn rejects_zero_workers_without_allocating_a_handle() {
         let host = RuntimeHost::new();
-        assert!(matches!(host.create(0), Err(RuntimeHostError::InvalidWorkerCount)));
+        assert!(matches!(
+            host.create(0),
+            Err(RuntimeHostError::InvalidWorkerCount)
+        ));
         assert_eq!(host.runtime_count().unwrap(), 0);
         let handle = host.create(1).unwrap();
         assert_eq!(handle.value(), 1);
