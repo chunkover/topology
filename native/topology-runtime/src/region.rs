@@ -1,8 +1,8 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
-use crate::{ChunkContext, ChunkLease, ChunkOwnershipError, LifecycleError};
 use crate::message::RegionMailbox;
+use crate::{ChunkContext, ChunkLease, ChunkOwnershipError, LifecycleError};
 
 static NEXT_REGION_OWNER_ID: AtomicU64 = AtomicU64::new(1);
 
