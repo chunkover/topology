@@ -10,6 +10,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 
 /**
@@ -72,6 +73,40 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
             "removing a chest must invalidate the captured block-entity membership"
         );
         helper.succeed();
+    }
+
+    @GameTest
+    public void setChangedMixinAdvancesObservedBlockEntityEpoch(GameTestHelper helper) {
+        BlockPos localChest = new BlockPos(3, 1, 3);
+        helper.setBlock(localChest, Blocks.CHEST);
+
+        BlockPos absoluteChest = helper.absolutePos(localChest);
+        LevelChunk chunk = helper.getLevel().getChunkAt(absoluteChest);
+        String dimension = helper.getLevel().dimension().identifier().toString();
+        int chunkX = chunk.getPos().x;
+        int chunkZ = chunk.getPos().z;
+        long before = requireEpoch(helper, dimension, chunkX, chunkZ);
+
+        BlockEntity blockEntity = chunk.getBlockEntity(absoluteChest);
+        helper.assertTrue(blockEntity != null, "chest fixture must have a live Block Entity");
+        blockEntity.setChanged();
+
+        Long after = TopologyFabricEntrypoint.observedBlockEntityEpoch(
+            helper.getLevel().getServer(), dimension, chunkX, chunkZ
+        );
+        helper.assertTrue(after != null && after.longValue() != before,
+            "BlockEntity#setChanged must advance the tracked chunk epoch through the Mixin");
+        helper.succeed();
+    }
+
+    private static long requireEpoch(
+        GameTestHelper helper, String dimension, int chunkX, int chunkZ
+    ) {
+        Long epoch = TopologyFabricEntrypoint.observedBlockEntityEpoch(
+            helper.getLevel().getServer(), dimension, chunkX, chunkZ
+        );
+        helper.assertTrue(epoch != null, "GameTest chunk must have an active Block Entity epoch");
+        return epoch == null ? -1L : epoch.longValue();
     }
 
     @Override
