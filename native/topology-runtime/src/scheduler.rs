@@ -160,7 +160,6 @@ fn validate_task_set(
     Ok(levels)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
