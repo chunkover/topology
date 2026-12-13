@@ -1,4 +1,4 @@
-use crate::{CancellationToken, ChunkContext, EpochDomain, EpochError};
+use crate::{CancellationToken, ChunkContext, EpochDomain, EpochError, RegionContext, RegionLayout, RegionId};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -10,6 +10,8 @@ pub enum LifecycleError {
     WorldClosed,
     DimensionClosed,
     DuplicateDimension(String),
+    InvalidRegionLayout,
+    RegionOwnerIdExhausted,
     Poisoned,
     Epoch(EpochError),
 }
@@ -21,6 +23,8 @@ impl std::fmt::Display for LifecycleError {
             Self::WorldClosed => formatter.write_str("world context is closed"),
             Self::DimensionClosed => formatter.write_str("dimension context is closed"),
             Self::DuplicateDimension(id) => write!(formatter, "dimension {id} already exists"),
+            Self::InvalidRegionLayout => formatter.write_str("region width and depth must be positive and fit in i32"),
+            Self::RegionOwnerIdExhausted => formatter.write_str("region owner identifier space is exhausted"),
             Self::Poisoned => formatter.write_str("world or dimension registry was poisoned"),
             Self::Epoch(error) => write!(formatter, "lifecycle epoch operation failed: {error}"),
         }
@@ -99,6 +103,27 @@ impl WorldContext {
             return Err(LifecycleError::DuplicateDimension(dimension_id));
         }
 
+        self.create_dimension_with_region_layout(dimension_id, RegionLayout::default())
+    }
+
+    /// Creates a dimension with an immutable chunk-to-region partition layout.
+    pub fn create_dimension_with_region_layout(
+        &self,
+        dimension_id: impl Into<String>,
+        region_layout: RegionLayout,
+    ) -> Result<Arc<DimensionContext>, LifecycleError> {
+        let dimension_id = dimension_id.into();
+        if dimension_id.trim().is_empty() {
+            return Err(LifecycleError::InvalidDimensionId);
+        }
+        let mut state = self.state.lock().map_err(|_| LifecycleError::Poisoned)?;
+        if state.closed {
+            return Err(LifecycleError::WorldClosed);
+        }
+        if state.dimensions.contains_key(&dimension_id) {
+            return Err(LifecycleError::DuplicateDimension(dimension_id));
+        }
+
         let local_cancellation = CancellationToken::new();
         let cancellation = CancellationToken::linked(&self.cancellation, &local_cancellation);
         let dimension = Arc::new(DimensionContext {
@@ -107,7 +132,8 @@ impl WorldContext {
             cancellation,
             local_cancellation,
             closed: AtomicBool::new(false),
-            chunks: Mutex::new(BTreeMap::new()),
+            region_layout,
+            registry: Mutex::new(DimensionRegistry::default()),
         });
         state
             .dimensions
@@ -188,7 +214,14 @@ pub struct DimensionContext {
     cancellation: CancellationToken,
     local_cancellation: CancellationToken,
     closed: AtomicBool,
-    chunks: Mutex<BTreeMap<(i32, i32), Arc<ChunkContext>>>,
+    region_layout: RegionLayout,
+    registry: Mutex<DimensionRegistry>,
+}
+
+#[derive(Default)]
+struct DimensionRegistry {
+    chunks: BTreeMap<(i32, i32), Arc<ChunkContext>>,
+    regions: BTreeMap<(i32, i32), Arc<RegionContext>>,
 }
 
 impl DimensionContext {
@@ -210,6 +243,32 @@ impl DimensionContext {
         self.cancellation.clone()
     }
 
+    /// Returns this dimension's immutable chunk-to-region layout.
+    #[must_use]
+    pub const fn region_layout(&self) -> RegionLayout {
+        self.region_layout
+    }
+
+    /// Returns the active region containing the given chunk, if it is registered.
+    pub fn get_region_for_chunk(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+    ) -> Result<Option<Arc<RegionContext>>, LifecycleError> {
+        let registry = self.registry.lock().map_err(|_| LifecycleError::Poisoned)?;
+        if self.is_closed() {
+            return Err(LifecycleError::DimensionClosed);
+        }
+        let (region_x, region_z) = self.region_layout.region_coordinates(chunk_x, chunk_z);
+        Ok(registry.regions.get(&(region_x, region_z)).cloned())
+    }
+
+    /// Returns the number of active region contexts in this dimension.
+    pub fn region_count(&self) -> Result<usize, LifecycleError> {
+        let registry = self.registry.lock().map_err(|_| LifecycleError::Poisoned)?;
+        Ok(registry.regions.len())
+    }
+
     /// Returns the canonical context for a loaded chunk, creating it if absent.
     ///
     /// The registry lock serializes concurrent creation and dimension closure.
@@ -218,30 +277,46 @@ impl DimensionContext {
         x: i32,
         z: i32,
     ) -> Result<Arc<ChunkContext>, LifecycleError> {
-        let mut chunks = self.chunks.lock().map_err(|_| LifecycleError::Poisoned)?;
+        let mut registry = self.registry.lock().map_err(|_| LifecycleError::Poisoned)?;
         if self.is_closed() {
             return Err(LifecycleError::DimensionClosed);
         }
 
-        if let Some(existing) = chunks.get(&(x, z)) {
+        if let Some(existing) = registry.chunks.get(&(x, z)) {
             if !existing.is_closed() {
                 return Ok(Arc::clone(existing));
             }
-            chunks.remove(&(x, z));
+            registry.chunks.remove(&(x, z));
         }
 
+        let (region_x, region_z) = self.region_layout.region_coordinates(x, z);
+        let region = match registry.regions.get(&(region_x, region_z)) {
+            Some(region) => Arc::clone(region),
+            None => {
+                let region = Arc::new(RegionContext::new(
+                    &self.id,
+                    region_x,
+                    region_z,
+                    self.region_layout,
+                )?);
+                registry.regions.insert((region_x, region_z), Arc::clone(&region));
+                region
+            }
+        };
         let chunk = Arc::new(ChunkContext::new(self, x, z)?);
-        chunks.insert((x, z), Arc::clone(&chunk));
+        region.add_chunk();
+        registry.chunks.insert((x, z), Arc::clone(&chunk));
         Ok(chunk)
     }
 
     /// Returns the currently registered chunk context, if it is loaded.
     pub fn get_chunk(&self, x: i32, z: i32) -> Result<Option<Arc<ChunkContext>>, LifecycleError> {
-        let chunks = self.chunks.lock().map_err(|_| LifecycleError::Poisoned)?;
+        let registry = self.registry.lock().map_err(|_| LifecycleError::Poisoned)?;
         if self.is_closed() {
             return Err(LifecycleError::DimensionClosed);
         }
-        Ok(chunks
+        Ok(registry
+            .chunks
             .get(&(x, z))
             .filter(|chunk| !chunk.is_closed())
             .cloned())
@@ -249,23 +324,31 @@ impl DimensionContext {
 
     /// Unloads and unregisters a chunk before another context can be created at its coordinates.
     pub fn unload_chunk(&self, x: i32, z: i32) -> Result<bool, LifecycleError> {
-        let mut chunks = self.chunks.lock().map_err(|_| LifecycleError::Poisoned)?;
+        let mut registry = self.registry.lock().map_err(|_| LifecycleError::Poisoned)?;
         if self.is_closed() {
             return Err(LifecycleError::DimensionClosed);
         }
-        let Some(chunk) = chunks.remove(&(x, z)) else {
+        let Some(chunk) = registry.chunks.remove(&(x, z)) else {
             return Ok(false);
         };
         // Close while holding the registry lock so reacquisition cannot overlap
         // the old context's ownership revocation.
         chunk.unload()?;
+        let (region_x, region_z) = self.region_layout.region_coordinates(x, z);
+        if let Some(region) = registry.regions.get(&(region_x, region_z)) {
+            region.remove_chunk();
+            if region.loaded_chunk_count() == 0 {
+                region.close();
+                registry.regions.remove(&(region_x, region_z));
+            }
+        }
         Ok(true)
     }
 
     /// Returns the number of currently registered chunks.
     pub fn chunk_count(&self) -> Result<usize, LifecycleError> {
-        let chunks = self.chunks.lock().map_err(|_| LifecycleError::Poisoned)?;
-        Ok(chunks.len())
+        let registry = self.registry.lock().map_err(|_| LifecycleError::Poisoned)?;
+        Ok(registry.chunks.len())
     }
 
     /// Closes this dimension and all registered chunks, invalidating old work.
@@ -273,13 +356,15 @@ impl DimensionContext {
     /// This does not unload the parent world or sibling dimensions.
     pub fn close(&self) -> Result<(), LifecycleError> {
         let chunks = {
-            let mut registry = self.chunks.lock().map_err(|_| LifecycleError::Poisoned)?;
+            let mut registry = self.registry.lock().map_err(|_| LifecycleError::Poisoned)?;
             if self.closed.swap(true, Ordering::AcqRel) {
                 return Ok(());
             }
-            std::mem::take(&mut *registry)
-                .into_values()
-                .collect::<Vec<_>>()
+            let drained = std::mem::take(&mut *registry);
+            for region in drained.regions.values() {
+                region.close();
+            }
+            drained.chunks.into_values().collect::<Vec<_>>()
         };
 
         self.local_cancellation.cancel();
@@ -464,6 +549,72 @@ mod tests {
             dimension.get_chunk(0, 0),
             Err(LifecycleError::DimensionClosed)
         ));
+    }
+
+    #[test]
+    fn region_layout_uses_euclidean_coordinates_for_negative_chunks() {
+        let layout = RegionLayout::new(8, 4).unwrap();
+        assert_eq!(layout.region_coordinates(0, 0), (0, 0));
+        assert_eq!(layout.region_coordinates(7, 3), (0, 0));
+        assert_eq!(layout.region_coordinates(8, 4), (1, 1));
+        assert_eq!(layout.region_coordinates(-1, -1), (-1, -1));
+        assert_eq!(layout.region_coordinates(-8, -4), (-1, -1));
+        assert_eq!(layout.region_coordinates(-9, -5), (-2, -2));
+    }
+
+    #[test]
+    fn rejects_zero_region_dimensions() {
+        assert!(matches!(
+            RegionLayout::new(0, 8),
+            Err(LifecycleError::InvalidRegionLayout)
+        ));
+        assert!(matches!(
+            RegionLayout::new(8, 0),
+            Err(LifecycleError::InvalidRegionLayout)
+        ));
+    }
+
+    #[test]
+    fn chunk_registry_creates_and_reuses_region_contexts() {
+        let world = WorldContext::new();
+        let dimension = world
+            .create_dimension_with_region_layout("minecraft:overworld", RegionLayout::new(4, 4).unwrap())
+            .unwrap();
+        let first_chunk = dimension.get_or_create_chunk(0, 0).unwrap();
+        let same_region_chunk = dimension.get_or_create_chunk(3, 2).unwrap();
+        let other_region_chunk = dimension.get_or_create_chunk(4, 0).unwrap();
+
+        let first_region = dimension.get_region_for_chunk(0, 0).unwrap().unwrap();
+        let same_region = dimension.get_region_for_chunk(3, 2).unwrap().unwrap();
+        let other_region = dimension.get_region_for_chunk(4, 0).unwrap().unwrap();
+
+        assert!(Arc::ptr_eq(&first_region, &same_region));
+        assert!(!Arc::ptr_eq(&first_region, &other_region));
+        assert_eq!(first_region.loaded_chunk_count(), 2);
+        assert_eq!(other_region.loaded_chunk_count(), 1);
+        assert_eq!(dimension.region_count().unwrap(), 2);
+        assert_ne!(first_chunk.id(), same_region_chunk.id());
+        assert_ne!(first_region.owner_id(), other_region.owner_id());
+    }
+
+    #[test]
+    fn unloading_last_chunk_removes_region_and_recreation_gets_new_identity() {
+        let world = WorldContext::new();
+        let dimension = world.create_dimension("minecraft:overworld").unwrap();
+        let chunk = dimension.get_or_create_chunk(-1, 0).unwrap();
+        let old_region = dimension.get_region_for_chunk(-1, 0).unwrap().unwrap();
+
+        dimension.unload_chunk(-1, 0).unwrap();
+
+        assert!(old_region.is_closed());
+        assert_eq!(dimension.region_count().unwrap(), 0);
+        assert!(dimension.get_region_for_chunk(-1, 0).unwrap().is_none());
+
+        let _replacement = dimension.get_or_create_chunk(-1, 0).unwrap();
+        let new_region = dimension.get_region_for_chunk(-1, 0).unwrap().unwrap();
+        assert!(!Arc::ptr_eq(&old_region, &new_region));
+        assert_ne!(old_region.owner_id(), new_region.owner_id());
+        assert!(chunk.is_closed());
     }
 
     #[test]
