@@ -95,14 +95,6 @@ impl WorldContext {
             return Err(LifecycleError::InvalidDimensionId);
         }
 
-        let mut state = self.state.lock().map_err(|_| LifecycleError::Poisoned)?;
-        if state.closed {
-            return Err(LifecycleError::WorldClosed);
-        }
-        if state.dimensions.contains_key(&dimension_id) {
-            return Err(LifecycleError::DuplicateDimension(dimension_id));
-        }
-
         self.create_dimension_with_region_layout(dimension_id, RegionLayout::default())
     }
 
@@ -332,8 +324,9 @@ impl DimensionContext {
             return Ok(false);
         };
         // Close while holding the registry lock so reacquisition cannot overlap
-        // the old context's ownership revocation.
-        chunk.unload()?;
+        // the old context's ownership revocation. Keep registry accounting
+        // consistent even if an epoch operation reports an error.
+        let unload_result = chunk.unload();
         let (region_x, region_z) = self.region_layout.region_coordinates(x, z);
         if let Some(region) = registry.regions.get(&(region_x, region_z)) {
             region.remove_chunk();
@@ -342,6 +335,7 @@ impl DimensionContext {
                 registry.regions.remove(&(region_x, region_z));
             }
         }
+        unload_result?;
         Ok(true)
     }
 
