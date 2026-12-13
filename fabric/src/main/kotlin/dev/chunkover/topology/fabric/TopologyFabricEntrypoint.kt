@@ -141,8 +141,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
     }
 
     private fun onLevelUnload(server: MinecraftServer, level: ServerLevel) {
-        val state = synchronized(states) { states[server] } ?: return
         val dimensionId = dimensionId(level)
+        blockEntityEpochTracker(server).dimensionUnloaded(dimensionId)
+        val state = synchronized(states) { states[server] } ?: return
         val chunks = state.levels.remove(dimensionId) ?: return
 
         // Some shutdown paths may not deliver a separate unload callback for
@@ -151,7 +152,6 @@ public class TopologyFabricEntrypoint : ModInitializer {
         var failure: Throwable? = null
         for ((x, z) in chunks.toList()) {
             state.invalidateChunkGeneration(dimensionId, x, z)
-            state.blockEntityLifecycleEpochs.chunkUnloaded(dimensionId, x, z)
             runCatching {
                 state.lifecycle.chunkUnloaded(SERVER_WORLD_ID, dimensionId, x, z)
             }.onFailure { failure = accumulate(failure, it) }
@@ -164,25 +164,25 @@ public class TopologyFabricEntrypoint : ModInitializer {
 
     @Suppress("UNUSED_PARAMETER")
     private fun onChunkLoad(level: ServerLevel, chunk: LevelChunk, newlyGenerated: Boolean) {
-        val state = synchronized(states) { states[level.server] } ?: return
         val dimensionId = dimensionId(level)
+        blockEntityEpochTracker(level.server).chunkLoaded(dimensionId, chunk.pos.x, chunk.pos.z)
+        val state = synchronized(states) { states[level.server] } ?: return
         val chunks = state.levels[dimensionId] ?: return
         val coordinate = chunk.pos.x to chunk.pos.z
         if (chunks.add(coordinate)) {
             state.lifecycle.chunkLoaded(SERVER_WORLD_ID, dimensionId, coordinate.first, coordinate.second)
             state.markChunkLoaded(dimensionId, coordinate.first, coordinate.second)
-            state.blockEntityLifecycleEpochs.chunkLoaded(dimensionId, coordinate.first, coordinate.second)
         }
     }
 
     private fun onChunkUnload(level: ServerLevel, chunk: LevelChunk) {
-        val state = synchronized(states) { states[level.server] } ?: return
         val dimensionId = dimensionId(level)
+        blockEntityEpochTracker(level.server).chunkUnloaded(dimensionId, chunk.pos.x, chunk.pos.z)
+        val state = synchronized(states) { states[level.server] } ?: return
         val chunks = state.levels[dimensionId] ?: return
         val coordinate = chunk.pos.x to chunk.pos.z
         if (chunks.remove(coordinate)) {
             state.invalidateChunkGeneration(dimensionId, coordinate.first, coordinate.second)
-            state.blockEntityLifecycleEpochs.chunkUnloaded(dimensionId, coordinate.first, coordinate.second)
             state.lifecycle.chunkUnloaded(SERVER_WORLD_ID, dimensionId, coordinate.first, coordinate.second)
         }
     }
@@ -197,11 +197,10 @@ public class TopologyFabricEntrypoint : ModInitializer {
     }
 
     private fun advanceBlockEntityLifecycleEpoch(blockEntity: BlockEntity, level: ServerLevel) {
-        val state = synchronized(states) { states[level.server] } ?: return
         val position = blockEntity.blockPos
         val chunkX = Math.floorDiv(position.x, 16)
         val chunkZ = Math.floorDiv(position.z, 16)
-        state.blockEntityLifecycleEpochs.membershipChanged(
+        blockEntityEpochTracker(level.server).membershipChanged(
             dimensionId(level),
             chunkX,
             chunkZ,
@@ -209,6 +208,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
     }
 
     private fun onServerStopped(server: MinecraftServer) {
+        synchronized(blockEntityEpochTrackers) {
+            blockEntityEpochTrackers.remove(server)?.clear()
+        }
         val state = synchronized(states) { states.remove(server) } ?: return
         runCatching { state.close() }
             .onFailure { LOGGER.log(Level.WARNING, "Failed to shut down Topology native runtime", it) }
@@ -237,7 +239,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             val bridge = NativeRuntimeBridge(nativeApi, workerCount, EXPECTED_ABI_VERSION)
             val lifecycle = RuntimeLifecycle(bridge)
             lifecycle.worldLoaded(SERVER_WORLD_ID)
-            val state = ServerState(lifecycle, nativeApi, workerCount)
+            val state = ServerState(lifecycle, nativeApi, workerCount, blockEntityEpochTracker(server))
             synchronized(states) {
                 states[server]?.let {
                     lifecycle.close()
@@ -274,10 +276,10 @@ public class TopologyFabricEntrypoint : ModInitializer {
         val lifecycle: RuntimeLifecycle,
         val compute: NativeFfmRuntimeControl,
         workerCount: Int,
+        val blockEntityLifecycleEpochs: BlockEntityLifecycleEpochTracker,
         val levels: MutableMap<String, MutableSet<Pair<Int, Int>>> = linkedMapOf(),
     ) : AutoCloseable {
         private val generations = ConcurrentHashMap<Triple<String, Int, Int>, Long>()
-        val blockEntityLifecycleEpochs = BlockEntityLifecycleEpochTracker()
         private val generationSequence = AtomicLong()
         // ServerState is created by the Fabric lifecycle callback on the
         // Minecraft server thread; all commit-gate calls are marshalled there.
@@ -358,10 +360,31 @@ public class TopologyFabricEntrypoint : ModInitializer {
          * Called by the BlockEntity#setChanged mixin. This advances an
          * invalidation epoch only; it is not proof of complete data coverage.
          */
+        private val blockEntityEpochTrackers: MutableMap<MinecraftServer, BlockEntityLifecycleEpochTracker> =
+            IdentityHashMap()
+
+        private fun blockEntityEpochTracker(server: MinecraftServer): BlockEntityLifecycleEpochTracker =
+            synchronized(blockEntityEpochTrackers) {
+                blockEntityEpochTrackers.getOrPut(server) { BlockEntityLifecycleEpochTracker() }
+            }
+
+        /**
+         * Read-only lifecycle epoch diagnostic. This reports observed notifications,
+         * not complete Block Entity data revision coverage.
+         */
+        @JvmStatic
+        public fun observedBlockEntityEpoch(
+            server: MinecraftServer,
+            dimension: String,
+            chunkX: Int,
+            chunkZ: Int,
+        ): Long? = synchronized(blockEntityEpochTrackers) {
+            blockEntityEpochTrackers[server]?.currentEpoch(dimension, chunkX, chunkZ)
+        }
+
         @JvmStatic
         public fun onBlockEntityMarkedChanged(level: ServerLevel, position: BlockPos) {
-            val state = synchronized(states) { states[level.server] } ?: return
-            state.blockEntityLifecycleEpochs.dataMarkedChanged(
+            blockEntityEpochTracker(level.server).dataMarkedChanged(
                 level.dimension().identifier().toString(),
                 Math.floorDiv(position.x, 16),
                 Math.floorDiv(position.z, 16),
