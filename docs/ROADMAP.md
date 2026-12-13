@@ -62,7 +62,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add a Fabric block-entity membership adapter over live and pending positions; snapshot live object identity and pending packed NBT without promoting pending entries.
 - [x] Wire block-entity membership capture/revalidation to tracked lifecycle-epoch reads; both operations are server-thread-only and reject missing or changed epochs. This remains a separate membership invalidation primitive, not generic commit-gate coverage or `BLOCK_ENTITIES` workload coverage.
 - [x] Add a Fabric Mixin for server-side `BlockEntity.setChanged()` calls, advancing the tracked chunk invalidation epoch; explicitly treat it as a best-effort dirty-mark signal, not complete internal-data coverage.
-- [ ] Audit Minecraft 26.4 BlockEntity persistence/update paths and determine whether a side-effect-safe serialized-data snapshot can be captured for supported workloads.
+- [x] Audit Minecraft 26.4 BlockEntity persistence/update APIs; reject generic live-instance serialization as a revision-capture mechanism because MOD-overridable save hooks are not proven side-effect-free or complete. Any future serializer must be workload- and type-scoped.
 - [ ] Add fixtures for vanilla and MOD block-entity replacement, NBT load/save, dirty marking, and direct field mutation limitations.
 - [ ] Audit fluid-state mutation paths after the block-entity membership/content contract is established.
 - [ ] Extend the gate into a world-state commit protocol with explicit mutation contracts and atomic owner-thread application, only after the required component coverage is demonstrated.
