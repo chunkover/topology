@@ -87,7 +87,9 @@ impl RuntimeHost {
         let scheduler = Arc::new(Scheduler::new(worker_count)?);
         let mut state = self.state.lock().map_err(|_| RuntimeHostError::Poisoned)?;
         let raw = state.next_handle;
-        state.next_handle = raw.checked_add(1).ok_or(RuntimeHostError::HandleSpaceExhausted)?;
+        state.next_handle = raw
+            .checked_add(1)
+            .ok_or(RuntimeHostError::HandleSpaceExhausted)?;
         let handle = RuntimeHandle(raw);
         state.runtimes.insert(handle, RuntimeEntry { scheduler });
         Ok(handle)
