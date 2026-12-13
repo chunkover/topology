@@ -30,32 +30,53 @@ pub struct EpochDomain {
 }
 
 impl Default for EpochDomain {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl EpochDomain {
     /// Creates a domain at generation zero.
     #[must_use]
     pub fn new() -> Self {
-        Self { state: Arc::new(EpochState { generation: Mutex::new(0) }) }
+        Self {
+            state: Arc::new(EpochState {
+                generation: Mutex::new(0),
+            }),
+        }
     }
 
     /// Captures the current generation for work started in this domain.
     pub fn snapshot(&self) -> Result<EpochToken, EpochError> {
-        let generation = *self.state.generation.lock().map_err(|_| EpochError::Poisoned)?;
-        Ok(EpochToken { state: Arc::clone(&self.state), generation })
+        let generation = *self
+            .state
+            .generation
+            .lock()
+            .map_err(|_| EpochError::Poisoned)?;
+        Ok(EpochToken {
+            state: Arc::clone(&self.state),
+            generation,
+        })
     }
 
     /// Advances the domain, invalidating every token from an earlier generation.
     pub fn advance(&self) -> Result<u64, EpochError> {
-        let mut generation = self.state.generation.lock().map_err(|_| EpochError::Poisoned)?;
+        let mut generation = self
+            .state
+            .generation
+            .lock()
+            .map_err(|_| EpochError::Poisoned)?;
         *generation = generation.checked_add(1).ok_or(EpochError::Exhausted)?;
         Ok(*generation)
     }
 
     /// Returns the current generation.
     pub fn generation(&self) -> Result<u64, EpochError> {
-        self.state.generation.lock().map(|generation| *generation).map_err(|_| EpochError::Poisoned)
+        self.state
+            .generation
+            .lock()
+            .map(|generation| *generation)
+            .map_err(|_| EpochError::Poisoned)
     }
 
     /// Runs a commit only when the token belongs to this domain and is current.
@@ -115,7 +136,11 @@ impl EpochToken {
         &self,
         commit: impl FnOnce() -> R,
     ) -> Result<Option<R>, EpochError> {
-        let current = self.state.generation.lock().map_err(|_| EpochError::Poisoned)?;
+        let current = self
+            .state
+            .generation
+            .lock()
+            .map_err(|_| EpochError::Poisoned)?;
         if *current != self.generation {
             return Ok(None);
         }
