@@ -26,7 +26,7 @@ pub use message::{
     DEFAULT_REGION_MAILBOX_CAPACITY, MAX_REGION_MAILBOX_BYTES, MAX_REGION_MESSAGE_BYTES,
     RegionMessage, RegionMessageError,
 };
-pub use metrics::SchedulerMetricsSnapshot;
+pub use metrics::{SchedulerMetricsSnapshot, WorkerMetricsSnapshot};
 pub use region::{RegionContext, RegionId, RegionLayout, RegionOwnershipError};
 pub use region_scheduler::{RegionTask, RegionTaskContext, RegionTaskGraph, RegionTaskGraphError};
 pub use resource::{Resource, ResourceAccessError, TaskContext};
