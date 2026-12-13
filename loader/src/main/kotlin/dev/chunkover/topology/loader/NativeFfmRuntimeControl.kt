@@ -55,7 +55,7 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeControlAp
         if (closed) return
         var failure: Throwable? = null
         for (handle in handles.toList()) {
-            runCatching { bindings.cancel(handle) }
+            runCatching { checkStatus("cancel during close", bindings.cancel(handle)) }
                 .onFailure { failure = accumulate(failure, it) }
             runCatching {
                 val status = bindings.destroy(handle)
@@ -66,7 +66,7 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeControlAp
         if (handles.isEmpty()) {
             runCatching { bindings.close() }
                 .onFailure { failure = accumulate(failure, it) }
-            if (failure == null) closed = true
+            if (handles.isEmpty() && failure !is IllegalStateException) closed = true
         }
         failure?.let { throw IllegalStateException("failed to close FFM native runtime control", it) }
         check(closed) { "native runtimes remain registered; refusing to unload the library" }
