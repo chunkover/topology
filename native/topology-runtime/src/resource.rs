@@ -1,4 +1,4 @@
-use crate::{AccessMode, ResourceId, TaskAccess};
+use crate::{AccessMode, CancellationToken, ResourceId, TaskAccess};
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -43,17 +43,28 @@ impl std::error::Error for ResourceAccessError {}
 #[derive(Debug)]
 pub struct TaskContext {
     access: Arc<TaskAccess>,
+    cancellation: CancellationToken,
     // A capability must remain on the task's worker and cannot be moved into
     // detached cross-thread work after the scheduler considers the task done.
     _not_send: PhantomData<Rc<()>>,
 }
 
 impl TaskContext {
-    pub(crate) fn new(access: Arc<TaskAccess>) -> Self {
+    pub(crate) fn new(access: Arc<TaskAccess>, cancellation: CancellationToken) -> Self {
         Self {
             access,
+            cancellation,
             _not_send: PhantomData,
         }
+    }
+
+    /// Returns whether the scheduler has requested cooperative cancellation.
+    ///
+    /// Tasks should check this between bounded units of work and return promptly
+    /// when it becomes true. The scheduler cannot forcibly interrupt a task.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancellation.is_cancelled()
     }
 
     fn permits_read(&self, id: ResourceId) -> bool {
