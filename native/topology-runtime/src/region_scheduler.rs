@@ -50,6 +50,32 @@ impl RegionTaskContext {
     }
 }
 
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegionTaskGraphError {
+    UnknownTask(TaskId),
+    SameRegion,
+    Graph(TaskGraphError),
+}
+
+impl std::fmt::Display for RegionTaskGraphError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownTask(task) => write!(formatter, "unknown region task {}", task.index()),
+            Self::SameRegion => formatter.write_str("cross-region dependency requires distinct regions"),
+            Self::Graph(error) => write!(formatter, "task graph error: {error:?}"),
+        }
+    }
+}
+
+impl std::error::Error for RegionTaskGraphError {}
+
+impl From<TaskGraphError> for RegionTaskGraphError {
+    fn from(error: TaskGraphError) -> Self {
+        Self::Graph(error)
+    }
+}
+
 /// Region-labelled task graph built on Topology's dependency and access graph.
 ///
 /// Access declarations remain explicit. Use add_chunk_task for a single
@@ -110,6 +136,32 @@ impl RegionTaskGraph {
         let mut access = TaskAccess::new();
         access.insert(chunk.access_resource_id(), mode);
         self.add_task_with_access(region, access)
+    }
+
+
+    /// Adds an explicit dependency from one region's task to another.
+    ///
+    /// The dependency task must complete before the dependent task becomes
+    /// eligible. Both tasks must belong to this graph and their regions differ.
+    /// This declares ordering only; it does not transfer data or ownership.
+    pub fn add_cross_region_dependency(
+        &mut self,
+        task: TaskId,
+        dependency: TaskId,
+    ) -> Result<(), RegionTaskGraphError> {
+        let task_region = self
+            .regions
+            .get(&task)
+            .ok_or(RegionTaskGraphError::UnknownTask(task))?;
+        let dependency_region = self
+            .regions
+            .get(&dependency)
+            .ok_or(RegionTaskGraphError::UnknownTask(dependency))?;
+        if task_region.id() == dependency_region.id() {
+            return Err(RegionTaskGraphError::SameRegion);
+        }
+        self.graph.add_dependency(task, dependency)?;
+        Ok(())
     }
 
     /// Adds a prerequisite edge between region tasks.
@@ -315,6 +367,84 @@ mod tests {
             scheduler.execute_region_graph_dynamic(&graph, tasks),
             Err(SchedulerError::RegionClosed(task_id)) if task_id == task
         ));
+    }
+
+
+    #[test]
+    fn cross_region_dependency_orders_execution_across_regions() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let world = WorldContext::new();
+        let dimension = world
+            .create_dimension_with_region_layout(
+                "minecraft:overworld",
+                RegionLayout::new(2, 2).unwrap(),
+            )
+            .unwrap();
+        let first_chunk = dimension.get_or_create_chunk(0, 0).unwrap();
+        let second_chunk = dimension.get_or_create_chunk(2, 0).unwrap();
+        let first_region = dimension.get_region_for_chunk(0, 0).unwrap().unwrap();
+        let second_region = dimension.get_region_for_chunk(2, 0).unwrap().unwrap();
+
+        let mut graph = RegionTaskGraph::new();
+        let producer = graph
+            .add_chunk_task(&first_region, &first_chunk, AccessMode::Write)
+            .unwrap();
+        let consumer = graph
+            .add_chunk_task(&second_region, &second_chunk, AccessMode::Write)
+            .unwrap();
+        graph
+            .add_cross_region_dependency(consumer, producer)
+            .unwrap();
+
+        let observed = Arc::new(AtomicUsize::new(0));
+        let producer_observed = Arc::clone(&observed);
+        let consumer_observed = Arc::clone(&observed);
+        let mut tasks: BTreeMap<TaskId, RegionTask> = BTreeMap::new();
+        tasks.insert(
+            producer,
+            Box::new(move |_| {
+                producer_observed.store(41, Ordering::Release);
+            }),
+        );
+        tasks.insert(
+            consumer,
+            Box::new(move |_| {
+                assert_eq!(consumer_observed.load(Ordering::Acquire), 41);
+                consumer_observed.store(42, Ordering::Release);
+            }),
+        );
+
+        let scheduler = Scheduler::new(2).unwrap();
+        scheduler.execute_region_graph_dynamic(&graph, tasks).unwrap();
+        assert_eq!(observed.load(Ordering::Acquire), 42);
+    }
+
+    #[test]
+    fn cross_region_dependency_rejects_same_region_and_unknown_tasks() {
+        let world = WorldContext::new();
+        let dimension = world.create_dimension("minecraft:overworld").unwrap();
+        let first_chunk = dimension.get_or_create_chunk(0, 0).unwrap();
+        let second_chunk = dimension.get_or_create_chunk(1, 0).unwrap();
+        let region = dimension.get_region_for_chunk(0, 0).unwrap().unwrap();
+
+        let mut graph = RegionTaskGraph::new();
+        let first = graph
+            .add_chunk_task(&region, &first_chunk, AccessMode::Write)
+            .unwrap();
+        let second = graph
+            .add_chunk_task(&region, &second_chunk, AccessMode::Read)
+            .unwrap();
+
+        assert_eq!(
+            graph.add_cross_region_dependency(second, first),
+            Err(RegionTaskGraphError::SameRegion)
+        );
+        let unknown = TaskId(usize::MAX);
+        assert_eq!(
+            graph.add_cross_region_dependency(first, unknown),
+            Err(RegionTaskGraphError::UnknownTask(unknown))
+        );
     }
 
     #[test]
