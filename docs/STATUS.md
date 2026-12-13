@@ -14,11 +14,11 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Dependency-aware graph execution in deterministic waves; all closures are validated before execution, and each wave completes before the next begins.
 - Dynamic ready-queue execution for closure-only and capability-checked `ContextTask` tasks: dependency and resource-conflict predecessors are tracked in an effective DAG, and newly-ready work is dispatched without a global wave barrier.
 - Dynamic graph tasks execute on the scheduler's persistent bounded Rayon pool; no per-invocation worker threads are created. Panic handling stops further dispatch and drains already-running tasks.
-- Dynamic executor validation covers early dependent release while unrelated work remains active, completion accounting, and contained task panics. Context-aware dynamic tests cover dependency ordering and rejection of undeclared access.
+- Dynamic executor validation covers early dependent release while unrelated work remains active, completion accounting, and contained task panics. Context-aware dynamic tests cover dependency ordering, rejection of undeclared access, and the single-worker execution path.
 - Single-threaded deterministic reference executor using the same dependency and access-conflict waves as the Rayon scheduler.
 - Declared per-task resource access sets with read/read compatibility and write/read or write/write conflict separation.
-- Opt-in context-aware graph execution with borrowed task capabilities and synchronized Resource<T> storage; undeclared reads/writes are rejected by Resource accessors in both level-synchronous and dynamic execution.
-- CI verification: Rust formatting, all Rust workspace tests, Clippy with warnings denied, and Kotlin Gradle tests passed in GitHub Actions run `49055795727`.
+- Opt-in context-aware graph execution with owned, non-Send task capability contexts and synchronized Resource<T> storage; undeclared reads/writes are rejected by Resource accessors in both level-synchronous and dynamic execution.
+- CI verification is tracked per commit in GitHub Actions; the latest scheduler deadlock fix is awaiting a complete Rust test and Clippy result.
 - Deterministic task dependency graph:
   - stable graph-local task identifiers;
   - prerequisite edge insertion;
@@ -46,4 +46,4 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 
 The initial JVM scaffold currently uses a provisional Java 21 toolchain. This is a bootstrap choice, not a finalized Minecraft support commitment. The supported Minecraft and Java matrix must be decided before game integration.
 
-GitHub Actions CI for the persistent Rayon dynamic executor: Rust formatting, Rust tests, and Clippy passed in run `49057905782`; Kotlin Gradle validation is still running at the time of this update.
+A regression was identified in the context-aware dynamic executor: it blocked inside `ThreadPool::scope` while waiting for a worker event. With one configured worker, the coordinator occupied the only worker and deadlocked. The implementation now submits owned capability snapshots to the persistent pool and waits from the caller thread; CI is being rerun to validate the fix.
