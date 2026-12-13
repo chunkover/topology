@@ -71,16 +71,16 @@ A regression was identified in the context-aware dynamic executor: it blocked in
   loaded and no JVM-to-Rust call is connected yet.
 - The Java 25 FFM control binding is implemented separately in
   `NativeFfmRuntimeControl`. It does not implement the lifecycle-capable
-  `NativeRuntimeApi`, because Rust ABI v1 has no world/dimension/chunk event
+  `NativeRuntimeApi`, because Rust ABI v2 has no world/dimension/chunk event
   functions. The Minecraft version-specific adapter and exact patch/mappings
   are still not finalized.
 
 
-## Experimental native ABI v1
+## Experimental native ABI v2
 
 - Added the isolated Rust crate `topology-abi` (`cdylib` + `rlib`) with scalar C symbols for ABI version, runtime creation, cancellation, and destruction. Create returns a packed `u64` (high byte status, low 56 bits handle); other operations return stable integer status codes.
 - The ABI crate is separate from `topology-runtime`, which retains the workspace `unsafe_code = forbid` lint. The ABI has no pointer parameters or raw-memory operations. Exported entry points contain unwinding panics with `catch_unwind`; do not build this library with `panic=abort` if panic-to-status containment is required.
 - Added Rust tests for version, create/cancel/destroy, invalid worker count, invalid handles, and duplicate destruction. CI now builds the release `topology-abi` cdylib after Rust format/tests/Clippy.
-- Java 25 FFM downcalls are now implemented for the scalar control surface through `NativeFfmBindings` and `NativeFfmRuntimeControl`. Linux CI builds the Rust cdylib and runs JVM integration tests for version lookup, independent handles, cancellation, and destruction.
+- Java 25 FFM downcalls are implemented for runtime control and World/Dimension/Chunk lifecycle through `NativeFfmBindings` and `NativeFfmRuntimeControl`. Linux CI builds the Rust cdylib and runs JVM integration tests for version lookup, independent runtimes, world/dimension/chunk lifecycle forwarding, cancellation, and destruction.
 - The FFM control binding owns a shared Arena and tracks runtime handles; closing it cancels/destroys owned runtimes before closing the Arena. Native access is explicitly enabled for tests with `--enable-native-access=ALL-UNNAMED`.
-- Still not connected: world/dimension/chunk lifecycle event methods are not present in the Rust ABI, so the existing `NativeRuntimeBridge` lifecycle-capable interface remains fake/injectable-test-only. Minecraft hooks, native library packaging for non-Linux targets, and full end-to-end game integration are not implemented. The ABI remains experimental and may change before stable release.
+- Still not connected: the Java FFM implementation now forwards world/dimension/chunk lifecycle operations through ABI v2. Kotlin retains Minecraft string identifiers and maps them to opaque native handles; the ABI never receives Minecraft objects. Minecraft hooks, native library packaging for non-Linux targets, and full end-to-end game integration are not implemented. The ABI remains experimental and may change before stable release.
