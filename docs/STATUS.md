@@ -15,7 +15,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Dynamic ready-queue execution for closure-only and capability-checked `ContextTask` tasks: dependency and resource-conflict predecessors are tracked in an effective DAG, and newly-ready work is dispatched without a global wave barrier.
 - Dynamic graph tasks execute on the scheduler's persistent bounded Rayon pool; no per-invocation worker threads are created. Admission is capped at twice the configured worker count, so large ready frontiers do not flood Rayon’s submission queue. Panic handling stops further dispatch and drains already-running tasks.
 - Cooperative cancellation for closure-only and context-aware dynamic execution: clonable `CancellationToken`, task-side polling (direct token or `TaskContext::is_cancelled()`), stop-new-dispatch behavior, draining of submitted tasks, and distinct `SchedulerError::Cancelled` outcome.
-- World and dimension lifecycle scopes: `WorldContext` owns a world epoch, cancellation source, and dimension registry; `DimensionContext` owns a dimension epoch and a cancellation token linked to its parent world. Dimension unload invalidates only that dimension; world unload invalidates the world and all registered dimensions. These are explicit Rust APIs, not connected to Minecraft lifecycle hooks yet.
+- World, dimension, and chunk lifecycle primitives: `WorldContext` owns a world epoch, cancellation source, and dimension registry; `DimensionContext` owns a dimension epoch and a token linked to its parent world; `ChunkContext` identifies a dimension + signed chunk coordinates, owns a chunk epoch and unique access resource ID, and observes parent dimension cancellation. Chunk unload invalidates its own epoch. These are explicit Rust APIs, not connected to Minecraft lifecycle hooks yet.
 - Lifecycle epoch primitive and scheduler integration: `EpochDomain` and `EpochToken` provide generation snapshots, invalidation on advance, domain-identity checks, and lock-linearized publication. Epoch-aware dynamic scheduler APIs capture one generation per graph and attach it to every `TaskContext`; tasks can inspect the generation and use `commit_if_current` to reject stale publication. Tests cover token validity, cross-domain rejection, and stale publication after an epoch advances. Minecraft world/dimension hooks are not connected yet.
 - Scheduler-wide cooperative cancellation: `Scheduler::cancel()` signals active cancellable dynamic graphs, and both closure-only and context-aware dynamic APIs combine scheduler cancellation with caller-owned tokens. Cancellation stops new dispatch and drains already-submitted work.
 - Scheduler lifecycle management: idempotent `shutdown()` closes admission, requests scheduler-wide cooperative cancellation, waits for accepted execution calls to drain, and rejects later submissions with `SchedulerError::Shutdown`. This does not forcibly interrupt non-cooperative or non-cancellable work.
@@ -23,7 +23,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Single-threaded deterministic reference executor using the same dependency and access-conflict waves as the Rayon scheduler.
 - Declared per-task resource access sets with read/read compatibility and write/read or write/write conflict separation.
 - Opt-in context-aware graph execution with owned, non-Send task capability contexts and synchronized Resource<T> storage; undeclared reads/writes are rejected by Resource accessors in both level-synchronous and dynamic execution.
-- GitHub Actions CI passed for commit `009f1213a5cd594a24cccf3337a9de55e2361da9`: Rust format, tests, Clippy, and Kotlin/Gradle validation all completed successfully, including scheduler shutdown regression tests.
+- GitHub Actions CI previously passed for the scheduler/lifecycle baseline. The latest chunk-context change is awaiting validation.
 - Deterministic task dependency graph:
   - stable graph-local task identifiers;
   - prerequisite edge insertion;
@@ -40,7 +40,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - ASM transformations.
 - JNI or Java FFM bridge.
 - Minecraft-aware dependency scheduling and actual world-task execution.
-- Minecraft world/dimension unload event hooks, entity/chunk/rendering/physics hooks.
+- Minecraft world/dimension/chunk load and unload event hooks, entity/rendering/physics hooks.
 - Configurable admission limits and scheduler metrics. Dynamic graph cancellation is cooperative; running tasks must poll and return. Dynamic admission currently has a fixed `2 * worker_count` window.
 - Universal enforcement for arbitrary external aliases or legacy closure-only tasks.
 - Cap'n Proto schemas or IPC.
