@@ -1,31 +1,40 @@
 package dev.chunkover.topology.loader
 
 /**
- * A composition of one authoritative block-state revision and supplemental
- * invalidation checks.
+ * A composition of trusted revision providers and supplemental invalidation
+ * checks. Supplemental checks deliberately contribute no coverage.
  *
- * Supplemental checks deliberately contribute no [coverage]. They can reject
- * a stale result, but cannot make an otherwise unsupported workload eligible.
- * Each check must be synchronous, owner-thread safe, side-effect free, and
- * limited to state whose mutation contract has been audited.
+ * The provider contract is sealed and module-internal. Until another concrete
+ * provider has audited capture, mutation coverage, and revalidation, this
+ * composition can only represent block-state coverage.
  */
 public class CompositeChunkRevision private constructor(
     public val base: ChunkSnapshotRevision,
+    private val providers: List<ChunkRevisionProvider>,
     private val supplementalChecks: List<() -> Boolean>,
 ) {
-    /** Coverage is exactly the base token's coverage; guards never add claims. */
+    /** Coverage is derived only from trusted providers, never supplemental checks. */
     public val coverage: ChunkRevisionCoverage
-        get() = base.coverage
+        get() = ChunkRevisionCoverage(providers.mapTo(linkedSetOf()) { it.component })
 
     /** Returns a new composition with one additional invalidation check. */
     public fun withSupplementalCheck(check: () -> Boolean): CompositeChunkRevision =
-        CompositeChunkRevision(base, supplementalChecks + check)
+        CompositeChunkRevision(base, providers, supplementalChecks + check)
+
+    internal fun matchesBase(
+        currentGeneration: Long?,
+        currentBlockStateIds: IntArray,
+    ): Boolean = providers.all { it.matches(currentGeneration, currentBlockStateIds) }
 
     internal fun supplementalChecksAreCurrent(): Boolean =
         supplementalChecks.all { it() }
 
     public companion object {
         public fun of(base: ChunkSnapshotRevision): CompositeChunkRevision =
-            CompositeChunkRevision(base, emptyList())
+            CompositeChunkRevision(
+                base = base,
+                providers = listOf(BlockStateRevisionProvider(base)),
+                supplementalChecks = emptyList(),
+            )
     }
 }
