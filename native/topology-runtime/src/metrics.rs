@@ -97,7 +97,10 @@ impl SchedulerMetrics {
         }
     }
 
-    pub(crate) fn worker_snapshots(&self, measurement_window_ns: u64) -> Vec<WorkerMetricsSnapshot> {
+    pub(crate) fn worker_snapshots(
+        &self,
+        measurement_window_ns: u64,
+    ) -> Vec<WorkerMetricsSnapshot> {
         self.workers
             .iter()
             .enumerate()
