@@ -8,12 +8,15 @@ Topology has a working Rust scheduler foundation, experimental ABI v2, Java 25 F
 
 **SIMD Engine, GPU Compute Backend, and Adaptive Execution Planner are accepted roadmap targets, not implemented features.** No SIMD kernel, GPU backend, Minecraft snapshot/commit adapter, or adaptive backend dispatch is currently implemented.
 
+The eight product principles are now documented and accepted as design requirements. This is a specification milestone, not evidence that compatibility, determinism, observability, developer tooling, or reliability features are already complete.
+
 ## Implemented
 
 - Kotlin/JVM Gradle subproject targeting Java 25, with a version-neutral lifecycle contract and Fabric 26.4 server-side event adapter. It forwards identifiers and chunk coordinates only.
 - Rust Cargo workspace, bounded Rayon scheduler, deterministic dependency graph, dynamic ready queue, declared access sets, conflict-aware scheduling, task contexts, cancellation, epochs, ownership/lifecycle primitives, and region task/message primitives.
 - Experimental scalar Native ABI v2 and Java 25 FFM downcalls for runtime/world/dimension/chunk lifecycle.
 - Linux Rust and JVM/native lifecycle validation; cross-platform native ABI compile/artifact jobs for Linux, Windows, and macOS; Fabric compile and JAR assembly in Linux CI.
+- Product principles document and ADR-0007 defining performance, compatibility, safety, determinism, observability, adaptability, developer experience, and reliability as accepted design requirements.
 
 ## Not implemented yet
 
@@ -24,12 +27,16 @@ Topology has a working Rust scheduler foundation, experimental ABI v2, Java 25 F
 - Adaptive Execution Planner and measured CPU/SIMD/GPU crossover policies.
 - Data-oriented chunk batch storage, reusable compute buffers, and measured SoA/AoS decisions.
 - Benchmark harness and reproducible Vanilla/Topology end-to-end performance results. Existing performance documentation defines metrics and methodology only.
-- Windows/macOS Java FFM runtime validation and automatic native library packaging.
+- Scheduler telemetry, bounded execution traces, deterministic replay, and diagnostic export.
+- Per-kernel determinism classification and cross-backend reproducibility/equivalence suites.
+- Compatibility conformance suites and broad loading/API/behavior compatibility for existing mod ecosystems.
+- Stable public mod API, example mods, and developer-facing profiling/debugging tools.
+- Complete failure-path validation, documented supported fault boundaries, and cross-platform JVM FFM runtime validation.
 - Client hooks, general mod compatibility, ASM transformation, and metadata/dependency lifecycle.
 
-## Accepted performance direction
+## Accepted product direction
 
-ADR-0006 formalizes SIMD as a first-class optimization target, GPU compute as a long-term optional capability, and an explainable Adaptive Execution Planner. Implementation is deliberately gated on real Minecraft snapshots, scalar reference kernels, benchmark evidence, ownership/epoch-validated commit, and CPU fallback. See docs/ROADMAP.md, docs/ARCHITECTURE.md, docs/TECHNOLOGY.md, and docs/PERFORMANCE.md.
+ADR-0006 formalizes SIMD as a first-class optimization target, GPU compute as a long-term optional capability, and an explainable Adaptive Execution Planner. ADR-0007 adopts the eight product principles as design requirements. They are not implemented-feature claims. See docs/PRODUCT-PRINCIPLES.md, docs/ROADMAP.md, docs/ARCHITECTURE.md, docs/TECHNOLOGY.md, and docs/PERFORMANCE.md.
 
 ## Current native/JVM boundary
 
