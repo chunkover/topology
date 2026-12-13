@@ -40,11 +40,11 @@ internal object FabricChunkSnapshotAdapter {
         // thread and copies raw block-state IDs; native workers see no LevelChunk.
         var index = 0
         for (yOffset in 0 until height) {
-            val y = minY + yOffset
+            val y = Math.addExact(minY, yOffset)
             for (z in 0 until CHUNK_WIDTH) {
-                val worldZ = originZ + z
+                val worldZ = Math.addExact(originZ, z)
                 for (x in 0 until CHUNK_WIDTH) {
-                    val worldX = originX + x
+                    val worldX = Math.addExact(originX, x)
                     position.set(worldX, y, worldZ)
                     blockStateIds[index++] = Block.getId(chunk.getBlockState(position))
                 }
