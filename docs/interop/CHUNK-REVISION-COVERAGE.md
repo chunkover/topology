@@ -27,7 +27,7 @@ The current block-state capture uses the Minecraft chunk's block-state access pa
 
 `CompositeChunkRevision` groups trusted revision providers with zero or more supplemental invalidation predicates. The provider contract (`ChunkRevisionProvider`) is sealed and module-internal, so external callers cannot implement a provider that claims arbitrary component coverage. The only implementation today is `BlockStateRevisionProvider`, which delegates to the exact `ChunkSnapshotRevision` generation and full-array comparison.
 
-The commit protocol evaluates provider validation and supplemental predicates in the same owner-thread validation window. A false predicate rejects publication as `STALE`; a thrown exception aborts the attempt and is propagated without running the operation.
+The commit protocol evaluates supplemental predicates before its final block-state snapshot and generation check, then validates the trusted providers against that post-callback snapshot. This ordering means a guard that accidentally changes block states cannot make an earlier snapshot appear current; a false predicate rejects publication as `STALE`, and a thrown exception aborts the attempt without running the operation. Guards are still required to be short, synchronous, and read-only: the final snapshot does not validate arbitrary non-block-state mutations performed by a callback.
 
 Coverage is derived from the components reported by trusted providers. Supplemental predicates cannot add components, satisfy `BLOCK_ENTITIES`, or make an unsupported workload eligible. This is now a provider-based composition boundary, but it is not yet a multi-domain revision bundle: only block states have a concrete provider. A future provider must pair an immutable typed token with audited write coverage, deterministic owner-thread revalidation, and mutation-path tests before it can contribute coverage.
 
@@ -90,7 +90,7 @@ Update synchronization is a separate contract. Implementations may customize `ge
 
 ## Composite provider gate regression tests
 
-`OwnerThreadCommitProtocolTest` covers the composite path's eligibility and failure boundaries: unsupported required components are rejected before generation/snapshot reads or supplemental callbacks; the first false supplemental guard short-circuits later guards; and a thrown guard exception releases the non-reentrant gate so a later independent commit can proceed. These tests protect the distinction between revision composition and actual component coverage.
+`OwnerThreadCommitProtocolTest` covers the composite path's eligibility and failure boundaries: unsupported required components are rejected before generation/snapshot reads or supplemental callbacks; the first false supplemental guard short-circuits later guards; and a thrown guard exception releases the non-reentrant gate so a later independent commit can proceed. These tests protect the distinction between revision composition and actual component coverage. The commit-protocol suite also verifies that supplemental guards run before the final block-state snapshot, that an accidental block-state mutation by a guard is detected, and that a failed guard avoids the snapshot read entirely.
 
 ## Cross-component invalidation regression tests
 
