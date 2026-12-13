@@ -42,7 +42,7 @@ The Rust side owns native scheduling machinery and selected computational kernel
 
 ### Minecraft adapters
 
-Version-specific code isolates mappings, internal method signatures, lifecycle hooks, and changes in Minecraft internals. Core scheduling code must not depend directly on obfuscated game classes.
+Version-specific code isolates mappings, internal method signatures, lifecycle hooks, and changes in Minecraft internals. Core scheduling code must not depend directly on obfuscated game classes. The loader now defines a version-neutral `RuntimeBridge` lifecycle contract and a `RuntimeLifecycle` coordinator: adapters report world, dimension, and chunk transitions using stable identifiers and coordinates, while the coordinator validates parent/child ordering and closes children before parents. This is an integration seam, not a Minecraft adapter; no game classes or native calls are wired to it yet.
 
 ## Execution boundary
 
