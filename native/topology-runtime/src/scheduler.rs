@@ -190,18 +190,30 @@ mod tests {
         let expected = graph.add_task();
         let ran = Arc::new(AtomicUsize::new(0));
         let mut tasks = BTreeMap::new();
-        let unexpected = TaskId(99);
-        let ran_task = Arc::clone(&ran);
+        let ran_expected = Arc::clone(&ran);
+        tasks.insert(
+            expected,
+            Box::new(move || {
+                ran_expected.fetch_add(1, Ordering::SeqCst);
+            }) as Box<dyn FnOnce() + Send>,
+        );
+
+        let mut foreign_graph = TaskGraph::new();
+        let mut unexpected = foreign_graph.add_task();
+        for _ in 1..100 {
+            unexpected = foreign_graph.add_task();
+        }
+        let ran_unexpected = Arc::clone(&ran);
         tasks.insert(
             unexpected,
             Box::new(move || {
-                ran_task.fetch_add(1, Ordering::SeqCst);
+                ran_unexpected.fetch_add(1, Ordering::SeqCst);
             }) as Box<dyn FnOnce() + Send>,
         );
 
         assert!(matches!(
             scheduler.execute_graph(&graph, tasks),
-            Err(SchedulerError::MissingTask(task)) if task == expected
+            Err(SchedulerError::UnexpectedTask(task)) if task == unexpected
         ));
         assert_eq!(ran.load(Ordering::SeqCst), 0);
     }
