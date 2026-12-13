@@ -1,6 +1,6 @@
 use crate::{AccessMode, ResourceId, TaskAccess};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 static NEXT_RESOURCE_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -39,12 +39,12 @@ impl std::error::Error for ResourceAccessError {}
 /// A context only authorizes access through Resource methods. It does not
 /// protect data that a task accesses through some other alias or API.
 #[derive(Debug)]
-pub struct TaskContext<'a> {
-    access: &'a TaskAccess,
+pub struct TaskContext {
+    access: Arc<TaskAccess>,
 }
 
-impl<'a> TaskContext<'a> {
-    pub(crate) fn new(access: &'a TaskAccess) -> Self {
+impl TaskContext {
+    pub(crate) fn new(access: Arc<TaskAccess>) -> Self {
         Self { access }
     }
 
@@ -86,7 +86,7 @@ impl<T> Resource<T> {
 
     pub fn read<'a>(
         &'a self,
-        context: &TaskContext<'_>,
+        context: &TaskContext,
     ) -> Result<RwLockReadGuard<'a, T>, ResourceAccessError> {
         if !context.permits_read(self.id) {
             return Err(ResourceAccessError::UndeclaredRead(self.id));
@@ -98,7 +98,7 @@ impl<T> Resource<T> {
 
     pub fn write<'a>(
         &'a self,
-        context: &TaskContext<'_>,
+        context: &TaskContext,
     ) -> Result<RwLockWriteGuard<'a, T>, ResourceAccessError> {
         if !context.permits_write(self.id) {
             return Err(ResourceAccessError::UndeclaredWrite(self.id));
