@@ -56,7 +56,9 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add native chunk cancellation/epoch validation plus JVM load-generation validation to reject results after unload/reload.
 - [x] Add a reusable owner-thread commit gate that validates generation and exact block-state snapshot before invoking a publication action; reject calls from non-owner threads.
 - [x] Add workload-scoped revision component requirements and reject commit attempts whose captured revision does not cover every required state domain.
-- [ ] Extend the gate into a world-state commit protocol with concrete capture/validation providers, explicit mutation contracts, and atomic owner-thread application, including block entities and other non-block-state data.
+- [ ] Audit exact Minecraft 26.4 mutation paths per revision component; do not treat chunk lifecycle events or a generic event listener as complete mutation coverage.
+- [ ] Add concrete capture/validation providers and mutation-path fixtures for one component at a time, starting with block entities and fluids.
+- [ ] Extend the gate into a world-state commit protocol with explicit mutation contracts and atomic owner-thread application, only after the required component coverage is demonstrated.
 - [x] Add ABI integration coverage for scheduler-backed compute on a loaded chunk and rejection after unload.
 - [x] Add unit tests for exact snapshot revision matching, generation mismatch, changed block-state IDs, length mismatch, owner-thread affinity, stale-action suppression, generation changes across snapshot reads, and commit failure propagation.
 - [ ] Add deterministic race tests for unload-during-compute and unload/reload while queued, plus save/load coverage.
