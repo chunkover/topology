@@ -48,6 +48,7 @@ public class OwnerThreadCommitProtocol(
         additionalRevisionIsCurrent = {
             revision.supplementalChecksAreCurrent() && additionalRevisionIsCurrent()
         },
+        baseRevisionIsCurrent = revision::matchesBase,
         operation = operation,
     )
 
@@ -57,6 +58,7 @@ public class OwnerThreadCommitProtocol(
         currentBlockStateIds: () -> IntArray,
         requiredComponents: Set<ChunkRevisionComponent> = setOf(ChunkRevisionComponent.BLOCK_STATES),
         additionalRevisionIsCurrent: () -> Boolean = { true },
+        baseRevisionIsCurrent: ((Long?, IntArray) -> Boolean)? = null,
         operation: () -> T,
     ): OwnerThreadCommitResult {
         check(Thread.currentThread() === ownerThread) {
@@ -86,9 +88,11 @@ public class OwnerThreadCommitProtocol(
             }
 
             val generationAfterRead = currentGeneration()
-            if (generationAfterRead != generationBeforeRead ||
-                !revision.matches(generationAfterRead, currentSnapshot)
-            ) {
+            val baseRevisionMatches = baseRevisionIsCurrent?.invoke(
+                generationAfterRead,
+                currentSnapshot,
+            ) ?: revision.matches(generationAfterRead, currentSnapshot)
+            if (generationAfterRead != generationBeforeRead || !baseRevisionMatches) {
                 return OwnerThreadCommitResult.STALE
             }
 
