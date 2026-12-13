@@ -6,6 +6,7 @@ use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Instant;
 
 enum DynamicEvent {
     Completed(TaskId),
@@ -109,6 +110,7 @@ pub struct Scheduler {
     cancellation: CancellationToken,
     metrics: Arc<SchedulerMetrics>,
     trace: Arc<SchedulerTrace>,
+    created_at: Instant,
 }
 
 impl Scheduler {
@@ -129,6 +131,7 @@ impl Scheduler {
             cancellation: CancellationToken::new(),
             metrics: Arc::new(SchedulerMetrics::new(worker_count.get())),
             trace: Arc::new(SchedulerTrace::new(4096)),
+            created_at: Instant::now(),
         })
     }
 
@@ -203,7 +206,9 @@ impl Scheduler {
     /// Returns per-worker task counts and execution-time aggregates.
     #[must_use]
     pub fn worker_metrics(&self) -> Vec<crate::metrics::WorkerMetricsSnapshot> {
-        self.metrics.worker_snapshots()
+        let measurement_window_ns =
+            u64::try_from(self.created_at.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        self.metrics.worker_snapshots(measurement_window_ns)
     }
 
     /// Returns the retained scheduler event history (at most 4096 events).
