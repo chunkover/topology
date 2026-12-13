@@ -73,19 +73,20 @@ scheduler.execute_graph_dynamic_with_context_epoch_cancellable(
 ## Chunk lifecycle and access declarations
 
 - `ChunkId` identifies a chunk by dimension identifier and signed chunk coordinates. Coordinates are not restricted to non-negative values.
-- `ChunkContext::new(&DimensionContext, x, z)` creates a chunk-scoped lifecycle handle only while its parent dimension is active. The handle owns a chunk epoch, a local cancellation source, and a unique opaque access resource ID.
-- A chunk cancellation token observes both local chunk unload and parent-dimension/world cancellation. Calling `ChunkContext::unload` signals local cancellation and advances the chunk epoch; repeated unload calls are safe.
+- `DimensionContext::get_or_create_chunk(x, z)` is the canonical creation and lookup path. A dimension-scoped registry guarantees that concurrent lookups for the same signed coordinates return the same `Arc<ChunkContext>` while that chunk remains loaded. Direct chunk construction and unload are crate-private so external callers cannot bypass registry identity.
+- `DimensionContext::get_chunk(x, z)` looks up an existing context without creating one; `unload_chunk(x, z)` unregisters and closes it before another context can be created at those coordinates. `chunk_count()` reports the current registry size.
+- A chunk cancellation token observes both local chunk unload and parent-dimension/world cancellation. Registry-managed unload signals local cancellation and advances the chunk epoch; repeated or missing unloads are handled safely.
 - Use `chunk.access_resource_id()` with `TaskAccess::read` or `TaskAccess::write` to declare scheduling conflicts for tasks that operate on that chunk. Distinct chunk contexts receive distinct resource IDs, so independent chunks can remain eligible for parallel execution.
 - `ChunkLease` provides an explicit exclusive owner claim for a chunk. `acquire_ownership(owner)` succeeds only when unowned; `transfer_ownership(old_lease, new_owner)` increments a generation and invalidates the previous lease; `release_ownership` revokes a lease. Leases are non-cloneable and opaque apart from their owner/generation diagnostics.
 - `with_ownership(lease, closure)` checks the current lease and runs a short publication-sensitive closure while holding the ownership mutex. This linearizes publication against ownership transfer: a transfer waits for an in-flight closure, and stale leases cannot begin a new closure. The closure must not re-enter ownership methods on the same chunk. Parent cancellation and chunk unload reject new ownership operations.
 - This ownership primitive governs only operations routed through these methods. It does not automatically move Minecraft chunk objects between threads, protect raw aliases, establish region scheduling, or prove cross-chunk operations safe. Callers must treat owner IDs as scheduler/region identities and use the same lease-checked publication boundary for every state mutation that requires exclusive ownership.
-- This is an explicit scheduling declaration, not automatic ownership enforcement. It does not register chunks in a dimension-wide map, detect duplicate handles for the same coordinates, intercept Minecraft chunk access, or prove that cross-chunk operations are safe. Callers must keep one authoritative context per loaded chunk and declare every relevant cross-chunk/global resource as well.
+- The dimension registry prevents duplicate runtime contexts for one loaded coordinate pair, but this is not automatic ownership enforcement for Minecraft objects. It does not intercept Minecraft chunk access or prove that cross-chunk operations are safe. Callers must declare every relevant cross-chunk/global resource as well.
 - Chunk-scoped publication should use the chunk epoch. Work that also depends on the dimension lifetime should additionally use the dimension epoch (or dimension cancellation token); a chunk epoch alone does not represent every parent lifecycle boundary.
 
 Example:
 
 ```rust
-let chunk = ChunkContext::new(&dimension, chunk_x, chunk_z)?;
+let chunk = dimension.get_or_create_chunk(chunk_x, chunk_z)?;
 let chunk_resource = chunk.access_resource_id();
 let mut access = TaskAccess::new();
 access.write(chunk_resource);
