@@ -170,7 +170,7 @@ impl Scheduler {
                             tasks: &mut BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
                             active: &mut usize| {
             while *active < max_in_flight {
-                let Some(id) = ready.pop_first() else { break };
+                    let Some(id) = ready.pop_first() else { break };
                 let task = tasks.remove(&id).expect("task set validated");
                 let events = event_tx.clone();
                 self.pool.spawn(move || {
@@ -346,7 +346,6 @@ impl Scheduler {
         Ok(completed)
     }
 
-
     /// Executes a dynamic graph with cooperative cancellation.
     ///
     /// Tasks must periodically poll the supplied token. Cancellation prevents
@@ -361,7 +360,9 @@ impl Scheduler {
         use std::collections::BTreeSet;
         use std::sync::mpsc;
 
-        let dependencies = graph.scheduling_dependencies().map_err(SchedulerError::Graph)?;
+        let dependencies = graph
+            .scheduling_dependencies()
+            .map_err(SchedulerError::Graph)?;
         let expected: BTreeSet<_> = graph.task_ids().into_iter().collect();
         let supplied: BTreeSet<_> = tasks.keys().copied().collect();
         if let Some(missing) = expected.difference(&supplied).next() {
@@ -371,43 +372,51 @@ impl Scheduler {
             return Err(SchedulerError::UnexpectedTask(*unexpected));
         }
 
-        let mut remaining: BTreeMap<_, _> = dependencies.iter()
-            .map(|(task, deps)| (*task, deps.len())).collect();
+        let mut remaining: BTreeMap<_, _> = dependencies
+            .iter()
+            .map(|(task, deps)| (*task, deps.len()))
+            .collect();
         let mut dependents: BTreeMap<TaskId, Vec<TaskId>> = BTreeMap::new();
         for (task, deps) in &dependencies {
             for dependency in deps {
                 dependents.entry(*dependency).or_default().push(*task);
             }
         }
-        let mut ready: BTreeSet<_> = remaining.iter()
-            .filter_map(|(task, count)| (*count == 0).then_some(*task)).collect();
+        let mut ready: BTreeSet<_> = remaining
+            .iter()
+            .filter_map(|(task, count)| (*count == 0).then_some(*task))
+            .collect();
         let (event_tx, event_rx) = mpsc::channel::<DynamicEvent>();
         let mut completed = Vec::with_capacity(graph.task_count());
         let mut active = 0usize;
         let mut panic_task = None;
         let max_in_flight = self.worker_count().saturating_mul(2).max(1);
 
-        let submit_ready = |ready: &mut BTreeSet<TaskId>,
-                            tasks: &mut BTreeMap<TaskId, Box<dyn FnOnce(CancellationToken) + Send>>,
-                            active: &mut usize| {
-            while *active < max_in_flight && !cancellation.is_cancelled() {
+        let submit_ready =
+            |ready: &mut BTreeSet<TaskId>,
+             tasks: &mut BTreeMap<TaskId, Box<dyn FnOnce(CancellationToken) + Send>>,
+             active: &mut usize| {
+                while *active < max_in_flight && !cancellation.is_cancelled() {
                 let Some(id) = ready.pop_first() else { break };
-                let task = tasks.remove(&id).expect("task set validated");
-                let events = event_tx.clone();
-                let task_token = cancellation.clone();
-                self.pool.spawn(move || {
-                    let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        task(task_token);
-                    })).is_ok() {
-                        DynamicEvent::Completed(id)
-                    } else {
-                        DynamicEvent::Panicked(id)
-                    };
-                    let _ = events.send(event);
-                });
-                *active += 1;
-            }
-        };
+                    let task = tasks.remove(&id).expect("task set validated");
+                    let events = event_tx.clone();
+                    let task_token = cancellation.clone();
+                    self.pool.spawn(move || {
+                        let event =
+                            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                task(task_token);
+                            }))
+                            .is_ok()
+                            {
+                                DynamicEvent::Completed(id)
+                            } else {
+                                DynamicEvent::Panicked(id)
+                            };
+                        let _ = events.send(event);
+                    });
+                    *active += 1;
+                }
+            };
 
         submit_ready(&mut ready, &mut tasks, &mut active);
         while active > 0 {
@@ -420,7 +429,9 @@ impl Scheduler {
                             for child in children {
                                 let count = remaining.get_mut(child).expect("dependent exists");
                                 *count -= 1;
-                                if *count == 0 { ready.insert(*child); }
+                                if *count == 0 {
+                                    ready.insert(*child);
+                                }
                             }
                         }
                         submit_ready(&mut ready, &mut tasks, &mut active);
@@ -428,15 +439,21 @@ impl Scheduler {
                 }
                 Ok(DynamicEvent::Panicked(id)) => {
                     active -= 1;
-                    if panic_task.is_none() { panic_task = Some(id); }
+                    if panic_task.is_none() {
+                        panic_task = Some(id);
+                    }
                 }
-                Err(_) => return Err(SchedulerError::PoolBuild(
-                    "dynamic worker event channel closed".into()
-                )),
+                Err(_) => {
+                    return Err(SchedulerError::PoolBuild(
+                        "dynamic worker event channel closed".into(),
+                    ));
+                }
             }
         }
 
-        if let Some(task) = panic_task { return Err(SchedulerError::TaskPanicked(task)); }
+        if let Some(task) = panic_task {
+            return Err(SchedulerError::TaskPanicked(task));
+        }
         if cancellation.is_cancelled() || completed.len() != graph.task_count() {
             return Err(SchedulerError::Cancelled);
         }
@@ -761,7 +778,6 @@ mod tests {
         assert!(peak.load(Ordering::SeqCst) > 1);
     }
 
-
     #[test]
     fn cancellable_executor_stops_dispatch_and_drains_running_tasks() {
         use std::sync::mpsc;
@@ -778,21 +794,30 @@ mod tests {
         let task_token = token.clone();
         let (started_tx, started_rx) = mpsc::channel();
         let finished = Arc::new(AtomicUsize::new(0));
-        let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce(CancellationToken) + Send>> = BTreeMap::new();
+        let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce(CancellationToken) + Send>> =
+            BTreeMap::new();
         for id in [first, second] {
             let tx = started_tx.clone();
             let finished = Arc::clone(&finished);
-            tasks.insert(id, Box::new(move |task_token| {
-                tx.send(()).unwrap();
-                while !task_token.is_cancelled() { std::thread::yield_now(); }
-                finished.fetch_add(1, Ordering::SeqCst);
-            }));
+            tasks.insert(
+                id,
+                Box::new(move |task_token| {
+                    tx.send(()).unwrap();
+                    while !task_token.is_cancelled() {
+                        std::thread::yield_now();
+                    }
+                    finished.fetch_add(1, Ordering::SeqCst);
+                }),
+            );
         }
         let ran_dependent = Arc::new(AtomicUsize::new(0));
         let dependent_count = Arc::clone(&ran_dependent);
-        tasks.insert(third, Box::new(move |_| {
-            dependent_count.fetch_add(1, Ordering::SeqCst);
-        }));
+        tasks.insert(
+            third,
+            Box::new(move |_| {
+                dependent_count.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
 
         let runner = std::thread::spawn(move || {
             scheduler.execute_graph_dynamic_cancellable(&graph, tasks, task_token)
@@ -800,7 +825,10 @@ mod tests {
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         token.cancel();
-        assert!(matches!(runner.join().unwrap(), Err(SchedulerError::Cancelled)));
+        assert!(matches!(
+            runner.join().unwrap(),
+            Err(SchedulerError::Cancelled)
+        ));
         assert_eq!(finished.load(Ordering::SeqCst), 2);
         assert_eq!(ran_dependent.load(Ordering::SeqCst), 0);
     }
@@ -815,9 +843,12 @@ mod tests {
         let ran = Arc::new(AtomicUsize::new(0));
         let task_ran = Arc::clone(&ran);
         let mut tasks = BTreeMap::new();
-        tasks.insert(task, Box::new(move |_| {
-            task_ran.fetch_add(1, Ordering::SeqCst);
-        }) as Box<dyn FnOnce(CancellationToken) + Send>);
+        tasks.insert(
+            task,
+            Box::new(move |_| {
+                task_ran.fetch_add(1, Ordering::SeqCst);
+            }) as Box<dyn FnOnce(CancellationToken) + Send>,
+        );
         assert!(matches!(
             scheduler.execute_graph_dynamic_cancellable(&graph, tasks, token),
             Err(SchedulerError::Cancelled)
