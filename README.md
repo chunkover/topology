@@ -18,6 +18,7 @@ The project combines a Kotlin/Java JVM integration layer with a Rust native runt
 - [Performance and validation](docs/PERFORMANCE.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Implementation status](docs/STATUS.md)
+- [Fabric 26.4 integration](docs/FABRIC-26.4.md)
 - [Architecture decision records](docs/decisions/README.md)
 
 ## Guiding principles
