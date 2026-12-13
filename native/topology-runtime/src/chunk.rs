@@ -176,6 +176,9 @@ impl ChunkContext {
         new_owner: u64,
     ) -> Result<ChunkLease, ChunkOwnershipError> {
         let mut state = self.lock_ownership()?;
+        if self.cancellation.is_cancelled() {
+            return Err(ChunkOwnershipError::Closed);
+        }
         Self::validate_lease(&state, lease)?;
         let generation = state
             .generation
@@ -216,6 +219,9 @@ impl ChunkContext {
         lease: &ChunkLease,
     ) -> Result<(), ChunkOwnershipError> {
         let mut state = self.lock_ownership()?;
+        if self.cancellation.is_cancelled() {
+            return Err(ChunkOwnershipError::Closed);
+        }
         Self::validate_lease(&state, lease)?;
         let generation = state
             .generation
