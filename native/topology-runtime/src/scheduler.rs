@@ -240,7 +240,10 @@ mod tests {
             }),
         );
 
-        assert_eq!(scheduler.execute_graph_with_context(&graph, tasks).unwrap(), vec![task_id]);
+        assert_eq!(
+            scheduler.execute_graph_with_context(&graph, tasks).unwrap(),
+            vec![task_id]
+        );
     }
 
     #[test]
