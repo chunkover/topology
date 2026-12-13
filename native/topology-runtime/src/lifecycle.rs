@@ -332,16 +332,17 @@ impl DimensionContext {
             return Ok(false);
         };
         let (region_x, region_z) = self.region_layout.region_coordinates(x, z);
-        if let Some(region) = registry.regions.get(&(region_x, region_z)) {
-            region.remove_chunk();
+        let unload_result = if let Some(region) = registry.regions.get(&(region_x, region_z)) {
+            // The region gate serializes this revocation against lease acquisition.
+            let result = region.unload_chunk(&chunk);
             if region.loaded_chunk_count() == 0 {
-                region.close();
                 registry.regions.remove(&(region_x, region_z));
             }
-        }
-        // Region closure precedes chunk ownership revocation. This lock order
-        // matches RegionContext::acquire_chunk (region gate, then chunk lock).
-        chunk.unload()?;
+            result
+        } else {
+            chunk.unload()
+        };
+        unload_result?;
         Ok(true)
     }
 
