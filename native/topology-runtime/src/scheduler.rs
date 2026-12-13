@@ -167,13 +167,12 @@ impl Scheduler {
                 let task = tasks.remove(&id).expect("task set validated");
                 let events = event_tx.clone();
                 self.pool.spawn(move || {
-                    let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(task))
-                        .is_ok()
-                    {
-                        DynamicEvent::Completed(id)
-                    } else {
-                        DynamicEvent::Panicked(id)
-                    };
+                    let event =
+                        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(task)).is_ok() {
+                            DynamicEvent::Completed(id)
+                        } else {
+                            DynamicEvent::Panicked(id)
+                        };
                     let _ = events.send(event);
                 });
                 *active += 1;
