@@ -46,6 +46,18 @@ class BlockEntityLifecycleEpochTrackerTest {
     }
 
     @Test
+    fun dimensionUnloadDropsOnlyThatDimensionsEntries() {
+        val tracker = BlockEntityLifecycleEpochTracker()
+        tracker.chunkLoaded("minecraft:overworld", 0, 0)
+        tracker.chunkLoaded("minecraft:the_nether", 0, 0)
+
+        tracker.dimensionUnloaded("minecraft:overworld")
+
+        assertNull(tracker.currentEpoch("minecraft:overworld", 0, 0))
+        assertNotEquals(null, tracker.currentEpoch("minecraft:the_nether", 0, 0))
+    }
+
+    @Test
     fun clearReleasesAllLoadedChunkEntries() {
         val tracker = BlockEntityLifecycleEpochTracker()
         tracker.chunkLoaded("minecraft:overworld", 0, 0)
