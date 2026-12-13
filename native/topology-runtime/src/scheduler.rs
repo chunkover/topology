@@ -567,6 +567,66 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_context_executor_enforces_resource_access_and_dependencies() {
+        let scheduler = Scheduler::new(2).unwrap();
+        let resource = Arc::new(Resource::new(0_u32));
+        let mut graph = TaskGraph::new();
+        let writer = graph.add_task_with_access(TaskAccess::new().write(resource.id()));
+        let reader = graph.add_task_with_access(TaskAccess::new().read(resource.id()));
+        graph.add_dependency(reader, writer).unwrap();
+
+        let writer_resource = Arc::clone(&resource);
+        let reader_resource = Arc::clone(&resource);
+        let observed = Arc::new(AtomicUsize::new(0));
+        let reader_observed = Arc::clone(&observed);
+        let mut tasks: BTreeMap<TaskId, ContextTask> = BTreeMap::new();
+        tasks.insert(
+            writer,
+            Box::new(move |context| {
+                *writer_resource.write(&context).unwrap() = 73;
+            }),
+        );
+        tasks.insert(
+            reader,
+            Box::new(move |context| {
+                reader_observed.store(
+                    *reader_resource.read(&context).unwrap() as usize,
+                    Ordering::SeqCst,
+                );
+            }),
+        );
+
+        let completed = scheduler
+            .execute_graph_dynamic_with_context(&graph, tasks)
+            .unwrap();
+        assert_eq!(completed.len(), 2);
+        assert_eq!(observed.load(Ordering::SeqCst), 73);
+    }
+
+    #[test]
+    fn dynamic_context_executor_rejects_undeclared_access() {
+        let scheduler = Scheduler::new(1).unwrap();
+        let resource = Arc::new(Resource::new(0_u32));
+        let mut graph = TaskGraph::new();
+        let task_id = graph.add_task_with_access(TaskAccess::new().read(resource.id()));
+        let task_resource = Arc::clone(&resource);
+        let mut tasks: BTreeMap<TaskId, ContextTask> = BTreeMap::new();
+        tasks.insert(
+            task_id,
+            Box::new(move |context| {
+                assert!(task_resource.write(&context).is_err());
+            }),
+        );
+
+        assert_eq!(
+            scheduler
+                .execute_graph_dynamic_with_context(&graph, tasks)
+                .unwrap(),
+            vec![task_id]
+        );
+    }
+
+    #[test]
     fn dynamic_executor_contains_task_panics() {
         let scheduler = Scheduler::new(1).unwrap();
         let mut graph = TaskGraph::new();
