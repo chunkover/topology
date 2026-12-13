@@ -225,18 +225,26 @@ mod tests {
             Box::new(move |context| {
                 assert_eq!(context.region_id(), &expected_region_id);
                 assert!(!context.is_cancelled());
-                first_observed.lock().unwrap().push(context.region_id().clone());
+                first_observed
+                    .lock()
+                    .unwrap()
+                    .push(context.region_id().clone());
             }),
         );
         tasks.insert(
             second,
             Box::new(move |context| {
-                second_observed.lock().unwrap().push(context.region_id().clone());
+                second_observed
+                    .lock()
+                    .unwrap()
+                    .push(context.region_id().clone());
             }),
         );
 
         let scheduler = Scheduler::new(2).unwrap();
-        let completed = scheduler.execute_region_graph_dynamic(&graph, tasks).unwrap();
+        let completed = scheduler
+            .execute_region_graph_dynamic(&graph, tasks)
+            .unwrap();
 
         assert_eq!(completed.len(), 2);
         assert_eq!(observed.lock().unwrap().len(), 2);
@@ -270,7 +278,10 @@ mod tests {
 
         let scheduler = Scheduler::new(2).unwrap();
         assert_eq!(
-            scheduler.execute_region_graph_dynamic(&graph, tasks).unwrap().len(),
+            scheduler
+                .execute_region_graph_dynamic(&graph, tasks)
+                .unwrap()
+                .len(),
             2
         );
     }
@@ -289,7 +300,10 @@ mod tests {
         dimension.unload_chunk(0, 0).unwrap();
 
         let mut tasks: BTreeMap<TaskId, RegionTask> = BTreeMap::new();
-        tasks.insert(task, Box::new(|_| panic!("closed region task must not run")));
+        tasks.insert(
+            task,
+            Box::new(|_| panic!("closed region task must not run")),
+        );
         let scheduler = Scheduler::new(1).unwrap();
 
         assert!(matches!(
@@ -316,8 +330,10 @@ mod tests {
             graph.add_chunk_task(&region, &other, AccessMode::Write),
             Err(RegionOwnershipError::OutsideRegion)
         ));
-        assert!(graph
-            .add_chunk_task(&region, &first, AccessMode::Read)
-            .is_ok());
+        assert!(
+            graph
+                .add_chunk_task(&region, &first, AccessMode::Read)
+                .is_ok()
+        );
     }
 }
