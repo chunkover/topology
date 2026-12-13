@@ -3,6 +3,8 @@ package dev.chunkover.topology.fabric
 import com.mojang.brigadier.Command
 import dev.chunkover.topology.loader.ChunkSnapshotRevision
 import dev.chunkover.topology.loader.NativeFfmRuntimeControl
+import dev.chunkover.topology.loader.OwnerThreadCommitProtocol
+import dev.chunkover.topology.loader.OwnerThreadCommitResult
 import dev.chunkover.topology.loader.NativeRuntimeBridge
 import dev.chunkover.topology.loader.RuntimeLifecycle
 import net.fabricmc.api.ModInitializer
@@ -84,27 +86,29 @@ public class TopologyFabricEntrypoint : ModInitializer {
                                         LOGGER.log(Level.WARNING, "Topology chunk compute failed", failure)
                                         context.source.sendFailure(Component.literal("Topology chunk computation failed"))
                                     } else {
-                                        val revisionIsCurrent = runCatching {
-                                            state.isCurrentChunkGeneration(dimension, chunkX, chunkZ, generation) &&
-                                                revision.matches(
-                                                    state.chunkGeneration(dimension, chunkX, chunkZ),
-                                                    FabricChunkSnapshotAdapter.capture(level, chunk),
+                                        runCatching {
+                                            state.commitProtocol.commitIfCurrent(
+                                                revision = revision,
+                                                currentGeneration = state.chunkGeneration(dimension, chunkX, chunkZ),
+                                                currentBlockStateIds = { FabricChunkSnapshotAdapter.capture(level, chunk) },
+                                            ) {
+                                                val nonAirBlocks = summaries.sumOf { it.nonAirBlocks }
+                                                val highestBlockY = summaries.mapNotNull { it.topNonAirY }.maxOrNull()
+                                                val highestText = highestBlockY?.toString() ?: "none"
+                                                context.source.sendSuccess(
+                                                    { Component.literal("Topology asynchronously processed chunk " + chunk.pos + ": " + nonAirBlocks + " non-air blocks; highest Y=" + highestText) },
+                                                    false,
                                                 )
+                                            }
+                                        }.onSuccess { result ->
+                                            if (result == OwnerThreadCommitResult.STALE) {
+                                                context.source.sendFailure(
+                                                    Component.literal("Topology discarded a stale result because the chunk was unloaded, reloaded, or its block states changed"),
+                                                )
+                                            }
                                         }.onFailure {
-                                            LOGGER.log(Level.FINE, "Unable to revalidate completed chunk snapshot", it)
-                                        }.getOrDefault(false)
-                                        if (!revisionIsCurrent) {
-                                            context.source.sendFailure(
-                                                Component.literal("Topology discarded a stale result because the chunk was unloaded, reloaded, or its block states changed"),
-                                            )
-                                        } else {
-                                            val nonAirBlocks = summaries.sumOf { it.nonAirBlocks }
-                                            val highestBlockY = summaries.mapNotNull { it.topNonAirY }.maxOrNull()
-                                            val highestText = highestBlockY?.toString() ?: "none"
-                                            context.source.sendSuccess(
-                                                { Component.literal("Topology asynchronously processed chunk " + chunk.pos + ": " + nonAirBlocks + " non-air blocks; highest Y=" + highestText) },
-                                                false,
-                                            )
+                                            LOGGER.log(Level.WARNING, "Unable to validate or publish Topology chunk result", it)
+                                            context.source.sendFailure(Component.literal("Topology could not safely publish the chunk result"))
                                         }
                                     }
                                 }
@@ -244,6 +248,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
     ) : AutoCloseable {
         private val generations = ConcurrentHashMap<Triple<String, Int, Int>, Long>()
         private val generationSequence = AtomicLong()
+        // ServerState is created by the Fabric lifecycle callback on the
+        // Minecraft server thread; all commit-gate calls are marshalled there.
+        val commitProtocol = OwnerThreadCommitProtocol(Thread.currentThread())
         private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
         private val threadIds = AtomicInteger()
         private val bridgeThreads = minOf(workerCount, 4).coerceAtLeast(1)
