@@ -284,6 +284,11 @@ impl Scheduler {
         for (task, deps) in &dependencies {
             for dependency in deps {
                 dependents.entry(*dependency).or_default().push(*task);
+                self.trace.record_prerequisite(
+                    task.index(),
+                    dependency.index(),
+                    SchedulerEventKind::PrerequisiteBlocked,
+                );
             }
         }
         let mut ready: BTreeSet<_> = remaining
@@ -347,6 +352,11 @@ impl Scheduler {
                     if panic_task.is_none() {
                         if let Some(children) = dependents.get(&id) {
                             for child in children {
+                                self.trace.record_prerequisite(
+                                    child.index(),
+                                    id.index(),
+                                    SchedulerEventKind::PrerequisiteSatisfied,
+                                );
                                 let count = remaining.get_mut(child).expect("dependent exists");
                                 *count -= 1;
                                 if *count == 0 {
@@ -485,6 +495,11 @@ impl Scheduler {
         for (task, deps) in &dependencies {
             for dependency in deps {
                 dependents.entry(*dependency).or_default().push(*task);
+                self.trace.record_prerequisite(
+                    task.index(),
+                    dependency.index(),
+                    SchedulerEventKind::PrerequisiteBlocked,
+                );
             }
         }
         let mut ready: BTreeSet<_> = remaining
@@ -559,10 +574,20 @@ impl Scheduler {
                     if panic_task.is_none() && !cancellation.is_cancelled() {
                         if let Some(children) = dependents.get(&id) {
                             for child in children {
+                                self.trace.record_prerequisite(
+                                    child.index(),
+                                    id.index(),
+                                    SchedulerEventKind::PrerequisiteSatisfied,
+                                );
                                 let count = remaining.get_mut(child).expect("dependent exists");
                                 *count -= 1;
                                 if *count == 0 {
                                     ready.insert(*child);
+                                    self.trace.record(
+                                        child.index(),
+                                        SchedulerEventKind::Ready,
+                                        None,
+                                    );
                                 }
                             }
                         }
