@@ -263,6 +263,7 @@ impl Scheduler {
             .filter_map(|(task, count)| (*count == 0).then_some(*task))
             .collect();
         let (event_tx, event_rx) = mpsc::channel::<DynamicEvent>();
+        let event_rx = std::sync::Mutex::new(event_rx);
         let mut completed = Vec::with_capacity(graph.task_count());
         let mut active = 0usize;
         let mut panic_task = None;
@@ -289,7 +290,7 @@ impl Scheduler {
             }
 
             while active > 0 {
-                match event_rx.recv() {
+                match event_rx.lock().expect("event receiver lock poisoned").recv() {
                     Ok(DynamicEvent::Completed(id)) => {
                         active -= 1;
                         completed.push(id);
