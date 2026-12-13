@@ -3,11 +3,11 @@ package dev.chunkover.topology.loader
 import java.nio.file.Path
 
 /**
- * Java 25 FFM implementation of the scalar Topology native control ABI.
+ * Java 25 FFM implementation of the experimental Topology ABI v2.
  *
- * This intentionally implements only create/cancel/destroy. It does not claim
- * to forward Minecraft lifecycle events; those require a future Rust ABI
- * extension with explicit world/dimension/chunk lifecycle semantics.
+ * Runtime, world, dimension, and chunk lifecycle calls cross the ABI using
+ * opaque integer handles and signed chunk coordinates. Minecraft string IDs
+ * remain on the JVM side and are mapped to native handles here.
  */
 public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeApi, AutoCloseable {
     private val bindings = NativeFfmBindings(libraryPath)
