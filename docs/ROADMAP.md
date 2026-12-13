@@ -26,7 +26,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Implement the scalar C ABI in an isolated crate while keeping unsafe Rust forbidden in the core runtime.
 - [x] Implement Java 25 FFM downcalls for ABI version, runtime creation, cancellation, and destruction.
 - [x] Add Linux JVM↔Rust integration tests to CI.
-- Add world/dimension/chunk lifecycle operations to the ABI only after their Rust-side state transitions and failure semantics are specified.
+- [x] Add experimental ABI v2 world/dimension/chunk lifecycle operations with opaque handles and explicit parent validation.\n- [x] Forward Kotlin world/dimension/chunk lifecycle events through Java 25 FFM and exercise the path in Linux CI.
 - Benchmark bridge overhead and batched calls.
 - Add a scalar native kernel and equivalence tests.
 
