@@ -14,6 +14,14 @@ The native runtime is the performance core of Topology. It provides bounded task
 - **Batch interface:** minimizes JVM/native boundary crossings.
 - **Diagnostics:** queue depth, task duration, wait time, worker utilization, and failures.
 
+## JVM workload contract registry
+
+The loader now exposes a first declarative `WorkloadRegistry` API. A `WorkloadDescriptor` declares a stable identifier, required chunk revision components, determinism class, and execution mode. Registration is metadata-only: it does not execute callbacks, access Minecraft objects, or submit native tasks. Duplicate IDs and non-deterministic descriptors are rejected. Registration handles unregister idempotently, and registry shutdown is terminal.
+
+Eligibility is evaluated against trusted `ChunkRevisionCoverage` values. With the current Fabric provider, only `BLOCK_STATES` is covered; descriptors requiring block entities, fluids, lighting, entities, or other unsupported domains remain explicitly ineligible. The only accepted execution mode is detached read-only computation. A reserved mutation mode exists solely to make the current rejection boundary explicit and is not executable.
+
+This is the contract/registration layer, not yet a public mod execution API. Callback isolation, snapshot-provider binding, native submission, cancellation ownership, result typing, owner-thread publication, and lifecycle-scoped automatic scheduling remain future work.
+
 ## Implemented initial executor
 
 The current Rust crate exposes a deterministic task graph and a bounded Rayon worker pool.
