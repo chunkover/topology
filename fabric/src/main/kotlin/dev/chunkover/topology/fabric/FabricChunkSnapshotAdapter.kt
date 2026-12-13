@@ -1,7 +1,5 @@
 package dev.chunkover.topology.fabric
 
-import dev.chunkover.topology.loader.NativeChunkColumnSummary
-import dev.chunkover.topology.loader.NativeFfmRuntimeControl
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.block.Block
@@ -15,11 +13,7 @@ internal object FabricChunkSnapshotAdapter {
     private const val CHUNK_WIDTH = 16
     private const val MAX_SNAPSHOT_CELLS = 131_072L
 
-    fun captureAndSummarize(
-        level: ServerLevel,
-        chunk: LevelChunk,
-        compute: NativeFfmRuntimeControl,
-    ): List<NativeChunkColumnSummary> {
+    fun capture(level: ServerLevel, chunk: LevelChunk): IntArray {
         check(level.server.isSameThread) {
             "Minecraft chunk snapshots must be captured on the server thread"
         }
@@ -52,12 +46,6 @@ internal object FabricChunkSnapshotAdapter {
         }
 
         check(index == blockStateIds.size)
-        return compute.summarizeChunk(
-            blockStateIds = blockStateIds,
-            width = CHUNK_WIDTH,
-            depth = CHUNK_WIDTH,
-            height = height,
-            minY = minY,
-        )
+        return blockStateIds
     }
 }
