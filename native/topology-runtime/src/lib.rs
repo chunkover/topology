@@ -1,11 +1,11 @@
 //! Topology's native runtime foundation.
 //!
-//! The runtime currently provides a dependency graph and a bounded Rayon
-//! executor for independent, caller-owned tasks. It does not access Minecraft
-//! objects or make arbitrary game callbacks safe for concurrent execution.
+//! The runtime provides bounded task scheduling and pure compute kernels over
+//! caller-owned immutable data. Minecraft objects remain on the JVM side.
 
 mod cancellation;
 mod chunk;
+mod chunk_compute;
 mod epoch;
 mod lifecycle;
 mod message;
@@ -20,6 +20,10 @@ mod trace;
 
 pub use cancellation::CancellationToken;
 pub use chunk::{ChunkContext, ChunkId, ChunkLease, ChunkOwnershipError};
+pub use chunk_compute::{
+    ChunkColumnSummary, ChunkSnapshot, ChunkSnapshotError, MAX_SNAPSHOT_CELLS,
+    summarize_chunk_columns,
+};
 pub use epoch::{EpochDomain, EpochError, EpochToken};
 pub use lifecycle::{DimensionContext, LifecycleError, WorldContext};
 pub use message::{
