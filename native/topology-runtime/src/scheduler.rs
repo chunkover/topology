@@ -163,7 +163,10 @@ mod tests {
         let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>> = BTreeMap::new();
         for (task_id, label) in [(snapshot, 1), (compute, 2), (commit, 3)] {
             let events = Arc::clone(&events);
-            tasks.insert(task_id, Box::new(move || events.lock().unwrap().push(label)));
+            tasks.insert(
+                task_id,
+                Box::new(move || events.lock().unwrap().push(label)),
+            );
         }
 
         let completed = scheduler.execute_graph(&graph, tasks).unwrap();
