@@ -46,9 +46,18 @@ class WorkloadExecutionCoordinatorTest {
             )
             val accepted = assertIs<WorkloadSubmission.Accepted<Int>>(result)
             assertTrue(computed.await(5, TimeUnit.SECONDS))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (accepted.task.state != WorkloadTaskState.COMPLETED && System.nanoTime() < deadline) {
+                Thread.yield()
+            }
             assertEquals(WorkloadTaskState.COMPLETED, accepted.task.state)
             assertEquals(emptyList(), published)
-            assertEquals(1, coordinator.drainCompletions())
+            var drained = 0
+            while (drained == 0 && System.nanoTime() < deadline) {
+                drained = coordinator.drainCompletions()
+                Thread.yield()
+            }
+            assertEquals(1, drained)
             assertEquals(listOf(21), published)
             assertEquals(WorkloadTaskState.PUBLISHED, accepted.task.state)
         } finally {
@@ -73,7 +82,13 @@ class WorkloadExecutionCoordinatorTest {
             )
             val task = assertIs<WorkloadSubmission.Accepted<Int>>(result).task
             assertTrue(computed.await(5, TimeUnit.SECONDS))
-            coordinator.drainCompletions()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            var drained = 0
+            while (drained == 0 && System.nanoTime() < deadline) {
+                drained = coordinator.drainCompletions()
+                Thread.yield()
+            }
+            assertEquals(1, drained)
             assertEquals(WorkloadTaskState.STALE, task.state)
             assertEquals(emptyList(), published)
         } finally {
