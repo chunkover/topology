@@ -44,9 +44,18 @@ pub enum RegionMessageError {
     Closed,
     SameRegion,
     ForeignDimension,
-    Full { capacity: usize },
-    MessageTooLarge { maximum: usize, actual: usize },
-    ByteCapacityExceeded { capacity: usize, pending: usize, incoming: usize },
+    Full {
+        capacity: usize,
+    },
+    MessageTooLarge {
+        maximum: usize,
+        actual: usize,
+    },
+    ByteCapacityExceeded {
+        capacity: usize,
+        pending: usize,
+        incoming: usize,
+    },
     SequenceExhausted,
     Poisoned,
 }
@@ -63,8 +72,18 @@ impl std::fmt::Display for RegionMessageError {
                 formatter,
                 "destination mailbox is full (capacity {capacity})"
             ),
-            Self::MessageTooLarge { maximum, actual } => write!(formatter, "region message payload exceeds maximum ({actual} > {maximum} bytes)"),
-            Self::ByteCapacityExceeded { capacity, pending, incoming } => write!(formatter, "destination mailbox byte capacity exceeded ({pending} + {incoming} > {capacity} bytes)"),
+            Self::MessageTooLarge { maximum, actual } => write!(
+                formatter,
+                "region message payload exceeds maximum ({actual} > {maximum} bytes)"
+            ),
+            Self::ByteCapacityExceeded {
+                capacity,
+                pending,
+                incoming,
+            } => write!(
+                formatter,
+                "destination mailbox byte capacity exceeded ({pending} + {incoming} > {capacity} bytes)"
+            ),
             Self::SequenceExhausted => formatter.write_str("region message sequence exhausted"),
             Self::Poisoned => formatter.write_str("region mailbox lock was poisoned"),
         }
@@ -336,7 +355,9 @@ mod tests {
         let destination = region("minecraft:overworld", 1, 0);
         let payload = Arc::<[u8]>::from(vec![1_u8; MAX_REGION_MESSAGE_BYTES]);
         for _ in 0..(MAX_REGION_MAILBOX_BYTES / MAX_REGION_MESSAGE_BYTES) {
-            source.send_message_to(&destination, Arc::clone(&payload)).unwrap();
+            source
+                .send_message_to(&destination, Arc::clone(&payload))
+                .unwrap();
         }
         assert_eq!(
             destination.pending_message_bytes(),
