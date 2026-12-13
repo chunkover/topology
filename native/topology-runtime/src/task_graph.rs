@@ -10,6 +10,7 @@ impl TaskId {
         self.0
     }
 
+    #[cfg(test)]
     #[must_use]
     pub(crate) const fn from_index(index: usize) -> Self {
         Self(index)
