@@ -20,7 +20,7 @@ const HANDLE_MASK: u64 = 0x00ff_ffff_ffff_ffff;
 fn status_for_error(error: RuntimeHostError) -> i32 {
     match error {
         RuntimeHostError::InvalidWorkerCount => STATUS_INVALID_ARGUMENT,
-        RuntimeHostError::UnknownHandle(_) => STATUS_UNKNOWN_HANDLE,
+        RuntimeHostError::UnknownHandle(_) | RuntimeHostError::RuntimeClosed => STATUS_UNKNOWN_HANDLE,
         RuntimeHostError::HandleSpaceExhausted
         | RuntimeHostError::Poisoned
         | RuntimeHostError::Scheduler(_)
