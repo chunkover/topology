@@ -290,7 +290,11 @@ impl Scheduler {
             }
 
             while active > 0 {
-                match event_rx.lock().expect("event receiver lock poisoned").recv() {
+                match event_rx
+                    .lock()
+                    .expect("event receiver lock poisoned")
+                    .recv()
+                {
                     Ok(DynamicEvent::Completed(id)) => {
                         active -= 1;
                         completed.push(id);
