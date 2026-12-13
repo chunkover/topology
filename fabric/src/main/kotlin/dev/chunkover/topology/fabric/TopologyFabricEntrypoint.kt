@@ -61,7 +61,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
         failure?.let { LOGGER.log(Level.WARNING, "Failed to fully unload dimension $dimensionId", it) }
     }
 
-    private fun onChunkLoad(level: ServerLevel, chunk: LevelChunk) {
+    @Suppress("UNUSED_PARAMETER")
+    private fun onChunkLoad(level: ServerLevel, chunk: LevelChunk, newlyGenerated: Boolean) {
         val state = synchronized(states) { states[level.server] } ?: return
         val dimensionId = dimensionId(level)
         val chunks = state.levels[dimensionId] ?: return
@@ -135,7 +136,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
     }
 
     private fun dimensionId(level: ServerLevel): String =
-        level.dimension().location().toString()
+        level.dimension().identifier().toString()
 
     private fun accumulate(previous: Throwable?, next: Throwable): Throwable {
         if (previous == null) return next
