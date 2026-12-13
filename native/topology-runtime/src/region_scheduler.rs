@@ -207,11 +207,9 @@ mod tests {
         let mut graph = RegionTaskGraph::new();
         let first = graph
             .add_chunk_task(&region, &first_chunk, AccessMode::Write)
-            .unwrap()
             .unwrap();
         let second = graph
             .add_chunk_task(&region, &second_chunk, AccessMode::Write)
-            .unwrap()
             .unwrap();
         assert_eq!(graph.task_count(), 2);
         assert_eq!(graph.region_id(first), Some(region.id()));
@@ -263,18 +261,16 @@ mod tests {
         let mut graph = RegionTaskGraph::new();
         let first = graph
             .add_chunk_task(&region, &first_chunk, AccessMode::Write)
-            .unwrap()
             .unwrap();
         let second = graph
             .add_chunk_task(&region, &second_chunk, AccessMode::Write)
-            .unwrap()
             .unwrap();
         let barrier = Arc::new(Barrier::new(2));
         let first_barrier = Arc::clone(&barrier);
         let second_barrier = Arc::clone(&barrier);
         let mut tasks: BTreeMap<TaskId, RegionTask> = BTreeMap::new();
-        tasks.insert(first, Box::new(move |_| first_barrier.wait()));
-        tasks.insert(second, Box::new(move |_| second_barrier.wait()));
+        tasks.insert(first, Box::new(move |_| { first_barrier.wait(); }));
+        tasks.insert(second, Box::new(move |_| { second_barrier.wait(); }));
 
         let scheduler = Scheduler::new(2).unwrap();
         assert_eq!(
@@ -295,7 +291,6 @@ mod tests {
         let mut graph = RegionTaskGraph::new();
         let task = graph
             .add_chunk_task(&region, &chunk, AccessMode::Write)
-            .unwrap()
             .unwrap();
         dimension.unload_chunk(0, 0).unwrap();
 
