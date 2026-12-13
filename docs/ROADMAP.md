@@ -70,7 +70,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add ABI integration coverage for scheduler-backed compute on a loaded chunk and rejection after unload.
 - [x] Add unit tests for exact snapshot revision matching, generation mismatch, changed block-state IDs, length mismatch, owner-thread affinity, stale-action suppression, generation changes across snapshot reads, and commit failure propagation.
 - [x] Add deterministic JVM publication-race tests for completion after unload and after unload/reload at identical coordinates; native scheduler cancellation remains separately covered by ABI tests.
-- [ ] Add Minecraft runtime fixtures for save/load coverage and a live Fabric server test of owner-thread revalidation.
+- [x] Add an isolated Fabric Loom GameTest source set and a real-server test that places a vanilla stone block, captures its containing chunk through the production adapter, and verifies the copied block-state ID and snapshot layout. CI compiles the GameTest source set; execution remains gated on an explicit local Minecraft EULA acceptance.
+- [ ] Add a live Fabric server test of owner-thread revalidation and save/load lifecycle coverage.
 - [ ] Establish reproducible Vanilla and Topology CPU-only benchmarks before optimization.
 - [x] Add an initial bounded Rust-owned block-state snapshot type and deterministic parallel column-summary kernel; Fabric's opt-in command now exercises it with real chunk data.
 - [ ] Select one hot, deterministic numeric kernel from profiling and add a scalar reference implementation.
