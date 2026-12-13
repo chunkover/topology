@@ -20,7 +20,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Single-threaded deterministic reference executor using the same dependency and access-conflict waves as the Rayon scheduler.
 - Declared per-task resource access sets with read/read compatibility and write/read or write/write conflict separation.
 - Opt-in context-aware graph execution with owned, non-Send task capability contexts and synchronized Resource<T> storage; undeclared reads/writes are rejected by Resource accessors in both level-synchronous and dynamic execution.
-- GitHub Actions CI passed for commit `9aba0ed24a3bfe541a01fad8d4bc74d11bdc54b3`: Rust format, tests, Clippy, and Kotlin/Gradle validation all completed successfully. Scheduler lifecycle changes are awaiting CI.
+- GitHub Actions CI passed for commit `009f1213a5cd594a24cccf3337a9de55e2361da9`: Rust format, tests, Clippy, and Kotlin/Gradle validation all completed successfully, including scheduler shutdown regression tests.
 - Deterministic task dependency graph:
   - stable graph-local task identifiers;
   - prerequisite edge insertion;
