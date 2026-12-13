@@ -1,4 +1,5 @@
 use crate::metrics::{SchedulerMetrics, run_measured};
+use crate::trace::{SchedulerEventKind, SchedulerTrace, SchedulerTraceEvent};
 use crate::{CancellationToken, TaskContext, TaskGraph, TaskGraphError, TaskId};
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
@@ -107,6 +108,7 @@ pub struct Scheduler {
     lifecycle: Lifecycle,
     cancellation: CancellationToken,
     metrics: Arc<SchedulerMetrics>,
+    trace: Arc<SchedulerTrace>,
 }
 
 impl Scheduler {
@@ -126,6 +128,7 @@ impl Scheduler {
             lifecycle: Lifecycle::default(),
             cancellation: CancellationToken::new(),
             metrics: Arc::new(SchedulerMetrics::default()),
+            trace: Arc::new(SchedulerTrace::new(4096)),
         })
     }
 
@@ -195,6 +198,12 @@ impl Scheduler {
     #[must_use]
     pub fn metrics(&self) -> crate::metrics::SchedulerMetricsSnapshot {
         self.metrics.snapshot()
+    }
+
+    /// Returns the retained scheduler event history (at most 4096 events).
+    #[must_use]
+    pub fn trace_snapshot(&self) -> Vec<SchedulerTraceEvent> {
+        self.trace.snapshot()
     }
 
     /// Returns the configured number of worker threads.
@@ -281,6 +290,9 @@ impl Scheduler {
             .iter()
             .filter_map(|(task, count)| (*count == 0).then_some(*task))
             .collect();
+        for id in &ready {
+            self.trace.record(id.index(), SchedulerEventKind::Ready, None);
+        }
         let (event_tx, event_rx) = mpsc::channel::<DynamicEvent>();
         let mut completed = Vec::with_capacity(graph.task_count());
         let mut active = 0usize;
@@ -290,22 +302,28 @@ impl Scheduler {
         // submission queue is otherwise not an admission-control mechanism.
         let max_in_flight = self.worker_count().saturating_mul(2).max(1);
         let metrics = Arc::clone(&self.metrics);
+        let trace = Arc::clone(&self.trace);
         let submit_ready = |ready: &mut BTreeSet<TaskId>,
                             tasks: &mut BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
                             active: &mut usize| {
             while *active < max_in_flight {
                 let Some(id) = ready.pop_first() else { break };
                 let task = tasks.remove(&id).expect("task set validated");
+                let dispatched_at = trace.record(id.index(), SchedulerEventKind::Dispatched, None);
                 let events = event_tx.clone();
                 let task_metrics = Arc::clone(&metrics);
+                let task_trace = Arc::clone(&trace);
                 self.pool.spawn(move || {
                     let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        task_trace.record(id.index(), SchedulerEventKind::Started, Some(dispatched_at));
                         run_measured(&task_metrics, task)
                     }))
                     .is_ok()
                     {
+                        task_trace.record(id.index(), SchedulerEventKind::Completed, None);
                         DynamicEvent::Completed(id)
                     } else {
+                        task_trace.record(id.index(), SchedulerEventKind::Panicked, None);
                         DynamicEvent::Panicked(id)
                     };
                     let _ = events.send(event);
@@ -328,6 +346,7 @@ impl Scheduler {
                                 *count -= 1;
                                 if *count == 0 {
                                     ready.insert(*child);
+                                    self.trace.record(child.index(), SchedulerEventKind::Ready, None);
                                 }
                             }
                         }
@@ -463,6 +482,9 @@ impl Scheduler {
             .iter()
             .filter_map(|(task, count)| (*count == 0).then_some(*task))
             .collect();
+        for id in &ready {
+            self.trace.record(id.index(), SchedulerEventKind::Ready, None);
+        }
         let (event_tx, event_rx) = mpsc::channel::<DynamicEvent>();
         let mut completed = Vec::with_capacity(graph.task_count());
         let mut active = 0usize;
@@ -471,12 +493,14 @@ impl Scheduler {
         // Keep the Rayon submission queue bounded as well as the worker pool.
         let max_in_flight = self.worker_count().saturating_mul(2).max(1);
         let metrics = Arc::clone(&self.metrics);
+        let trace = Arc::clone(&self.trace);
         let submit_ready = |ready: &mut BTreeSet<TaskId>,
                             tasks: &mut BTreeMap<TaskId, ContextTask>,
                             active: &mut usize| {
             while *active < max_in_flight && !cancellation.is_cancelled() {
                 let Some(id) = ready.pop_first() else { break };
                 let task = tasks.remove(&id).expect("task set validated");
+                let dispatched_at = trace.record(id.index(), SchedulerEventKind::Dispatched, None);
                 let access = graph
                     .task_access(id)
                     .expect("task access must exist")
@@ -485,8 +509,10 @@ impl Scheduler {
                 let task_cancellation = cancellation.clone();
                 let task_epoch = epoch.clone();
                 let task_metrics = Arc::clone(&metrics);
+                let task_trace = Arc::clone(&trace);
                 self.pool.spawn(move || {
                     let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        task_trace.record(id.index(), SchedulerEventKind::Started, Some(dispatched_at));
                         run_measured(&task_metrics, || {
                             task(TaskContext::with_epoch(
                                 std::sync::Arc::new(access),
@@ -497,8 +523,10 @@ impl Scheduler {
                     }))
                     .is_ok()
                     {
+                        task_trace.record(id.index(), SchedulerEventKind::Completed, None);
                         DynamicEvent::Completed(id)
                     } else {
+                        task_trace.record(id.index(), SchedulerEventKind::Panicked, None);
                         DynamicEvent::Panicked(id)
                     };
                     let _ = events.send(event);
