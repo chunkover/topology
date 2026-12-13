@@ -230,6 +230,35 @@ impl TaskGraph {
         Ok(levels)
     }
 
+    /// Builds an acyclic dependency map that also serializes conflicting accesses.
+    ///
+    /// The original dependency graph is topologically ordered first. Conflicting
+    /// task pairs are then ordered according to that stable order, so added
+    /// conflict edges cannot contradict an existing dependency path. A dynamic
+    /// scheduler can use this plan to release dependents as soon as their own
+    /// prerequisites finish, without waiting for an entire execution wave.
+    pub(crate) fn scheduling_dependencies(
+        &self,
+    ) -> Result<BTreeMap<TaskId, BTreeSet<TaskId>>, TaskGraphError> {
+        let order = self.topological_order()?;
+        let mut dependencies = self.dependencies.clone();
+
+        for (index, earlier) in order.iter().enumerate() {
+            let earlier_access = self.accesses.get(earlier).expect("task access must exist");
+            for later in order.iter().skip(index + 1) {
+                let later_access = self.accesses.get(later).expect("task access must exist");
+                if earlier_access.conflicts_with(later_access) {
+                    dependencies
+                        .get_mut(later)
+                        .expect("task dependency entry must exist")
+                        .insert(*earlier);
+                }
+            }
+        }
+
+        Ok(dependencies)
+    }
+
     /// Returns a stable topological order, or an error if the graph contains a cycle.
     pub fn topological_order(&self) -> Result<Vec<TaskId>, TaskGraphError> {
         Ok(self.execution_levels()?.into_iter().flatten().collect())
@@ -333,6 +362,30 @@ mod tests {
                 dependency: unknown
             })
         );
+    }
+
+    #[test]
+    fn scheduling_dependencies_preserve_prerequisites_and_serialize_conflicts() {
+        let resource = ResourceId::new(91);
+        let mut graph = TaskGraph::new();
+        let writer = graph.add_task_with_access(TaskAccess::new().write(resource));
+        let prerequisite = graph.add_task();
+        let reader = graph.add_task_with_access(TaskAccess::new().read(resource));
+        graph.add_dependency(writer, prerequisite).unwrap();
+
+        let plan = graph.scheduling_dependencies().unwrap();
+        assert!(plan.get(&writer).unwrap().contains(&prerequisite));
+        assert!(plan.get(&reader).unwrap().contains(&writer));
+    }
+
+    #[test]
+    fn scheduling_dependencies_reject_cycles() {
+        let mut graph = TaskGraph::new();
+        let first = graph.add_task();
+        let second = graph.add_task();
+        graph.add_dependency(first, second).unwrap();
+        graph.add_dependency(second, first).unwrap();
+        assert_eq!(graph.scheduling_dependencies(), Err(TaskGraphError::Cycle));
     }
 
     #[test]
