@@ -26,7 +26,10 @@ The current Rust crate exposes a deterministic task graph and a bounded Rayon wo
 - `DeterministicExecutor` executes the same validated graph waves serially in task-ID order. It provides a reproducible reference path for tests and debugging; it is not intended as the production throughput path.
 - `Resource<T>` stores protected data behind an `RwLock` and exposes reads/writes only when a task supplies the matching `TaskContext` capability. Context-aware graph tasks receive permissions derived from their declarations; contexts borrow the graph's access declaration and cannot be moved into detached 'static work.
 - The context-aware API is opt-in. The original closure-only graph API remains available for generic tasks and does not enforce resource capabilities. The resource API protects access made through `Resource`; it cannot police unrelated aliases, interior-mutability handles embedded in T, or external state. Prefer moving owned data into Resource and avoid alternate mutable aliases.
-- The graph executor currently uses a level barrier. It does not yet dispatch newly-ready tasks immediately, perform conflict/access-set analysis, support cancellation, or recover from task panics.
+- `TaskGraph::scheduling_dependencies` derives a stable acyclic dependency plan by adding serialization edges for conflicting access declarations without reversing original prerequisite order.
+- `Scheduler::execute_graph_dynamic` uses a fixed number of scoped worker threads and a ready queue. It dispatches newly-ready dependents as soon as their prerequisites complete, without waiting for unrelated tasks. It validates the complete closure set before dispatch, serializes conflicting declared accesses, and returns observed completion order (which is not deterministic across runs).
+- Dynamic execution contains task panics and returns `SchedulerError::TaskPanicked`; already-running tasks are allowed to finish, while tasks not yet dispatched are not run. Cancellation, admission limits, shutdown integration, and metrics remain unimplemented.
+- `execute_graph` and `execute_graph_with_context` remain level-synchronous APIs for now; only the closure-only dynamic API uses the new ready queue.
 
 This is a generic executor primitive, not a Minecraft integration. Access sets are declarations, not memory protection: the runtime cannot yet enforce that closures only touch declared resources, and it cannot infer hidden reads, writes, aliases, or mod side effects. Empty access sets therefore mean the caller asserts independence from all resources tracked by this graph. Incorrect declarations can still cause data races or semantic bugs.
 
@@ -44,7 +47,7 @@ A task should declare:
 - whether it is latency-sensitive;
 - cancellation and failure behavior.
 
-The scheduler may run tasks concurrently only when their declared access sets do not conflict and required dependencies have completed. The current implementation conservatively separates conflicts into waves. The context-aware API adds capability checks and per-resource read/write locks for Resource values, but this is not a universal ownership system for arbitrary Minecraft objects. Unknown or legacy operations stay on the established serialized execution path.
+The scheduler may run tasks concurrently only when their declared access sets do not conflict and required dependencies have completed. The level-synchronous APIs conservatively separate conflicts into waves; the dynamic API encodes the same conflict ordering as additional DAG edges and releases work as soon as possible. The context-aware API adds capability checks and per-resource read/write locks for Resource values, but this is not a universal ownership system for arbitrary Minecraft objects. Unknown or legacy operations stay on the established serialized execution path.
 
 ## Region scheduling
 
