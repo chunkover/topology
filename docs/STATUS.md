@@ -4,30 +4,39 @@ Updated: 2026-12-13
 
 ## Repository state
 
-Topology has a working Rust scheduler foundation, experimental ABI v3, Java 25 FFM bridge, and an initial Fabric 26.4 server-side adapter. Native ABI release artifacts are built on Linux, Windows, and macOS in CI; Java FFM integration tests and Fabric compilation/JAR assembly run in Linux CI. The CI run for commit `104a674` passed all five jobs. A live Minecraft launch and in-game command execution have not yet been performed.
+Topology has a working Rust scheduler foundation, experimental Native ABI v4, Java 25 FFM bridge, and an initial Fabric 26.4 server-side adapter. The opt-in `/topology analyze-chunk` command captures real block-state IDs on the Minecraft server thread, submits the detached snapshot from a bounded JVM executor, and runs the compute task through the runtime's persistent Rust Scheduler/Rayon pool. Chunk unload cancels and invalidates native chunk work; a JVM-side load-generation guard also discards results after unload/reload before the completion message is posted back to the server thread.
 
-**SIMD Engine, GPU Compute Backend, and Adaptive Execution Planner are accepted roadmap targets, not implemented features.** The first real Minecraft chunk snapshot path now exists, but it is synchronous, read-only, and manually invoked; it is not yet part of the normal tick or scheduler workload.
+CI run [49082906974](https://github.com/chunkover/topology/actions/runs/49082906974) passed all five jobs on commit `9e195f7003bd7569fb867859150566429d6800c1`: Rust format/tests/Clippy, Linux/macOS/Windows native ABI builds, Java 25 FFM integration tests, Fabric Kotlin compilation, and JAR assembly. A live Minecraft 26.4 server launch and in-game command execution have not yet been performed.
+
+**Important boundary:** the current workload is an asynchronous, read-only chunk summary. It does not mutate Minecraft state or run automatically during normal ticks. The completion notification is marshalled back to the server thread, but a general owner-thread world-state commit protocol is not implemented.
+
+**SIMD Engine, GPU Compute Backend, and Adaptive Execution Planner are accepted roadmap targets, not implemented features.** The current chunk kernel uses scalar operations with Rayon parallelism; no performance gain is claimed.
 
 The eight product principles are documented and accepted as design requirements. Existing scheduler metrics and bounded traces are implemented; no further observability expansion is currently prioritized.
 
 ## Implemented
 
 - Kotlin/JVM Gradle subproject targeting Java 25, with a version-neutral lifecycle contract and Fabric 26.4 server-side event adapter.
-- Rust Cargo workspace, bounded Rayon scheduler, deterministic dependency graph, dynamic ready queue, declared access sets, conflict-aware scheduling, task contexts, cancellation, epochs, ownership/lifecycle primitives, and region task/message primitives.
-- Experimental Native ABI v3 and Java 25 FFM downcalls for runtime/world/dimension/chunk lifecycle plus synchronous bounded chunk snapshot summarization.
-- Immutable Rust-owned chunk snapshots and deterministic Rayon column-summary kernel. ABI v3 copies bounded block-state IDs into Rust-owned storage and returns fixed-layout per-column summaries in one synchronous call.
-- Java 25 FFM/Kotlin wrapper for the bulk transfer. Synthetic Rust and JVM integration tests pass in CI.
-- Fabric command `/topology analyze-chunk`: on the Minecraft server thread, it copies the current player's loaded 16×16 chunk across the world's full build height into primitive block-state IDs, calls the native CPU summary kernel, and reports the summary. This is opt-in and does not run automatically during chunk loading or normal ticks.
+- Rust Cargo workspace, bounded persistent Rayon scheduler, deterministic dependency graph, dynamic ready queue, declared access sets, conflict-aware scheduling, task contexts, cancellation, epochs, ownership/lifecycle primitives, and region task/message primitives.
+- Experimental Native ABI v4 with runtime/world/dimension/chunk lifecycle, synchronous test summary operation, and scheduler-backed chunk-summary operation.
+- Immutable Rust-owned chunk snapshots and deterministic Rayon column-summary kernel. The ABI copies bounded block-state IDs into Rust-owned storage and returns fixed-layout per-column summaries.
+- Scheduler-backed native operation retrieves the loaded chunk context, submits a task to the runtime's persistent Scheduler, captures the chunk epoch, observes chunk cancellation, and publishes the result only while that epoch remains current.
+- Java 25 FFM/Kotlin wrapper for ABI v4, including scheduler-backed summary calls. The downcall itself is synchronous and is invoked only from a bounded background executor by the Fabric adapter.
+- Fabric command `/topology analyze-chunk`: copies the current player's loaded 16×16 chunk across the world's full build height on the server thread, then submits only primitive data for native compute. It immediately acknowledges queueing and posts the result on the server thread when finished.
+- Bounded JVM submission executor (up to four bridge threads, queue capacity 16). Queue saturation is rejected rather than allowing unbounded pending work.
+- Chunk load-generation tracking stores only currently loaded chunk keys and uses a monotonic sequence so unload/reload invalidates prior results without retaining an unbounded history.
+- Native chunk epoch/cancellation invalidation on unload, plus JVM generation validation before completion notification. Native work never receives Minecraft objects and never mutates live world state.
 - Native ABI release builds on Linux, Windows, and macOS; Rust format/tests/Clippy; Linux Java 25 FFM tests; Fabric Kotlin compilation and JAR assembly.
 - Product principles document and ADR-0007 defining performance, compatibility, safety, determinism, observability, adaptability, developer experience, and reliability as accepted design requirements.
 
 ## Not implemented yet
 
 - Live Minecraft 26.4 dedicated/integrated-server launch and in-game command/event-order verification.
-- Asynchronous execution of real chunk work through the Topology scheduler.
-- Chunk generation/epoch tracking for compute jobs, stale-result rejection, and ownership-validated JVM-thread commit. The current summary command is synchronous and read-only, so it does not mutate Minecraft state.
-- Actual chunk/entity/world task execution against Minecraft state.
-- SIMD Engine and optimized SIMD kernels; current chunk kernel uses Rayon parallelism and ordinary scalar operations.
+- General owner-thread world-state commit protocol with snapshot revision checks and revalidation before mutation. The current result is read-only and only its notification is posted to the server thread.
+- Epoch advancement for every relevant vanilla/mod chunk mutation. Current native chunk epochs cover lifecycle invalidation/unload; JVM generation tracking covers load/unload/reload, not arbitrary block changes.
+- Actual chunk generation, lighting, fluid, entity, block-entity, redstone, or other vanilla game workload execution.
+- Integration of multiple Minecraft task types into region DAGs and cross-region dependencies.
+- SIMD Engine and optimized SIMD kernels; current chunk kernel uses scalar operations and Rayon parallelism.
 - GPU compute API/backend, GPU kernels, device selection, and GPU fallback.
 - Adaptive Execution Planner and measured CPU/SIMD/GPU crossover policies.
 - Data-oriented reusable chunk batch storage and measured SoA/AoS decisions.
@@ -44,4 +53,4 @@ ADR-0006 formalizes SIMD as a first-class optimization target, GPU compute as a 
 
 ## Current native/JVM boundary
 
-The experimental ABI v3 exposes scalar runtime/world/dimension/chunk lifecycle operations and one bounded synchronous chunk-summary bulk operation. Java 25 FFM invokes both. The bulk operation receives caller-owned memory only for the duration of the call, copies input into Rust-owned storage, and returns column summaries. The Fabric adapter extracts live block-state IDs on the server thread and invokes this operation only when `/topology analyze-chunk` is requested. No Minecraft object or callback crosses the ABI, and native workers never mutate live world state.
+ABI v4 exposes lifecycle operations, a synchronous synthetic-data summary function, and an epoch-aware scheduler-backed summary function. The Fabric adapter captures live block-state IDs on the Minecraft server thread. A bounded JVM executor invokes the synchronous FFM downcall off-thread; the native ABI copies input into Rust-owned storage, obtains the active chunk context, and executes the summary task on the runtime's persistent Scheduler/Rayon pool. The native task observes chunk cancellation and only publishes its local result if its captured epoch remains current. The JVM then checks the chunk's load generation before posting the read-only summary to the server thread. No Minecraft object or callback crosses the ABI, and native workers never mutate live world state.
