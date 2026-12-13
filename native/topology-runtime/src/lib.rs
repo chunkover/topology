@@ -8,4 +8,4 @@ mod scheduler;
 mod task_graph;
 
 pub use scheduler::{Scheduler, SchedulerError};
-pub use task_graph::{TaskGraph, TaskId, TaskGraphError};
+pub use task_graph::{TaskGraph, TaskGraphError, TaskId};
