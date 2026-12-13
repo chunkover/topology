@@ -11,6 +11,75 @@ impl TaskId {
     }
 }
 
+/// Opaque identifier for a resource accessed by a task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ResourceId(u64);
+
+impl ResourceId {
+    #[must_use]
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+
+    #[must_use]
+    pub const fn value(self) -> u64 {
+        self.0
+    }
+}
+
+/// The access a task declares for one resource.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccessMode {
+    Read,
+    Write,
+}
+
+/// Declared resource accesses for one task.
+///
+/// Read/read access is compatible. Any access involving a write conflicts.
+/// Declarations are a scheduling contract, not runtime memory protection.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct TaskAccess {
+    resources: BTreeMap<ResourceId, AccessMode>,
+}
+
+impl TaskAccess {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn read(mut self, resource: ResourceId) -> Self {
+        self.insert(resource, AccessMode::Read);
+        self
+    }
+
+    pub fn write(mut self, resource: ResourceId) -> Self {
+        self.insert(resource, AccessMode::Write);
+        self
+    }
+
+    pub fn insert(&mut self, resource: ResourceId, mode: AccessMode) {
+        self.resources
+            .entry(resource)
+            .and_modify(|existing| {
+                if mode == AccessMode::Write {
+                    *existing = AccessMode::Write;
+                }
+            })
+            .or_insert(mode);
+    }
+
+    #[must_use]
+    pub fn conflicts_with(&self, other: &Self) -> bool {
+        self.resources.iter().any(|(resource, mode)| {
+            other.resources.get(resource).is_some_and(|other_mode| {
+                *mode == AccessMode::Write || *other_mode == AccessMode::Write
+            })
+        })
+    }
+}
+
 /// Errors detected while constructing or validating a task graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskGraphError {
@@ -18,15 +87,15 @@ pub enum TaskGraphError {
     Cycle,
 }
 
-/// A deterministic directed acyclic task graph.
+/// A deterministic directed acyclic task graph with declared resource access.
 ///
 /// An edge from a task to a dependency means that dependency must complete
-/// before the task is eligible to run. This type only models dependencies;
-/// it does not execute tasks or imply that arbitrary game state is safe to
-/// access in parallel.
+/// before the task is eligible to run. Conflicting accesses are separated
+/// into different execution levels in stable task-ID order.
 #[derive(Debug, Default, Clone)]
 pub struct TaskGraph {
     dependencies: BTreeMap<TaskId, BTreeSet<TaskId>>,
+    accesses: BTreeMap<TaskId, TaskAccess>,
     next_id: usize,
 }
 
@@ -36,11 +105,20 @@ impl TaskGraph {
         Self::default()
     }
 
-    /// Adds a task with no dependencies and returns its stable graph-local ID.
+    /// Adds a task with no dependencies or declared resource accesses.
+    ///
+    /// An empty access set means the caller asserts that the task is
+    /// independent of all resources tracked by this graph.
     pub fn add_task(&mut self) -> TaskId {
+        self.add_task_with_access(TaskAccess::new())
+    }
+
+    /// Adds a task with an explicit resource access declaration.
+    pub fn add_task_with_access(&mut self, access: TaskAccess) -> TaskId {
         let id = TaskId(self.next_id);
         self.next_id += 1;
         self.dependencies.insert(id, BTreeSet::new());
+        self.accesses.insert(id, access);
         id
     }
 
@@ -66,9 +144,11 @@ impl TaskGraph {
         self.dependencies.keys().copied().collect()
     }
 
-    /// Returns deterministic execution waves. Every task in a wave has all
-    /// prerequisites in earlier waves; tasks in one wave are mutually
-    /// unconstrained by graph edges and may be run concurrently.
+    /// Returns deterministic execution waves.
+    ///
+    /// Every prerequisite is in an earlier wave, and no two tasks in one wave
+    /// have conflicting declared accesses. Conflicting ready tasks are deferred
+    /// to a later wave in stable task-ID order.
     pub fn execution_levels(&self) -> Result<Vec<Vec<TaskId>>, TaskGraphError> {
         let mut remaining: BTreeMap<TaskId, usize> = self
             .dependencies
@@ -91,12 +171,26 @@ impl TaskGraph {
         let mut completed_count = 0;
 
         while !ready.is_empty() {
-            let mut level = Vec::with_capacity(ready.len());
-            while let Some(task) = ready.pop_front() {
-                level.push(task);
+            let mut level = Vec::new();
+            let mut deferred = VecDeque::new();
+
+            while let Some(candidate) = ready.pop_front() {
+                let candidate_access = self.accesses.get(&candidate).expect("task access must exist");
+                let conflicts = level.iter().any(|selected| {
+                    candidate_access.conflicts_with(
+                        self.accesses.get(selected).expect("task access must exist"),
+                    )
+                });
+
+                if conflicts {
+                    deferred.push_back(candidate);
+                } else {
+                    level.push(candidate);
+                }
             }
 
-            let mut next_ready = VecDeque::new();
+            // At least one ready task can always be selected: a task does not
+            // conflict with itself, and the first ready task starts an empty wave.
             for completed in &level {
                 completed_count += 1;
                 if let Some(children) = dependents.get(completed) {
@@ -104,13 +198,17 @@ impl TaskGraph {
                         let count = remaining.get_mut(child).expect("dependent task must exist");
                         *count -= 1;
                         if *count == 0 {
-                            next_ready.push_back(*child);
+                            deferred.push_back(*child);
                         }
                     }
                 }
             }
+
+            let mut next: Vec<_> = deferred.into_iter().collect();
+            next.sort_unstable();
+            next.dedup();
             levels.push(level);
-            ready = next_ready;
+            ready = next.into();
         }
 
         if completed_count != self.dependencies.len() {
@@ -166,6 +264,38 @@ mod tests {
             graph.execution_levels().unwrap(),
             vec![vec![first, second], vec![third]]
         );
+    }
+
+    #[test]
+    fn read_read_accesses_can_share_a_level() {
+        let resource = ResourceId::new(7);
+        let mut graph = TaskGraph::new();
+        let first = graph.add_task_with_access(TaskAccess::new().read(resource));
+        let second = graph.add_task_with_access(TaskAccess::new().read(resource));
+
+        assert_eq!(graph.execution_levels().unwrap(), vec![vec![first, second]]);
+    }
+
+    #[test]
+    fn writes_conflict_with_reads_and_writes() {
+        let resource = ResourceId::new(7);
+        let mut graph = TaskGraph::new();
+        let reader = graph.add_task_with_access(TaskAccess::new().read(resource));
+        let writer = graph.add_task_with_access(TaskAccess::new().write(resource));
+        let second_writer = graph.add_task_with_access(TaskAccess::new().write(resource));
+
+        assert_eq!(
+            graph.execution_levels().unwrap(),
+            vec![vec![reader], vec![writer], vec![second_writer]]
+        );
+    }
+
+    #[test]
+    fn write_declaration_dominates_read_for_same_resource() {
+        let resource = ResourceId::new(7);
+        let access = TaskAccess::new().read(resource).write(resource);
+        let other = TaskAccess::new().read(resource);
+        assert!(access.conflicts_with(&other));
     }
 
     #[test]
