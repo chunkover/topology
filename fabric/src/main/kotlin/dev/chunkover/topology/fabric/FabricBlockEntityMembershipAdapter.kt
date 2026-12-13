@@ -23,17 +23,31 @@ internal object FabricBlockEntityMembershipAdapter {
         level: ServerLevel,
         chunk: LevelChunk,
         lifecycleEpoch: Long,
-    ): BlockEntityMembershipRevision {
+    ): BlockEntityMembershipRevision =
+        BlockEntityMembershipRevision(lifecycleEpoch, captureMembers(level, chunk))
+
+    fun matches(
+        level: ServerLevel,
+        chunk: LevelChunk,
+        revision: BlockEntityMembershipRevision,
+        currentLifecycleEpoch: Long?,
+    ): Boolean = revision.matches(currentLifecycleEpoch, captureMembers(level, chunk))
+
+    private fun captureMembers(
+        level: ServerLevel,
+        chunk: LevelChunk,
+    ): Map<BlockEntityPosition, BlockEntityMembershipValue> {
         check(level.server.isSameThread) {
             "Block-entity membership snapshots must be captured on the server thread"
         }
 
         val liveEntities = chunk.blockEntities
-        val members = LinkedHashMap<BlockEntityPosition, BlockEntityMembershipValue>()
+        val positions = chunk.blockEntitiesPos.toList()
+        val members = LinkedHashMap<BlockEntityPosition, BlockEntityMembershipValue>(positions.size)
 
         // ChunkAccess.getBlockEntitiesPos() is the union of live and pending
         // positions. Iterating it avoids silently omitting not-yet-promoted NBT.
-        for (position in chunk.blockEntitiesPos) {
+        for (position in positions) {
             val key = BlockEntityPosition(position.x, position.y, position.z)
             val live = liveEntities[position]
             val value = if (live != null) {
@@ -48,13 +62,11 @@ internal object FabricBlockEntityMembershipAdapter {
             }
         }
 
-        check(members.size == liveEntities.size + chunk.blockEntitiesPos.count { position ->
-            liveEntities[position] == null
-        }) {
+        check(members.size == positions.size) {
             "Block entity membership changed while its snapshot was being captured"
         }
 
-        return BlockEntityMembershipRevision(lifecycleEpoch, members)
+        return members
     }
 
     private class PendingBlockEntityNbtValue(
