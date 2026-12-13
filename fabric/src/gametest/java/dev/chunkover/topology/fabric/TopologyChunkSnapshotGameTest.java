@@ -7,6 +7,7 @@ import dev.chunkover.topology.loader.BlockEntityMembershipRevision;
 import net.fabricmc.fabric.api.gametest.v1.CustomTestMethodInvoker;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Block;
@@ -16,8 +17,9 @@ import net.minecraft.world.level.chunk.LevelChunk;
 /**
  * Exercises the real Fabric chunk adapter inside a running Minecraft server.
  *
- * This intentionally tests only block-state snapshot capture. It does not
- * imply Block Entity, fluid, entity, or other revision coverage.
+ * These tests exercise block-state capture and narrowly scoped Block Entity
+ * membership / persisted-NBT invalidation. They do not imply complete coverage
+ * of transient Block Entity state, fluids, entities, or other revision domains.
  */
 public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvoker {
     @GameTest
@@ -71,6 +73,29 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
                 helper.getLevel(), chunk, revision, 1L
             ),
             "removing a chest must invalidate the captured block-entity membership"
+        );
+        helper.succeed();
+    }
+
+    @GameTest
+    public void detectsPersistedBlockEntityDataChanges(GameTestHelper helper) {
+        BlockPos localChest = new BlockPos(4, 1, 4);
+        helper.setBlock(localChest, Blocks.CHEST);
+
+        BlockPos absoluteChest = helper.absolutePos(localChest);
+        LevelChunk chunk = helper.getLevel().getChunkAt(absoluteChest);
+        BlockEntityMembershipRevision revision =
+            FabricBlockEntityMembershipAdapter.INSTANCE.capture(helper.getLevel(), chunk, 7L);
+
+        BlockEntity blockEntity = chunk.getBlockEntity(absoluteChest);
+        helper.assertTrue(blockEntity != null, "chest fixture must have a live Block Entity");
+        blockEntity.setCustomName(Component.literal("Topology revision test"));
+
+        helper.assertTrue(
+            !FabricBlockEntityMembershipAdapter.INSTANCE.matches(
+                helper.getLevel(), chunk, revision, 7L
+            ),
+            "changing serialized Block Entity data must invalidate its captured revision"
         );
         helper.succeed();
     }
