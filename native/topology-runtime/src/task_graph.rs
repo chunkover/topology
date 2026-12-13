@@ -175,7 +175,10 @@ impl TaskGraph {
             let mut deferred = VecDeque::new();
 
             while let Some(candidate) = ready.pop_front() {
-                let candidate_access = self.accesses.get(&candidate).expect("task access must exist");
+                let candidate_access = self
+                    .accesses
+                    .get(&candidate)
+                    .expect("task access must exist");
                 let conflicts = level.iter().any(|selected| {
                     candidate_access.conflicts_with(
                         self.accesses.get(selected).expect("task access must exist"),
