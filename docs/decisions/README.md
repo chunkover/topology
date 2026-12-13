@@ -9,16 +9,14 @@ This directory records decisions that materially affect Topology's architecture.
 - **ADR-0003 — Parallel safety:** explicit ownership and dependency contracts; unknown and legacy callbacks remain serialized.
 - **ADR-0004 — SIMD policy:** scalar baseline, runtime feature detection, optional optimized kernels.
 - **ADR-0005 — Elixir deferred:** not in the initial in-process runtime.
+- **ADR-0006 — Heterogeneous compute:** SIMD as a first-class target, optional GPU compute for eligible batch kernels, and an explainable Adaptive Execution Planner. See ADR-0006-HETEROGENEOUS-COMPUTE.md.
 
 ## Open decisions
 
-- Initial Minecraft version and supported version policy.
-- Minimum Java version and FFM availability.
-- Initial mappings and loader integration approach.
-- First existing-loader compatibility target.
-- Region size and whether region ownership is the primary world execution model.
 - Native library packaging and platform support matrix.
-- Final native ABI result encoding and the reviewed unsafe/binding boundary (draft contract: `docs/interop/NATIVE-ABI.md`).
-- Public mod API and ABI stability policy.
+- Final public mod API and ABI stability policy.
+- Exact SIMD abstraction/dependency after scalar kernels and benchmark fixtures exist.
+- GPU API/backend selection after evaluating portable and native options against a real kernel.
+- First GPU-eligible Minecraft workload and its numeric determinism requirements.
 
 New records should state context, decision, alternatives, consequences, status, and date.
