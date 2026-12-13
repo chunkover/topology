@@ -4,7 +4,7 @@
 
 The project combines a Kotlin/Java JVM integration layer with a Rust native runtime. It is intended to grow into an independent modding platform with its own APIs and carefully scoped compatibility layers for existing ecosystems.
 
-> **Status:** early implementation stage. The Rust scheduler foundation and an experimental Java 25 FFM control bridge (runtime create/cancel/destroy) are implemented and tested in CI. Minecraft lifecycle hooks, game integration, compatibility layers, and performance claims are not ready; no compatibility or performance guarantees are made.
+> **Status:** early implementation stage. The Rust scheduler foundation and an experimental Java 25 FFM bridge (runtime, world, dimension, and chunk lifecycle) are implemented and tested in Linux CI. Minecraft lifecycle hooks, game integration, compatibility layers, and performance claims are not ready; no compatibility or performance guarantees are made.
 
 ## Documentation
 
@@ -39,4 +39,4 @@ The project combines a Kotlin/Java JVM integration layer with a Rust native runt
 
 ## Initial implementation boundary
 
-The multi-language workspace and scalar JVM/native control bridge are implemented. The current FFM bridge can create, cancel, and destroy Rust Scheduler runtimes; it does not yet forward world/dimension/chunk lifecycle events. It does **not** attempt to parallelize arbitrary Minecraft world mutation. Minecraft-version-specific hooks, mappings, loader integration, and compatibility targets must be selected and validated before invasive game integration begins.
+The multi-language workspace and scalar JVM/native lifecycle bridge are implemented. The current FFM bridge can create and manage Rust Scheduler runtimes, WorldContext, DimensionContext, and ChunkContext lifecycle scopes. It does **not** attempt to parallelize arbitrary Minecraft world mutation. Minecraft-version-specific hooks, mappings, loader integration, and compatibility targets must be selected and validated before invasive game integration begins.
