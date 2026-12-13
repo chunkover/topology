@@ -126,6 +126,7 @@ public class WorkloadExecutionCoordinator(
         context: C,
         isCurrent: (WorkloadCapture<S>) -> Boolean,
         publish: (R) -> Unit,
+        onFailure: (Throwable) -> Unit = {},
     ): WorkloadSubmission<R> {
         check(Thread.currentThread() === ownerThread) {
             "workload capture must run on the designated owner thread"
@@ -175,6 +176,8 @@ public class WorkloadExecutionCoordinator(
                             }
                         } catch (failure: Throwable) {
                             task.fail(failure)
+                            runCatching { onFailure(failure) }
+                                .onFailure(failure::addSuppressed)
                         } finally {
                             permits.release()
                         }
@@ -184,7 +187,22 @@ public class WorkloadExecutionCoordinator(
                     }
                 } catch (failure: Throwable) {
                     task.fail(failure)
-                    permits.release()
+                    if (closed.get()) {
+                        permits.release()
+                    } else {
+                        val failureCompletion = {
+                            try {
+                                if (!closed.get()) onFailure(failure)
+                            } catch (callbackFailure: Throwable) {
+                                failure.addSuppressed(callbackFailure)
+                            } finally {
+                                permits.release()
+                            }
+                        }
+                        check(completions.offer(failureCompletion)) {
+                            "completion queue capacity invariant violated"
+                        }
+                    }
                 }
             }
         } catch (_: RejectedExecutionException) {
