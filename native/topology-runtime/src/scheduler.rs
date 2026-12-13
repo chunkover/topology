@@ -127,7 +127,7 @@ impl Scheduler {
             worker_count,
             lifecycle: Lifecycle::default(),
             cancellation: CancellationToken::new(),
-            metrics: Arc::new(SchedulerMetrics::default()),
+            metrics: Arc::new(SchedulerMetrics::new(worker_count.get())),
             trace: Arc::new(SchedulerTrace::new(4096)),
         })
     }
@@ -198,6 +198,12 @@ impl Scheduler {
     #[must_use]
     pub fn metrics(&self) -> crate::metrics::SchedulerMetricsSnapshot {
         self.metrics.snapshot()
+    }
+
+    /// Returns per-worker task counts and execution-time aggregates.
+    #[must_use]
+    pub fn worker_metrics(&self) -> Vec<crate::metrics::WorkerMetricsSnapshot> {
+        self.metrics.worker_snapshots()
     }
 
     /// Returns the retained scheduler event history (at most 4096 events).
