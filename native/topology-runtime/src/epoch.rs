@@ -71,7 +71,11 @@ impl EpochDomain {
         if !Arc::ptr_eq(&self.state, &token.state) {
             return Ok(None);
         }
-        let current = self.state.generation.lock().map_err(|_| EpochError::Poisoned)?;
+        let current = self
+            .state
+            .generation
+            .lock()
+            .map_err(|_| EpochError::Poisoned)?;
         if *current != token.generation {
             return Ok(None);
         }
@@ -140,7 +144,12 @@ mod tests {
         let token = domain.snapshot().unwrap();
         domain.advance().unwrap();
         let mut committed = false;
-        assert_eq!(domain.commit_if_current(&token, || committed = true).unwrap(), None);
+        assert_eq!(
+            domain
+                .commit_if_current(&token, || committed = true)
+                .unwrap(),
+            None
+        );
         assert!(!committed);
     }
 
@@ -157,7 +166,12 @@ mod tests {
         let second = EpochDomain::new();
         let token = first.snapshot().unwrap();
         let mut committed = false;
-        assert_eq!(second.commit_if_current(&token, || committed = true).unwrap(), None);
+        assert_eq!(
+            second
+                .commit_if_current(&token, || committed = true)
+                .unwrap(),
+            None
+        );
         assert!(!committed);
     }
 }
