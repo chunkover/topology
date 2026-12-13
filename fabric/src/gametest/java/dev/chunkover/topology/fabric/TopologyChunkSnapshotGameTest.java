@@ -45,6 +45,33 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
         helper.succeed();
     }
 
+    @GameTest
+    public void detectsRealBlockEntityMembershipChanges(GameTestHelper helper) {
+        BlockPos localChest = new BlockPos(2, 1, 2);
+        helper.setBlock(localChest, Blocks.CHEST);
+
+        BlockPos absoluteChest = helper.absolutePos(localChest);
+        LevelChunk chunk = helper.getLevel().getChunkAt(absoluteChest);
+        BlockEntityMembershipRevision revision =
+            FabricBlockEntityMembershipAdapter.INSTANCE.capture(helper.getLevel(), chunk, 1L);
+
+        helper.assertTrue(
+            FabricBlockEntityMembershipAdapter.INSTANCE.matches(
+                helper.getLevel(), chunk, revision, 1L
+            ),
+            "unchanged chest membership must match its captured revision"
+        );
+
+        helper.setBlock(localChest, Blocks.AIR);
+        helper.assertTrue(
+            !FabricBlockEntityMembershipAdapter.INSTANCE.matches(
+                helper.getLevel(), chunk, revision, 1L
+            ),
+            "removing a chest must invalidate the captured block-entity membership"
+        );
+        helper.succeed();
+    }
+
     @Override
     public void invokeTestMethod(GameTestHelper helper, Method method) throws ReflectiveOperationException {
         method.invoke(this, helper);
