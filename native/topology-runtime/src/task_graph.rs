@@ -280,6 +280,15 @@ mod tests {
     }
 
     #[test]
+    fn writes_to_disjoint_resources_can_share_a_level() {
+        let mut graph = TaskGraph::new();
+        let first = graph.add_task_with_access(TaskAccess::new().write(ResourceId::new(1)));
+        let second = graph.add_task_with_access(TaskAccess::new().write(ResourceId::new(2)));
+
+        assert_eq!(graph.execution_levels().unwrap(), vec![vec![first, second]]);
+    }
+
+    #[test]
     fn writes_conflict_with_reads_and_writes() {
         let resource = ResourceId::new(7);
         let mut graph = TaskGraph::new();
