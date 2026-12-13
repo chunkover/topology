@@ -12,39 +12,72 @@ class OwnerThreadCommitProtocolTest {
         val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
         val revision = ChunkSnapshotRevision(3, intArrayOf(1, 2, 3))
         var committed = 0
+        var generationReads = 0
 
         val result = protocol.commitIfCurrent(
             revision = revision,
-            currentGeneration = 3,
+            currentGeneration = { generationReads++; 3 },
             currentBlockStateIds = { intArrayOf(1, 2, 3) },
             operation = { committed++ },
         )
 
         assertEquals(OwnerThreadCommitResult.COMMITTED, result)
         assertEquals(1, committed)
+        assertEquals(2, generationReads, "generation must bracket the snapshot read")
     }
 
     @Test
-    fun skipsOperationWhenGenerationOrSnapshotIsStale() {
+    fun skipsSnapshotReadWhenGenerationIsAlreadyStale() {
         val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
         val revision = ChunkSnapshotRevision(3, intArrayOf(1, 2, 3))
         var snapshotReads = 0
         var commits = 0
 
-        val unloaded = protocol.commitIfCurrent(
-            revision, null,
+        val result = protocol.commitIfCurrent(
+            revision = revision,
+            currentGeneration = { null },
             currentBlockStateIds = { snapshotReads++; intArrayOf(1, 2, 3) },
             operation = { commits++ },
         )
-        val changed = protocol.commitIfCurrent(
-            revision, 3,
-            currentBlockStateIds = { snapshotReads++; intArrayOf(1, 2, 4) },
+
+        assertEquals(OwnerThreadCommitResult.STALE, result)
+        assertEquals(0, snapshotReads)
+        assertEquals(0, commits)
+    }
+
+    @Test
+    fun rejectsGenerationChangeAcrossSnapshotRead() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val revision = ChunkSnapshotRevision(3, intArrayOf(1, 2, 3))
+        var generationReads = 0
+        var commits = 0
+
+        val result = protocol.commitIfCurrent(
+            revision = revision,
+            currentGeneration = { if (generationReads++ == 0) 3 else 4 },
+            currentBlockStateIds = { intArrayOf(1, 2, 3) },
             operation = { commits++ },
         )
 
-        assertEquals(OwnerThreadCommitResult.STALE, unloaded)
-        assertEquals(OwnerThreadCommitResult.STALE, changed)
-        assertEquals(1, snapshotReads, "generation mismatch must avoid an unnecessary snapshot read")
+        assertEquals(OwnerThreadCommitResult.STALE, result)
+        assertEquals(2, generationReads)
+        assertEquals(0, commits)
+    }
+
+    @Test
+    fun rejectsChangedSnapshot() {
+        val protocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val revision = ChunkSnapshotRevision(3, intArrayOf(1, 2, 3))
+        var commits = 0
+
+        val result = protocol.commitIfCurrent(
+            revision,
+            currentGeneration = { 3 },
+            currentBlockStateIds = { intArrayOf(1, 2, 4) },
+            operation = { commits++ },
+        )
+
+        assertEquals(OwnerThreadCommitResult.STALE, result)
         assertEquals(0, commits)
     }
 
@@ -59,7 +92,8 @@ class OwnerThreadCommitProtocolTest {
             failure.set(
                 runCatching {
                     protocol.commitIfCurrent(
-                        revision, 1,
+                        revision,
+                        currentGeneration = { 1 },
                         currentBlockStateIds = { intArrayOf(7) },
                         operation = {},
                     )
@@ -81,7 +115,8 @@ class OwnerThreadCommitProtocolTest {
 
         assertFailsWith<IllegalStateException> {
             protocol.commitIfCurrent(
-                revision, 1,
+                revision,
+                currentGeneration = { 1 },
                 currentBlockStateIds = { intArrayOf(7) },
                 operation = { error("commit failed") },
             )
