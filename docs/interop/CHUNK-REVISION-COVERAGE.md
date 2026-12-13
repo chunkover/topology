@@ -78,3 +78,10 @@ The 26.4 persistence API uses `ValueOutput` / `ValueInput` rather than exposing 
 Update synchronization is a separate contract. Implementations may customize `getUpdateTag` / update-packet behavior, and those payloads are not guaranteed to be a canonical or complete representation of all state read by a workload. The `setChanged()` hook marks persistence dirty state but is not a universal write barrier: direct field writes, external mutable objects, and MOD paths that omit the call remain possible.
 
 **Decision:** Topology will not invoke generic BlockEntity save/update serialization as part of revision capture. No `PERSISTED_BLOCK_ENTITY_DATA` or `BLOCK_ENTITIES` coverage is introduced by this audit. A future workload may define a dedicated serializer only after its concrete BlockEntity types, registry context, side-effect behavior, persisted-field completeness, and update/mutation paths have been audited and tested. That scoped serializer must not be generalized to arbitrary MOD BlockEntities.
+
+
+## Cross-component invalidation regression tests
+
+`BlockEntityRevisionInvalidationTest` exercises the lifecycle epoch tracker together with membership revisions. It verifies that an observed `setChanged()` notification invalidates a previously captured membership token even when the live object identity is unchanged; replacement and unload/reload also invalidate the old token. A separate negative test mutates a field on the same live object without issuing a dirty mark and confirms that identity-only membership comparison still accepts the old token. This is an intentional regression test for the known blind spot, not evidence that arbitrary internal state is safe to read concurrently.
+
+These are JVM-level contract tests. They do not instantiate Minecraft's vanilla BlockEntity implementations or execute third-party MOD persistence hooks; those runtime fixtures remain outstanding.
