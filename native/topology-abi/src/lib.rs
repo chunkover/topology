@@ -1,21 +1,33 @@
-//! Scalar-only C ABI for the Topology native runtime.
+//! Narrow C ABI for Topology runtime control and bounded chunk computation.
 //!
-//! This crate is the deliberately isolated native-symbol boundary. It accepts
-//! and returns only fixed-width integers; no pointers, strings, Rust layouts,
-//! callbacks, or borrowed memory cross the boundary. The workspace's
-//! unsafe-code prohibition remains enabled for the runtime crate.
+//! Raw pointers are accepted only by this isolated crate. The core runtime
+//! owns copied Rust data and never retains caller memory after a downcall.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::{mem, ptr, slice};
 
-use topology_runtime::{RuntimeHandle, RuntimeHostError, process_runtime_host};
+use topology_runtime::{
+    ChunkSnapshot, MAX_SNAPSHOT_CELLS, RuntimeHandle, RuntimeHostError, process_runtime_host,
+};
 
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 pub const STATUS_OK: i32 = 0;
 pub const STATUS_INVALID_ARGUMENT: i32 = 1;
 pub const STATUS_UNKNOWN_HANDLE: i32 = 2;
 pub const STATUS_INTERNAL: i32 = 3;
 
 const HANDLE_MASK: u64 = 0x00ff_ffff_ffff_ffff;
+
+/// Stable C layout: 16 bytes, no Rust enum/bool/usize fields.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TopologyColumnSummary {
+    pub x: u16,
+    pub z: u16,
+    pub top_y: i32,
+    pub has_top: u32,
+    pub non_air_blocks: u32,
+}
 
 fn status_for_error(error: RuntimeHostError) -> i32 {
     match error {
@@ -46,14 +58,9 @@ fn valid_child_handle(raw: u64) -> bool {
     raw != 0 && raw <= HANDLE_MASK
 }
 
-/// Returns the ABI version supported by this library.
 #[unsafe(no_mangle)]
-pub extern "C" fn topology_abi_version() -> u32 {
-    ABI_VERSION
-}
+pub extern "C" fn topology_abi_version() -> u32 { ABI_VERSION }
 
-/// Creates a runtime. The high byte is a status code; the low 56 bits contain
-/// a non-zero handle on success.
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_runtime_create(worker_count: u32) -> u64 {
     match catch_unwind(AssertUnwindSafe(|| {
@@ -71,7 +78,6 @@ pub extern "C" fn topology_runtime_create(worker_count: u32) -> u64 {
     }
 }
 
-/// Creates an opaque world lifecycle scope within a runtime.
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_world_create(runtime: u64) -> u64 {
     match catch_unwind(AssertUnwindSafe(|| {
@@ -89,7 +95,6 @@ pub extern "C" fn topology_world_create(runtime: u64) -> u64 {
     }
 }
 
-/// Creates a dimension owned by the supplied world.
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_dimension_create(runtime: u64, world: u64) -> u64 {
     match catch_unwind(AssertUnwindSafe(|| {
@@ -97,129 +102,142 @@ pub extern "C" fn topology_dimension_create(runtime: u64, world: u64) -> u64 {
             Ok(runtime) => runtime,
             Err(status) => return encode_handle(status, 0),
         };
-        if !valid_child_handle(world) {
-            return encode_handle(STATUS_INVALID_ARGUMENT, 0);
-        }
-        process_runtime_host()
-            .create_dimension(runtime, world)
-            .map_or_else(
-                |error| encode_handle(status_for_error(error), 0),
-                |handle| encode_handle(STATUS_OK, handle),
-            )
+        if !valid_child_handle(world) { return encode_handle(STATUS_INVALID_ARGUMENT, 0); }
+        process_runtime_host().create_dimension(runtime, world).map_or_else(
+            |error| encode_handle(status_for_error(error), 0),
+            |handle| encode_handle(STATUS_OK, handle),
+        )
     })) {
         Ok(result) => result,
         Err(_) => encode_handle(STATUS_INTERNAL, 0),
     }
 }
 
-/// Registers a chunk in a dimension using signed chunk coordinates.
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_chunk_load(runtime: u64, dimension: u64, x: i32, z: i32) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
-        let runtime = match decode_runtime(runtime) {
-            Ok(runtime) => runtime,
-            Err(status) => return status,
-        };
-        if !valid_child_handle(dimension) {
-            return STATUS_INVALID_ARGUMENT;
-        }
-        process_runtime_host()
-            .load_chunk(runtime, dimension, x, z)
-            .map_or_else(status_for_error, |_| STATUS_OK)
-    })) {
-        Ok(status) => status,
-        Err(_) => STATUS_INTERNAL,
-    }
+        let runtime = match decode_runtime(runtime) { Ok(v) => v, Err(s) => return s };
+        if !valid_child_handle(dimension) { return STATUS_INVALID_ARGUMENT; }
+        process_runtime_host().load_chunk(runtime, dimension, x, z).map_or_else(status_for_error, |_| STATUS_OK)
+    })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
 }
 
-/// Unregisters a chunk and invalidates its lifecycle scope.
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_chunk_unload(runtime: u64, dimension: u64, x: i32, z: i32) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
-        let runtime = match decode_runtime(runtime) {
-            Ok(runtime) => runtime,
-            Err(status) => return status,
-        };
-        if !valid_child_handle(dimension) {
-            return STATUS_INVALID_ARGUMENT;
-        }
-        process_runtime_host()
-            .unload_chunk(runtime, dimension, x, z)
-            .map_or_else(status_for_error, |_| STATUS_OK)
-    })) {
-        Ok(status) => status,
-        Err(_) => STATUS_INTERNAL,
-    }
+        let runtime = match decode_runtime(runtime) { Ok(v) => v, Err(s) => return s };
+        if !valid_child_handle(dimension) { return STATUS_INVALID_ARGUMENT; }
+        process_runtime_host().unload_chunk(runtime, dimension, x, z).map_or_else(status_for_error, |_| STATUS_OK)
+    })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
 }
 
-/// Destroys a dimension after invalidating its chunks.
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_dimension_destroy(runtime: u64, world: u64, dimension: u64) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
-        let runtime = match decode_runtime(runtime) {
-            Ok(runtime) => runtime,
-            Err(status) => return status,
-        };
-        if !valid_child_handle(world) || !valid_child_handle(dimension) {
-            return STATUS_INVALID_ARGUMENT;
-        }
-        process_runtime_host()
-            .destroy_dimension(runtime, world, dimension)
-            .map_or_else(status_for_error, |_| STATUS_OK)
-    })) {
-        Ok(status) => status,
-        Err(_) => STATUS_INTERNAL,
-    }
+        let runtime = match decode_runtime(runtime) { Ok(v) => v, Err(s) => return s };
+        if !valid_child_handle(world) || !valid_child_handle(dimension) { return STATUS_INVALID_ARGUMENT; }
+        process_runtime_host().destroy_dimension(runtime, world, dimension).map_or_else(status_for_error, |_| STATUS_OK)
+    })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
 }
 
-/// Destroys a world and all child dimensions/chunks.
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_world_destroy(runtime: u64, world: u64) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
-        let runtime = match decode_runtime(runtime) {
-            Ok(runtime) => runtime,
-            Err(status) => return status,
-        };
-        if !valid_child_handle(world) {
-            return STATUS_INVALID_ARGUMENT;
-        }
-        process_runtime_host()
-            .destroy_world(runtime, world)
-            .map_or_else(status_for_error, |_| STATUS_OK)
-    })) {
-        Ok(status) => status,
-        Err(_) => STATUS_INTERNAL,
-    }
+        let runtime = match decode_runtime(runtime) { Ok(v) => v, Err(s) => return s };
+        if !valid_child_handle(world) { return STATUS_INVALID_ARGUMENT; }
+        process_runtime_host().destroy_world(runtime, world).map_or_else(status_for_error, |_| STATUS_OK)
+    })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
 }
 
-/// Requests cooperative cancellation for a runtime.
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_runtime_cancel(handle: u64) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
-        let handle = match decode_runtime(handle) {
-            Ok(handle) => handle,
-            Err(status) => return status,
-        };
-        process_runtime_host()
-            .cancel(handle)
-            .map_or_else(status_for_error, |_| STATUS_OK)
-    })) {
-        Ok(status) => status,
-        Err(_) => STATUS_INTERNAL,
-    }
+        let handle = match decode_runtime(handle) { Ok(v) => v, Err(s) => return s };
+        process_runtime_host().cancel(handle).map_or_else(status_for_error, |_| STATUS_OK)
+    })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
 }
 
-/// Removes and shuts down a runtime. This may wait for accepted work to drain.
 #[unsafe(no_mangle)]
 pub extern "C" fn topology_runtime_destroy(handle: u64) -> i32 {
     match catch_unwind(AssertUnwindSafe(|| {
-        let handle = match decode_runtime(handle) {
-            Ok(handle) => handle,
-            Err(status) => return status,
+        let handle = match decode_runtime(handle) { Ok(v) => v, Err(s) => return s };
+        process_runtime_host().destroy(handle).map_or_else(status_for_error, |_| STATUS_OK)
+    })) { Ok(status) => status, Err(_) => STATUS_INTERNAL }
+}
+
+/// Copies a bounded dense block-state snapshot, computes column summaries, and
+/// writes fixed-layout records to caller-owned output memory.
+///
+/// Pointers must be non-null, correctly aligned, valid for their declared
+/// lengths, mutually non-overlapping, and remain exclusively accessible for
+/// this synchronous call. No pointer is retained after return.
+#[unsafe(no_mangle)]
+pub extern "C" fn topology_chunk_summarize(
+    block_state_ids: *const u32,
+    block_count: u32,
+    width: u32,
+    depth: u32,
+    height: u32,
+    min_y: i32,
+    output: *mut TopologyColumnSummary,
+    output_capacity: u32,
+) -> i32 {
+    match catch_unwind(AssertUnwindSafe(|| {
+        if block_state_ids.is_null() || output.is_null() || width == 0 || depth == 0 || height == 0 {
+            return STATUS_INVALID_ARGUMENT;
+        }
+        let expected = match (width as usize).checked_mul(depth as usize)
+            .and_then(|area| area.checked_mul(height as usize)) {
+            Some(count) if count <= MAX_SNAPSHOT_CELLS => count,
+            _ => return STATUS_INVALID_ARGUMENT,
         };
-        process_runtime_host()
-            .destroy(handle)
-            .map_or_else(status_for_error, |_| STATUS_OK)
+        let columns = match (width as usize).checked_mul(depth as usize) {
+            Some(count) if count <= u32::MAX as usize => count,
+            _ => return STATUS_INVALID_ARGUMENT,
+        };
+        if block_count as usize != expected || output_capacity as usize < columns {
+            return STATUS_INVALID_ARGUMENT;
+        }
+        if (block_state_ids as usize) % mem::align_of::<u32>() != 0
+            || (output as usize) % mem::align_of::<TopologyColumnSummary>() != 0 {
+            return STATUS_INVALID_ARGUMENT;
+        }
+        let input_bytes = match expected.checked_mul(mem::size_of::<u32>()) {
+            Some(bytes) => bytes,
+            None => return STATUS_INVALID_ARGUMENT,
+        };
+        let output_bytes = match columns.checked_mul(mem::size_of::<TopologyColumnSummary>()) {
+            Some(bytes) => bytes,
+            None => return STATUS_INVALID_ARGUMENT,
+        };
+        let input_start = block_state_ids as usize;
+        let output_start = output as usize;
+        let input_end = match input_start.checked_add(input_bytes) { Some(v) => v, None => return STATUS_INVALID_ARGUMENT };
+        let output_end = match output_start.checked_add(output_bytes) { Some(v) => v, None => return STATUS_INVALID_ARGUMENT };
+        if input_start < output_end && output_start < input_end {
+            return STATUS_INVALID_ARGUMENT;
+        }
+
+        // SAFETY: caller contract plus null/alignment/length/overlap validation
+        // above. The input is copied immediately; no borrowed slice escapes.
+        let copied = unsafe { slice::from_raw_parts(block_state_ids, expected) }.to_vec();
+        let snapshot = match ChunkSnapshot::new(width as u16, depth as u16, min_y, height as u16, copied) {
+            Ok(snapshot) => snapshot,
+            Err(_) => return STATUS_INVALID_ARGUMENT,
+        };
+        let summaries = topology_runtime::summarize_chunk_columns(&snapshot);
+        let records: Vec<_> = summaries.into_iter().map(|summary| TopologyColumnSummary {
+            x: summary.x,
+            z: summary.z,
+            top_y: summary.top_non_air_y.unwrap_or(0),
+            has_top: u32::from(summary.top_non_air_y.is_some()),
+            non_air_blocks: summary.non_air_blocks,
+        }).collect();
+
+        // SAFETY: output is aligned, non-null, non-overlapping and has room for
+        // every record. The caller keeps the destination exclusively writable.
+        unsafe { ptr::copy_nonoverlapping(records.as_ptr(), output, records.len()) };
+        STATUS_OK
     })) {
         Ok(status) => status,
         Err(_) => STATUS_INTERNAL,
@@ -233,26 +251,18 @@ mod tests {
     #[test]
     fn exposes_version_and_round_trips_world_dimension_and_chunk_lifecycle() {
         assert_eq!(topology_abi_version(), ABI_VERSION);
-
         let created = topology_runtime_create(1);
         assert_eq!((created >> 56) as i32, STATUS_OK);
         let runtime = created & HANDLE_MASK;
-        assert_ne!(runtime, 0);
-
         let world_result = topology_world_create(runtime);
         assert_eq!((world_result >> 56) as i32, STATUS_OK);
         let world = world_result & HANDLE_MASK;
-
         let dimension_result = topology_dimension_create(runtime, world);
         assert_eq!((dimension_result >> 56) as i32, STATUS_OK);
         let dimension = dimension_result & HANDLE_MASK;
-
         assert_eq!(topology_chunk_load(runtime, dimension, -3, 9), STATUS_OK);
         assert_eq!(topology_chunk_unload(runtime, dimension, -3, 9), STATUS_OK);
-        assert_eq!(
-            topology_dimension_destroy(runtime, world, dimension),
-            STATUS_OK
-        );
+        assert_eq!(topology_dimension_destroy(runtime, world, dimension), STATUS_OK);
         assert_eq!(topology_world_destroy(runtime, world), STATUS_OK);
         assert_eq!(topology_runtime_cancel(runtime), STATUS_OK);
         assert_eq!(topology_runtime_destroy(runtime), STATUS_OK);
@@ -270,10 +280,7 @@ mod tests {
     fn rejects_invalid_handles() {
         assert_eq!(topology_runtime_cancel(0), STATUS_INVALID_ARGUMENT);
         assert_eq!(topology_runtime_destroy(0), STATUS_INVALID_ARGUMENT);
-        assert_eq!(
-            topology_runtime_cancel(0x0100_0000_0000_0000),
-            STATUS_INVALID_ARGUMENT
-        );
+        assert_eq!(topology_runtime_cancel(0x0100_0000_0000_0000), STATUS_INVALID_ARGUMENT);
     }
 
     #[test]
@@ -283,10 +290,25 @@ mod tests {
         let dimension = topology_dimension_create(runtime, world) & HANDLE_MASK;
         assert_eq!(topology_chunk_load(runtime, dimension, 0, 0), STATUS_OK);
         assert_eq!(topology_world_destroy(runtime, world), STATUS_OK);
-        assert_eq!(
-            topology_chunk_unload(runtime, dimension, 0, 0),
-            STATUS_UNKNOWN_HANDLE
-        );
+        assert_eq!(topology_chunk_unload(runtime, dimension, 0, 0), STATUS_UNKNOWN_HANDLE);
         assert_eq!(topology_runtime_destroy(runtime), STATUS_OK);
+    }
+
+    #[test]
+    fn summarizes_snapshot_into_c_layout_records() {
+        let input = [1_u32, 0, 0, 2, 3, 0]; // width=2, depth=1, height=3
+        let mut output = [TopologyColumnSummary { x: 99, z: 99, top_y: 99, has_top: 99, non_air_blocks: 99 }; 2];
+        assert_eq!(topology_chunk_summarize(input.as_ptr(), 6, 2, 1, 3, -4, output.as_mut_ptr(), 2), STATUS_OK);
+        assert_eq!(output[0], TopologyColumnSummary { x: 0, z: 0, top_y: -2, has_top: 1, non_air_blocks: 2 });
+        assert_eq!(output[1], TopologyColumnSummary { x: 1, z: 0, top_y: -3, has_top: 1, non_air_blocks: 1 });
+    }
+
+    #[test]
+    fn rejects_bad_snapshot_lengths_and_overlapping_buffers() {
+        let mut buffer = [0_u32; 16];
+        assert_eq!(topology_chunk_summarize(buffer.as_ptr(), 3, 2, 1, 2, 0, buffer.as_mut_ptr().cast(), 2), STATUS_INVALID_ARGUMENT);
+        let mut output = [TopologyColumnSummary { x: 0, z: 0, top_y: 0, has_top: 0, non_air_blocks: 0 }; 2];
+        assert_eq!(topology_chunk_summarize(buffer.as_ptr(), 3, 2, 1, 2, 0, output.as_mut_ptr(), 2), STATUS_INVALID_ARGUMENT);
+        assert_eq!(topology_chunk_summarize(buffer.as_ptr(), 4, 2, 1, 2, 0, output.as_mut_ptr(), 1), STATUS_INVALID_ARGUMENT);
     }
 }
