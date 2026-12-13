@@ -4,6 +4,17 @@ import com.mojang.brigadier.Command
 import dev.chunkover.topology.loader.BlockEntityLifecycleEpochTracker
 import dev.chunkover.topology.loader.BlockEntityMembershipRevision
 import dev.chunkover.topology.loader.ChunkSnapshotRevision
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import dev.chunkover.topology.loader.ChunkRevisionComponent
+import dev.chunkover.topology.loader.WorkloadSubmission
+import dev.chunkover.topology.loader.WorkloadSnapshotProvider
+import dev.chunkover.topology.loader.WorkloadExecutionCoordinator
+import dev.chunkover.topology.loader.WorkloadDescriptor
+import dev.chunkover.topology.loader.WorkloadDeterminism
+import dev.chunkover.topology.loader.WorkloadDefinition
+import dev.chunkover.topology.loader.WorkloadComputer
+import dev.chunkover.topology.loader.WorkloadCapture
+import dev.chunkover.topology.loader.CompositeChunkRevision
 import dev.chunkover.topology.loader.NativeFfmRuntimeControl
 import dev.chunkover.topology.loader.OwnerThreadCommitProtocol
 import dev.chunkover.topology.loader.OwnerThreadCommitResult
@@ -24,12 +35,7 @@ import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.chunk.LevelChunk
 import java.nio.file.Path
 import java.util.IdentityHashMap
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ThreadFactory
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.logging.Level
@@ -51,6 +57,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         ServerBlockEntityEvents.BLOCK_ENTITY_UNLOAD.register(::onBlockEntityUnload)
         ServerChunkEvents.CHUNK_UNLOAD.register(::onChunkUnload)
         ServerLifecycleEvents.SERVER_STOPPED.register(::onServerStopped)
+        ServerTickEvents.END_SERVER_TICK.register(::onServerTick)
         CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
             dispatcher.register(
                 Commands.literal("topology")
@@ -72,59 +79,35 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         val dimension = dimensionId(level)
                         val chunkX = chunk.pos.x
                         val chunkZ = chunk.pos.z
-                        val generation = state.chunkGeneration(dimension, chunkX, chunkZ)
-                        if (generation == null) {
-                            context.source.sendFailure(Component.literal("Topology has not registered this chunk's current lifecycle"))
+                        val submission = try {
+                            state.submitChunkSummary(level, chunk, dimension) { summaries ->
+                                val nonAirBlocks = summaries.sumOf { it.nonAirBlocks }
+                                val highestBlockY = summaries.mapNotNull { it.topNonAirY }.maxOrNull()
+                                val highestText = highestBlockY?.toString() ?: "none"
+                                context.source.sendSuccess(
+                                    { Component.literal("Topology asynchronously processed chunk " + chunk.pos + ": " + nonAirBlocks + " non-air blocks; highest Y=" + highestText) },
+                                    false,
+                                )
+                            }
+                        } catch (failure: Throwable) {
+                            LOGGER.log(Level.WARNING, "Unable to capture or submit Topology chunk workload", failure)
+                            context.source.sendFailure(Component.literal("Topology could not submit the chunk workload"))
                             return@executes 0
                         }
-                        val minY = level.minY
-                        val height = level.height
-                        val snapshot = FabricChunkSnapshotAdapter.capture(level, chunk)
-                        // The captured array is now owned by the revision token and is
-                        // never mutated after submission.
-                        val revision = ChunkSnapshotRevision(generation, snapshot)
-                        val future = try {
-                            state.submitChunkSummary(
-                                dimension, chunkX, chunkZ, snapshot, minY, height,
-                            )
-                        } catch (rejected: java.util.concurrent.RejectedExecutionException) {
-                            context.source.sendFailure(Component.literal("Topology compute queue is full; try again shortly"))
-                            return@executes 0
-                        }
-                        future.whenComplete { summaries, failure ->
-                            runCatching {
-                                context.source.server.execute {
-                                    if (failure != null) {
-                                        LOGGER.log(Level.WARNING, "Topology chunk compute failed", failure)
-                                        context.source.sendFailure(Component.literal("Topology chunk computation failed"))
-                                    } else {
-                                        runCatching {
-                                            state.commitProtocol.commitIfCurrent(
-                                                revision = revision,
-                                                currentGeneration = { state.chunkGeneration(dimension, chunkX, chunkZ) },
-                                                currentBlockStateIds = { FabricChunkSnapshotAdapter.capture(level, chunk) },
-                                            ) {
-                                                val nonAirBlocks = summaries.sumOf { it.nonAirBlocks }
-                                                val highestBlockY = summaries.mapNotNull { it.topNonAirY }.maxOrNull()
-                                                val highestText = highestBlockY?.toString() ?: "none"
-                                                context.source.sendSuccess(
-                                                    { Component.literal("Topology asynchronously processed chunk " + chunk.pos + ": " + nonAirBlocks + " non-air blocks; highest Y=" + highestText) },
-                                                    false,
-                                                )
-                                            }
-                                        }.onSuccess { result ->
-                                            if (result == OwnerThreadCommitResult.STALE) {
-                                                context.source.sendFailure(
-                                                    Component.literal("Topology discarded a stale result because the chunk was unloaded, reloaded, or its block states changed"),
-                                                )
-                                            }
-                                        }.onFailure {
-                                            LOGGER.log(Level.WARNING, "Unable to validate or publish Topology chunk result", it)
-                                            context.source.sendFailure(Component.literal("Topology could not safely publish the chunk result"))
-                                        }
-                                    }
-                                }
-                            }.onFailure { LOGGER.log(Level.FINE, "Unable to publish completed chunk summary", it) }
+                        when (submission) {
+                            is WorkloadSubmission.Accepted -> Unit
+                            is WorkloadSubmission.Ineligible -> {
+                                context.source.sendFailure(Component.literal("Topology rejected the workload because its snapshot revision is incomplete"))
+                                return@executes 0
+                            }
+                            WorkloadSubmission.SATURATED -> {
+                                context.source.sendFailure(Component.literal("Topology workload queue is full; try again shortly"))
+                                return@executes 0
+                            }
+                            WorkloadSubmission.CLOSED -> {
+                                context.source.sendFailure(Component.literal("Topology workload runtime is shutting down"))
+                                return@executes 0
+                            }
                         }
                         context.source.sendSuccess(
                             { Component.literal("Topology queued chunk " + chunk.pos + " for native parallel computation") },
@@ -213,6 +196,12 @@ public class TopologyFabricEntrypoint : ModInitializer {
         )
     }
 
+    private fun onServerTick(server: MinecraftServer) {
+        val state = synchronized(states) { states[server] } ?: return
+        runCatching { state.drainWorkloadCompletions() }
+            .onFailure { LOGGER.log(Level.WARNING, "Failed to drain Topology workload completions", it) }
+    }
+
     private fun onServerStopped(server: MinecraftServer) {
         synchronized(blockEntityEpochTrackers) {
             blockEntityEpochTrackers.remove(server)?.clear()
@@ -295,28 +284,18 @@ public class TopologyFabricEntrypoint : ModInitializer {
     private class ServerState(
         val lifecycle: RuntimeLifecycle,
         val compute: NativeFfmRuntimeControl,
-        workerCount: Int,
+        private val workerCount: Int,
         val blockEntityLifecycleEpochs: BlockEntityLifecycleEpochTracker,
         val levels: MutableMap<String, MutableSet<Pair<Int, Int>>> = linkedMapOf(),
     ) : AutoCloseable {
         private val generations = ConcurrentHashMap<Triple<String, Int, Int>, Long>()
         private val generationSequence = AtomicLong()
-        // ServerState is created by the Fabric lifecycle callback on the
-        // Minecraft server thread; all commit-gate calls are marshalled there.
         val commitProtocol = OwnerThreadCommitProtocol(Thread.currentThread())
         private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
-        private val threadIds = AtomicInteger()
-        private val bridgeThreads = minOf(workerCount, 4).coerceAtLeast(1)
-        private val executor = ThreadPoolExecutor(
-            bridgeThreads,
-            bridgeThreads,
-            0L,
-            TimeUnit.MILLISECONDS,
-            ArrayBlockingQueue(16),
-            ThreadFactory { task ->
-                Thread(task, "topology-ffm-${threadIds.incrementAndGet()}").apply { isDaemon = true }
-            },
-            ThreadPoolExecutor.AbortPolicy(),
+        private val workloadCoordinator = WorkloadExecutionCoordinator(
+            ownerThread = Thread.currentThread(),
+            workerCount = Math.min(workerCount, 4).coerceAtLeast(1),
+            queueCapacity = 16,
         )
 
         fun markChunkLoaded(dimension: String, x: Int, z: Int) {
@@ -330,49 +309,78 @@ public class TopologyFabricEntrypoint : ModInitializer {
         fun chunkGeneration(dimension: String, x: Int, z: Int): Long? =
             generations[Triple(dimension, x, z)]
 
-        /** Called on the server thread by /topology status. */
         fun statusSummary(): String {
             val loadedChunkCount = levels.values.sumOf { it.size }
             val loadedDimensionCount = levels.size
             return "Topology runtime: active; native scheduler workers=$workerCount; " +
                 "loaded dimensions=$loadedDimensionCount; tracked chunks=$loadedChunkCount; " +
-                "bridge tasks active=${executor.activeCount}, queued=${executor.queue.size}"
+                "workload workers=${Math.min(workerCount, 4).coerceAtLeast(1)}"
         }
-
-        fun isCurrentChunkGeneration(dimension: String, x: Int, z: Int, expected: Long): Boolean =
-            !closed.get() && chunkGeneration(dimension, x, z) == expected
 
         fun submitChunkSummary(
+            level: ServerLevel,
+            chunk: LevelChunk,
             dimension: String,
-            x: Int,
-            z: Int,
-            snapshot: IntArray,
-            minY: Int,
-            height: Int,
-        ): CompletableFuture<List<dev.chunkover.topology.loader.NativeChunkColumnSummary>> {
+            publish: (List<dev.chunkover.topology.loader.NativeChunkColumnSummary>) -> Unit,
+        ): WorkloadSubmission<List<dev.chunkover.topology.loader.NativeChunkColumnSummary>> {
             check(!closed.get()) { "Topology server runtime is closing" }
-            return CompletableFuture.supplyAsync({
-                check(!closed.get()) { "Topology server runtime is closing" }
-                compute.summarizeChunkScheduled(
-                    SERVER_WORLD_ID, dimension, x, z, snapshot, 16, 16, height, minY,
-                )
-            }, executor)
+            val descriptor = WorkloadDescriptor(
+                id = "topology.chunk-column-summary",
+                requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
+                determinism = WorkloadDeterminism.BITWISE,
+            )
+            val definition = WorkloadDefinition(
+                descriptor = descriptor,
+                snapshotProvider = WorkloadSnapshotProvider<Unit, IntArray> {
+                    val generation = chunkGeneration(dimension, chunk.pos.x, chunk.pos.z)
+                        ?: error("Topology has not registered this chunk's current lifecycle")
+                    val snapshot = FabricChunkSnapshotAdapter.capture(level, chunk)
+                    WorkloadCapture(
+                        snapshot,
+                        CompositeChunkRevision.of(ChunkSnapshotRevision(generation, snapshot)),
+                    )
+                },
+                computer = WorkloadComputer { snapshot ->
+                    check(!closed.get()) { "Topology server runtime is closing" }
+                    compute.summarizeChunkScheduled(
+                        SERVER_WORLD_ID,
+                        dimension,
+                        chunk.pos.x,
+                        chunk.pos.z,
+                        snapshot,
+                        16,
+                        16,
+                        level.height,
+                        level.minY,
+                    )
+                },
+            )
+            return workloadCoordinator.submit(
+                definition = definition,
+                context = Unit,
+                isCurrent = { capture ->
+                    val result = commitProtocol.commitIfCurrent(
+                        revision = capture.revision,
+                        currentGeneration = { chunkGeneration(dimension, chunk.pos.x, chunk.pos.z) },
+                        currentBlockStateIds = { FabricChunkSnapshotAdapter.capture(level, chunk) },
+                    ) { Unit }
+                    result == OwnerThreadCommitResult.COMMITTED
+                },
+                publish = publish,
+            )
         }
+
+        fun drainWorkloadCompletions(): Int = workloadCoordinator.drainCompletions()
 
         override fun close() {
             if (!closed.compareAndSet(false, true)) return
-            executor.shutdownNow()
             var failure: Throwable? = null
-            runCatching { lifecycle.close() }.onFailure { failure = it }
-            generations.clear()
-            blockEntityLifecycleEpochs.clear()
-            runCatching {
-                if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
-                    error("Topology FFM submission executor did not terminate")
-                }
-            }.onFailure { next ->
+            runCatching { workloadCoordinator.close() }.onFailure { failure = it }
+            runCatching { lifecycle.close() }.onFailure { next ->
                 if (failure == null) failure = next else failure?.addSuppressed(next)
             }
+            generations.clear()
+            blockEntityLifecycleEpochs.clear()
             failure?.let { throw IllegalStateException("failed to close Topology server state", it) }
         }
     }
