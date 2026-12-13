@@ -36,3 +36,19 @@ Elixir is not part of the initial runtime or tick path. It may be reconsidered f
 ## Decision summary
 
 The chosen direction is Kotlin + Java + Rust, with ASM, Rayon, FFM/JNI, and Cap'n Proto used for distinct purposes. Elixir is deferred. Exact dependency versions and minimum supported Java/Minecraft versions remain open until the compatibility and build matrix is selected.
+
+## Native runtime ownership boundary
+
+The Rust crate now includes a process-local `RuntimeHost` that creates,
+tracks, cancels, and shuts down independent Scheduler instances through
+opaque integer handles. It owns no raw pointers and exposes no C ABI symbols.
+This gives the future JVM binding a lifecycle model to map onto, but it is not
+yet callable from Java.
+
+The workspace currently forbids unsafe Rust. Exporting stable C ABI symbols
+or implementing JNI/FFM downcalls may require a narrowly-scoped unsafe boundary
+or a different generated binding strategy. Do not weaken the workspace safety
+policy implicitly. The selected Minecraft/Java baseline and FFM availability
+must be settled before choosing the concrete binding. The loader therefore
+defines an injectable `NativeRuntimeApi` contract and `NativeRuntimeBridge`
+owner, but no production implementation loads a native library yet.
