@@ -331,10 +331,6 @@ impl DimensionContext {
         let Some(chunk) = registry.chunks.remove(&(x, z)) else {
             return Ok(false);
         };
-        // Close while holding the registry lock so reacquisition cannot overlap
-        // the old context's ownership revocation. Keep registry accounting
-        // consistent even if an epoch operation reports an error.
-        let unload_result = chunk.unload();
         let (region_x, region_z) = self.region_layout.region_coordinates(x, z);
         if let Some(region) = registry.regions.get(&(region_x, region_z)) {
             region.remove_chunk();
@@ -343,7 +339,9 @@ impl DimensionContext {
                 registry.regions.remove(&(region_x, region_z));
             }
         }
-        unload_result?;
+        // Region closure precedes chunk ownership revocation. This lock order
+        // matches RegionContext::acquire_chunk (region gate, then chunk lock).
+        chunk.unload()?;
         Ok(true)
     }
 
@@ -620,6 +618,44 @@ mod tests {
         assert!(!Arc::ptr_eq(&old_region, &new_region));
         assert_ne!(old_region.owner_id(), new_region.owner_id());
         assert!(chunk.is_closed());
+    }
+
+    #[test]
+    fn region_can_acquire_and_release_its_chunks() {
+        let world = WorldContext::new();
+        let dimension = world.create_dimension("minecraft:overworld").unwrap();
+        let chunk = dimension.get_or_create_chunk(1, 2).unwrap();
+        let region = dimension.get_region_for_chunk(1, 2).unwrap().unwrap();
+
+        let lease = region.acquire_chunk(&chunk).unwrap();
+        assert_eq!(lease.owner(), region.owner_id());
+        assert_eq!(
+            chunk.with_ownership(&lease, || 99).unwrap(),
+            Some(99)
+        );
+        region.release_chunk(&chunk, &lease).unwrap();
+        assert!(matches!(
+            chunk.with_ownership(&lease, || ()),
+            Ok(None)
+        ));
+
+        let replacement = region.acquire_chunk(&chunk).unwrap();
+        assert_eq!(replacement.owner(), region.owner_id());
+    }
+
+    #[test]
+    fn region_rejects_chunks_outside_its_partition() {
+        let world = WorldContext::new();
+        let dimension = world.create_dimension("minecraft:overworld").unwrap();
+        let first_chunk = dimension.get_or_create_chunk(0, 0).unwrap();
+        let other_chunk = dimension.get_or_create_chunk(8, 0).unwrap();
+        let first_region = dimension.get_region_for_chunk(0, 0).unwrap().unwrap();
+
+        assert!(matches!(
+            first_region.acquire_chunk(&other_chunk),
+            Err(crate::RegionOwnershipError::OutsideRegion)
+        ));
+        assert!(first_region.acquire_chunk(&first_chunk).is_ok());
     }
 
     #[test]
