@@ -1,13 +1,16 @@
 # Topology
 
-**Topology** is an experimental, performance-oriented execution platform and emerging mod loader for Minecraft: Java Edition. Its central goal is to make substantially better use of multicore CPUs on both the client and server while preserving Minecraft's observable behavior wherever practical.
+**Topology** is an experimental, performance-oriented execution platform and emerging mod loader for Minecraft: Java Edition. Its goal is to make better use of multicore CPUs and heterogeneous hardware while preserving Minecraft's observable behavior and supporting the existing JVM mod ecosystem through explicit compatibility stages.
+
+Topology is not performance-only: it is designed around eight product principles — performance, compatibility, safety, determinism, observability, adaptability, developer experience, and reliability.
 
 The project combines a Kotlin/Java JVM integration layer with a Rust native runtime. It is intended to grow into an independent modding platform with its own APIs and carefully scoped compatibility layers for existing ecosystems.
 
-> **Status:** early implementation stage. The Rust scheduler foundation and an experimental Java 25 FFM bridge (runtime, world, dimension, and chunk lifecycle) are implemented and tested in Linux CI. CI also builds native ABI artifacts on Linux, Windows, and macOS. A first Fabric 26.4 server-side lifecycle adapter is now present and compiled in Linux CI. Client hooks, game-state adapters, parallel workloads, compatibility guarantees, and performance claims are not ready.
+> **Status:** early implementation stage. The Rust scheduler foundation and an experimental Java 25 FFM bridge (runtime, world, dimension, and chunk lifecycle) are implemented and tested in Linux CI. CI also builds native ABI artifacts on Linux, Windows, and macOS. A first Fabric 26.4 server-side lifecycle adapter is present and compiled in Linux CI. Client hooks, game-state adapters, parallel workloads, broad compatibility guarantees, and performance claims are not ready.
 
 ## Documentation
 
+- [Product principles](docs/PRODUCT-PRINCIPLES.md)
 - [Project goals and scope](docs/GOALS.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Runtime and scheduling](docs/RUNTIME.md)
@@ -23,14 +26,16 @@ The project combines a Kotlin/Java JVM integration layer with a Rust native runt
 
 ## Guiding principles
 
-1. Multicore execution is the primary technical objective, not a marketing label.
-2. Correctness, determinism where required, and world-save safety take precedence over throughput.
-3. Parallelize only work whose data ownership and dependencies are understood.
-4. Keep the hot path in-process and avoid unnecessary serialization.
-5. Support client, dedicated server, and integrated server from the architecture's beginning.
-6. Provide an independent mod API; treat legacy-loader compatibility as a staged, explicit project.
-7. Measure improvements against reproducible baselines on representative hardware.
-8. Retain scalar and portable fallbacks for hardware-specific optimizations.
+1. Optimize complete workloads using reproducible evidence; do not promise universal speedups.
+2. Preserve the JVM and mod ecosystem through explicit, tested compatibility levels.
+3. Make ownership, dependencies, thread affinity, and commit validation explicit.
+4. Define determinism guarantees per workload and test them across eligible execution modes.
+5. Make scheduler and planner behavior observable, explainable, bounded, and diagnosable.
+6. Adapt execution to available hardware only among implementations that satisfy correctness contracts.
+7. Make safe integration practical through stable APIs, examples, conformance tests, and actionable diagnostics.
+8. Handle cancellation, unload, resource limits, and failures as normal design cases.
+
+See [Product principles](docs/PRODUCT-PRINCIPLES.md) for the normative definitions and non-promises. These are accepted design requirements, not claims that all capabilities are implemented.
 
 ## Build requirements
 
