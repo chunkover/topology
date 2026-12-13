@@ -21,6 +21,18 @@ class BlockEntityLifecycleEpochTrackerTest {
     }
 
     @Test
+    fun observedDirtyMarkInvalidatesTrackedChunkButDoesNotCreateEntries() {
+        val tracker = BlockEntityLifecycleEpochTracker()
+        val initial = tracker.chunkLoaded("minecraft:overworld", 5, -7)
+
+        val updated = tracker.dataMarkedChanged("minecraft:overworld", 5, -7)
+
+        assertNotEquals(initial, updated)
+        assertEquals(updated, tracker.currentEpoch("minecraft:overworld", 5, -7))
+        assertNull(tracker.dataMarkedChanged("minecraft:overworld", 50, 70))
+    }
+
+    @Test
     fun unloadDropsCurrentEpochAndReloadUsesANewEpoch() {
         val tracker = BlockEntityLifecycleEpochTracker()
         val first = tracker.chunkLoaded("minecraft:overworld", -1, 4)
