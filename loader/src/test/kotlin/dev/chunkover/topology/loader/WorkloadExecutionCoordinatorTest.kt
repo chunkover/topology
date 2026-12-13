@@ -127,29 +127,45 @@ class WorkloadExecutionCoordinatorTest {
 
     @Test
     fun cancellationBeforeExecutionSkipsComputation() {
-        val computed = CountDownLatch(1)
-        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), 1, 1)
+        val blockerStarted = CountDownLatch(1)
+        val releaseBlocker = CountDownLatch(1)
+        val secondComputerCalled = CountDownLatch(1)
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), 1, 2)
         try {
-            val result = coordinator.submit(
+            val first = coordinator.submit(
                 definition(WorkloadComputer {
-                    computed.countDown()
+                    blockerStarted.countDown()
+                    releaseBlocker.await(5, TimeUnit.SECONDS)
                     it
                 }),
-                3,
+                1,
                 { true },
                 {},
             )
-            val task = assertIs<WorkloadSubmission.Accepted<Int>>(result).task
-            task.requestCancellation()
-            // A queued cancellation is cooperative; the worker dequeues and skips it.
+            assertIs<WorkloadSubmission.Accepted<Int>>(first)
+            assertTrue(blockerStarted.await(5, TimeUnit.SECONDS))
+
+            val second = coordinator.submit(
+                definition(WorkloadComputer {
+                    secondComputerCalled.countDown()
+                    it
+                }),
+                2,
+                { true },
+                {},
+            )
+            val task = assertIs<WorkloadSubmission.Accepted<Int>>(second).task
+            assertTrue(task.requestCancellation())
+            releaseBlocker.countDown()
+
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
             while (task.state != WorkloadTaskState.CANCELLED && System.nanoTime() < deadline) {
                 Thread.yield()
             }
             assertEquals(WorkloadTaskState.CANCELLED, task.state)
-            assertEquals(1L, computed.count)
+            assertEquals(1L, secondComputerCalled.count)
         } finally {
+            releaseBlocker.countDown()
             coordinator.close()
         }
-    }
-}
+    }}
