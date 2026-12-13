@@ -678,10 +678,12 @@ impl Scheduler {
 
         let metrics = Arc::clone(&self.metrics);
         let trace = Arc::clone(&self.trace);
-        let submit_ready =
-            |ready: &mut BTreeSet<TaskId>,
-             tasks: &mut BTreeMap<TaskId, Box<dyn FnOnce(CancellationToken) + Send>>,
-             active: &mut usize| {
+        let submit_ready = |ready: &mut BTreeSet<TaskId>,
+                            tasks: &mut BTreeMap<
+            TaskId,
+            Box<dyn FnOnce(CancellationToken) + Send>,
+        >,
+                            active: &mut usize| {
                 while *active < max_in_flight && !cancellation.is_cancelled() {
                     let Some(id) = ready.pop_first() else { break };
                     let task = tasks.remove(&id).expect("task set validated");
@@ -1333,9 +1335,11 @@ mod tests {
             })
             .collect();
         assert_eq!(prerequisite_events.len(), 2);
-        assert!(prerequisite_events.iter().all(|event| {
-            event.related_task_index == Some(first.index())
-        }));
+        assert!(
+            prerequisite_events
+                .iter()
+                .all(|event| { event.related_task_index == Some(first.index()) })
+        );
         assert!(
             trace
                 .iter()
