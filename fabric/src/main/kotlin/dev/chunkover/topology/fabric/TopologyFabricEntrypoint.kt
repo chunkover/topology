@@ -362,7 +362,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         public fun onBlockEntityMarkedChanged(level: ServerLevel, position: BlockPos) {
             val state = synchronized(states) { states[level.server] } ?: return
             state.blockEntityLifecycleEpochs.dataMarkedChanged(
-                dimensionId(level),
+                level.dimension().identifier().toString(),
                 Math.floorDiv(position.x, 16),
                 Math.floorDiv(position.z, 16),
             )
