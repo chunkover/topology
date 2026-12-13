@@ -50,10 +50,7 @@ impl TaskGraph {
         task: TaskId,
         dependency: TaskId,
     ) -> Result<(), TaskGraphError> {
-        if !self.dependencies.contains_key(&task) {
-            return Err(TaskGraphError::UnknownDependency { task, dependency });
-        }
-        if !self.dependencies.contains_key(&dependency) {
+        if !self.dependencies.contains_key(&task) || !self.dependencies.contains_key(&dependency) {
             return Err(TaskGraphError::UnknownDependency { task, dependency });
         }
         self.dependencies
@@ -63,8 +60,16 @@ impl TaskGraph {
         Ok(())
     }
 
-    /// Returns a stable topological order, or an error if the graph contains a cycle.
-    pub fn topological_order(&self) -> Result<Vec<TaskId>, TaskGraphError> {
+    /// Returns all task IDs in stable ascending order.
+    #[must_use]
+    pub fn task_ids(&self) -> Vec<TaskId> {
+        self.dependencies.keys().copied().collect()
+    }
+
+    /// Returns deterministic execution waves. Every task in a wave has all
+    /// prerequisites in earlier waves; tasks in one wave are mutually
+    /// unconstrained by graph edges and may be run concurrently.
+    pub fn execution_levels(&self) -> Result<Vec<Vec<TaskId>>, TaskGraphError> {
         let mut remaining: BTreeMap<TaskId, usize> = self
             .dependencies
             .iter()
@@ -82,25 +87,41 @@ impl TaskGraph {
             .iter()
             .filter_map(|(task, count)| (*count == 0).then_some(*task))
             .collect();
-        let mut ordered = Vec::with_capacity(remaining.len());
+        let mut levels = Vec::new();
+        let mut completed_count = 0;
 
-        while let Some(completed) = ready.pop_front() {
-            ordered.push(completed);
-            if let Some(children) = dependents.get(&completed) {
-                for child in children {
-                    let count = remaining.get_mut(child).expect("dependent task must exist");
-                    *count -= 1;
-                    if *count == 0 {
-                        ready.push_back(*child);
+        while !ready.is_empty() {
+            let mut level = Vec::with_capacity(ready.len());
+            while let Some(task) = ready.pop_front() {
+                level.push(task);
+            }
+
+            let mut next_ready = VecDeque::new();
+            for completed in &level {
+                completed_count += 1;
+                if let Some(children) = dependents.get(completed) {
+                    for child in children {
+                        let count = remaining.get_mut(child).expect("dependent task must exist");
+                        *count -= 1;
+                        if *count == 0 {
+                            next_ready.push_back(*child);
+                        }
                     }
                 }
             }
+            levels.push(level);
+            ready = next_ready;
         }
 
-        if ordered.len() != self.dependencies.len() {
+        if completed_count != self.dependencies.len() {
             return Err(TaskGraphError::Cycle);
         }
-        Ok(ordered)
+        Ok(levels)
+    }
+
+    /// Returns a stable topological order, or an error if the graph contains a cycle.
+    pub fn topological_order(&self) -> Result<Vec<TaskId>, TaskGraphError> {
+        Ok(self.execution_levels()?.into_iter().flatten().collect())
     }
 
     #[must_use]
@@ -124,15 +145,18 @@ mod tests {
         graph.add_dependency(commit, compute).unwrap();
 
         assert_eq!(graph.topological_order().unwrap(), vec![snapshot, compute, commit]);
+        assert_eq!(graph.execution_levels().unwrap(), vec![vec![snapshot], vec![compute], vec![commit]]);
     }
 
     #[test]
-    fn supports_independent_tasks_deterministically() {
+    fn groups_independent_tasks_into_the_same_level() {
         let mut graph = TaskGraph::new();
         let first = graph.add_task();
         let second = graph.add_task();
+        let third = graph.add_task();
+        graph.add_dependency(third, first).unwrap();
 
-        assert_eq!(graph.topological_order().unwrap(), vec![first, second]);
+        assert_eq!(graph.execution_levels().unwrap(), vec![vec![first, second], vec![third]]);
     }
 
     #[test]
