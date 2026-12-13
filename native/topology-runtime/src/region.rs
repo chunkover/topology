@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use crate::{ChunkContext, ChunkLease, ChunkOwnershipError, LifecycleError};
 
@@ -103,18 +103,10 @@ impl std::fmt::Display for RegionOwnershipError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Closed => formatter.write_str("region is closed"),
-            Self::ForeignDimension => {
-                formatter.write_str("chunk belongs to another dimension")
-            }
-            Self::OutsideRegion => {
-                formatter.write_str("chunk does not belong to this region")
-            }
-            Self::WrongOwner => {
-                formatter.write_str("chunk lease is not owned by this region")
-            }
-            Self::Poisoned => {
-                formatter.write_str("region ownership gate was poisoned")
-            }
+            Self::ForeignDimension => formatter.write_str("chunk belongs to another dimension"),
+            Self::OutsideRegion => formatter.write_str("chunk does not belong to this region"),
+            Self::WrongOwner => formatter.write_str("chunk lease is not owned by this region"),
+            Self::Poisoned => formatter.write_str("region ownership gate was poisoned"),
             Self::Chunk(error) => {
                 write!(formatter, "chunk ownership operation failed: {error}")
             }
@@ -208,10 +200,7 @@ impl RegionContext {
     ///
     /// The returned lease uses this region's stable owner identifier. The
     /// dimension registry must remain the canonical source of chunk contexts.
-    pub fn acquire_chunk(
-        &self,
-        chunk: &ChunkContext,
-    ) -> Result<ChunkLease, RegionOwnershipError> {
+    pub fn acquire_chunk(&self, chunk: &ChunkContext) -> Result<ChunkLease, RegionOwnershipError> {
         let _gate = self
             .ownership_gate
             .lock()
@@ -248,7 +237,9 @@ impl RegionContext {
         if chunk.id().dimension_id() != self.id.dimension_id {
             return Err(RegionOwnershipError::ForeignDimension);
         }
-        let coordinates = self.layout.region_coordinates(chunk.id().x(), chunk.id().z());
+        let coordinates = self
+            .layout
+            .region_coordinates(chunk.id().x(), chunk.id().z());
         if coordinates != (self.id.x, self.id.z) {
             return Err(RegionOwnershipError::OutsideRegion);
         }
