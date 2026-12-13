@@ -21,8 +21,9 @@ public class IdentityBlockEntityMembershipValue(
  *
  * The adapter supplies values for both instantiated entities and pending packed
  * data. The token copies the map structure; each value is responsible for holding
- * an immutable identity or content snapshot. It does not claim that arbitrary
- * internal BlockEntity fields are covered.
+ * an immutable identity or content snapshot. A Fabric adapter may use persisted
+ * NBT for live entities and pending entries, but this does not claim coverage of
+ * transient in-memory fields omitted by serialization.
  */
 public class BlockEntityMembershipRevision(
     public val generation: Long,
