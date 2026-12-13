@@ -20,7 +20,11 @@ The loader now exposes a first declarative `WorkloadRegistry` API. A `WorkloadDe
 
 Eligibility is evaluated against trusted `ChunkRevisionCoverage` values. With the current Fabric provider, only `BLOCK_STATES` is covered; descriptors requiring block entities, fluids, lighting, entities, or other unsupported domains remain explicitly ineligible. The only accepted execution mode is detached read-only computation. A reserved mutation mode exists solely to make the current rejection boundary explicit and is not executable.
 
-This is the contract/registration layer, not yet a public mod execution API. Callback isolation, snapshot-provider binding, native submission, cancellation ownership, result typing, owner-thread publication, and lifecycle-scoped automatic scheduling remain future work.
+The loader also defines typed `WorkloadDefinition<C, S, R>`, `WorkloadSnapshotProvider<C, S>`, `WorkloadCapture<S>`, and `WorkloadComputer<S, R>` contracts. A definition binds a context type, owned snapshot type, and result type without unchecked result casts. Its eligibility check compares the capture's trusted revision coverage with the descriptor's requirements.
+
+The snapshot provider is specified to run on the Minecraft owner thread and return detached, immutable data; the computer is specified to operate only on that detached value. These are documented contracts, not yet mechanically enforced. Generic Kotlin types cannot prove deep immutability or prevent a closure from capturing live game objects. Construction and capture are not automatically invoked by the registry, and the computer is not yet submitted to the native scheduler.
+
+This remains a contract/API milestone, not a complete public mod execution API. Owner-thread enforcement, provider lifecycle binding, callback isolation, native submission, cancellation ownership, typed result delivery, commit-gate integration, and lifecycle-scoped automatic scheduling remain future work.
 
 ## Implemented initial executor
 
