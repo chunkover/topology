@@ -97,6 +97,21 @@ impl EpochToken {
         Ok(*current == self.generation)
     }
 
+    /// Runs a publication closure only while this token is still current.
+    ///
+    /// The generation lock is held for the closure, linearizing publication
+    /// against domain advancement. Keep the closure short.
+    pub fn commit_if_current<R>(
+        &self,
+        commit: impl FnOnce() -> R,
+    ) -> Result<Option<R>, EpochError> {
+        let current = self.state.generation.lock().map_err(|_| EpochError::Poisoned)?;
+        if *current != self.generation {
+            return Ok(None);
+        }
+        Ok(Some(commit()))
+    }
+
     /// Checks whether this token was issued by the same domain as another token.
     #[must_use]
     pub fn shares_domain_with(&self, other: &Self) -> bool {
