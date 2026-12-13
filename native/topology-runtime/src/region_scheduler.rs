@@ -440,7 +440,7 @@ mod tests {
             graph.add_cross_region_dependency(second, first),
             Err(RegionTaskGraphError::SameRegion)
         );
-        let unknown = TaskId(usize::MAX);
+        let unknown = TaskId::from_index(usize::MAX);
         assert_eq!(
             graph.add_cross_region_dependency(first, unknown),
             Err(RegionTaskGraphError::UnknownTask(unknown))
