@@ -3,9 +3,8 @@ package dev.chunkover.topology.loader
 /**
  * Injectable lifecycle-capable API used by the JVM lifecycle coordinator.
  *
- * Tests use a fake implementation. The current production FFM implementation
- * deliberately exposes only NativeRuntimeControlApi because Rust's v1 ABI
- * does not yet define world/dimension/chunk lifecycle operations.
+ * Tests use a fake implementation. The production Java 25 FFM implementation
+ * forwards lifecycle operations through the experimental scalar ABI v2.
  */
 public interface NativeRuntimeControlApi {
     public val abiVersion: Int
@@ -15,9 +14,8 @@ public interface NativeRuntimeControlApi {
 }
 
 /**
- * Lifecycle-capable API used by the coordinator. The current scalar ABI only
- * implements NativeRuntimeControlApi; world/dimension/chunk ABI operations
- * will be added only when their Rust-side lifecycle semantics are implemented.
+ * Lifecycle-capable API used by the coordinator. Implementations must keep
+ * Minecraft object references and game-owned mutable state outside the ABI.
  */
 public interface NativeRuntimeApi : NativeRuntimeControlApi {
     public fun worldLoaded(handle: Long, worldId: String)
@@ -81,6 +79,11 @@ public class NativeRuntimeBridge(
         runCatching { api.cancel(handle) }.onFailure { failure = it }
         runCatching { api.destroyRuntime(handle) }.onFailure {
             if (failure == null) failure = it else failure?.addSuppressed(it)
+        }
+        (api as? AutoCloseable)?.let { closeable ->
+            runCatching { closeable.close() }.onFailure {
+                if (failure == null) failure = it else failure?.addSuppressed(it)
+            }
         }
         closed = true
         failure?.let { throw IllegalStateException("failed to close native Topology runtime", it) }
