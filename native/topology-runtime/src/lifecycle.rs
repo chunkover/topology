@@ -630,15 +630,9 @@ mod tests {
 
         let lease = region.acquire_chunk(&chunk).unwrap();
         assert_eq!(lease.owner(), region.owner_id());
-        assert_eq!(
-            chunk.with_ownership(&lease, || 99).unwrap(),
-            Some(99)
-        );
+        assert_eq!(chunk.with_ownership(&lease, || 99).unwrap(), Some(99));
         region.release_chunk(&chunk, &lease).unwrap();
-        assert!(matches!(
-            chunk.with_ownership(&lease, || ()),
-            Ok(None)
-        ));
+        assert!(matches!(chunk.with_ownership(&lease, || ()), Ok(None)));
 
         let replacement = region.acquire_chunk(&chunk).unwrap();
         assert_eq!(replacement.owner(), region.owner_id());
