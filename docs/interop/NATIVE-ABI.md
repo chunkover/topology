@@ -40,7 +40,7 @@ The Rust crate `topology-abi` exports these symbols:
 
 The ABI crate is isolated from `topology-runtime`, which retains the workspace-level `unsafe_code = forbid` policy. The exported signatures use fixed-width scalar values only. Every entry point contains Rust panics with `catch_unwind`; this assumes the library is built with unwinding enabled rather than `panic=abort`.
 
-The JVM side uses Java 25's finalized FFM API. `NativeFfmBindings` resolves the four symbols through a shared `Arena` and creates typed downcall MethodHandles. `NativeFfmRuntimeControl` decodes the packed create result, maps non-zero status values to `NativeRuntimeStatusException`, tracks handles created through that binding instance, and cancels/destroys remaining handles before closing the Arena. The current classpath-based test launch explicitly enables native access with `--enable-native-access=ALL-UNNAMED`.
+The JVM side uses Java 25's finalized FFM API. `NativeFfmBindings` resolves the ABI v2 symbols through a shared `Arena` and creates typed downcall MethodHandles. `NativeFfmRuntimeControl` decodes packed create results, maps non-zero status values to `NativeRuntimeStatusException`, retains Minecraft world/dimension string IDs in Kotlin-side maps, and forwards only opaque handles and signed coordinates. It cancels/destroys remaining runtimes before closing the Arena. The current classpath-based test launch explicitly enables native access with `--enable-native-access=ALL-UNNAMED`.
 
 The Java 25 FFM implementation now implements the lifecycle-capable `NativeRuntimeApi`. Kotlin retains Minecraft's string identifiers and maps them to opaque native handles; only numeric handles and chunk coordinates cross the ABI. This remains a lifecycle registry bridge, not a Minecraft object adapter or a game hook.
 
@@ -76,7 +76,7 @@ On the JVM side, status values become typed exceptions or explicit results. Do n
 
 The project selected a narrowly isolated `topology-abi` crate for exported C symbols. The core `topology-runtime` crate retains `unsafe_code = forbid`; the ABI crate uses fixed-width scalar signatures and does not accept pointers or expose native memory. This is an experimental boundary, not a blanket relaxation of the core runtime policy.
 
-Java 25 is the initial JVM baseline. FFM is preferred over JNI for the control boundary. The current Linux CI integration proves library loading and scalar downcalls; symbol packaging and runtime loading still need platform-specific validation on Windows and macOS. A scalar-only signature reduces memory-safety surface but does not remove the need to review symbol export, panic containment, calling convention, library loading, and packaging.
+Java 25 is the initial JVM baseline. FFM is preferred over JNI for the control boundary. The current Linux CI integration proves library loading and scalar lifecycle downcalls; symbol packaging and runtime loading still need platform-specific validation on Windows and macOS. A scalar-only signature reduces memory-safety surface but does not remove the need to review symbol export, panic containment, calling convention, library loading, and packaging.
 
 ## Explicitly out of scope for v2
 
