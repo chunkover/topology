@@ -14,6 +14,7 @@ import dev.chunkover.topology.loader.WorkloadDeterminism
 import dev.chunkover.topology.loader.WorkloadDefinition
 import dev.chunkover.topology.loader.WorkloadComputer
 import dev.chunkover.topology.loader.WorkloadCapture
+import dev.chunkover.topology.loader.WorkloadRegistry
 import dev.chunkover.topology.loader.CompositeChunkRevision
 import dev.chunkover.topology.loader.NativeFfmRuntimeControl
 import dev.chunkover.topology.loader.OwnerThreadCommitProtocol
@@ -63,6 +64,13 @@ public class TopologyFabricEntrypoint : ModInitializer {
                     .then(Commands.literal("status").executes { context ->
                         val status = runtimeStatus(context.source.server)
                         context.source.sendSuccess({ Component.literal(status) }, false)
+                        Command.SINGLE_SUCCESS
+                    })
+                    .then(Commands.literal("workloads").executes { context ->
+                        val state = synchronized(states) { states[context.source.server] }
+                        val summary = state?.workloadSummary()
+                            ?: "Topology workload registry is unavailable (native runtime is not initialized)"
+                        context.source.sendSuccess({ Component.literal(summary) }, false)
                         Command.SINGLE_SUCCESS
                     })
                     .then(Commands.literal("analyze-chunk").executes { context ->
@@ -255,6 +263,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
             val lifecycle = RuntimeLifecycle(bridge)
             lifecycle.worldLoaded(SERVER_WORLD_ID)
             val state = ServerState(lifecycle, nativeApi, workerCount, blockEntityEpochTracker(server))
+            TopologyWorkloadEvents.registerInto(state.workloadRegistry) { registrationFailure ->
+                LOGGER.log(Level.WARNING, "A MOD workload registration callback failed", registrationFailure)
+            }
             synchronized(states) {
                 states[server]?.let {
                     lifecycle.close()
@@ -294,6 +305,13 @@ public class TopologyFabricEntrypoint : ModInitializer {
         val blockEntityLifecycleEpochs: BlockEntityLifecycleEpochTracker,
         val levels: MutableMap<String, MutableSet<Pair<Int, Int>>> = linkedMapOf(),
     ) : AutoCloseable {
+        val workloadRegistry = WorkloadRegistry()
+        private val chunkSummaryDescriptor = WorkloadDescriptor(
+            id = "topology.chunk-column-summary",
+            requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
+            determinism = WorkloadDeterminism.BITWISE,
+        )
+        private val chunkSummaryRegistration = workloadRegistry.register(chunkSummaryDescriptor)
         private val generations = ConcurrentHashMap<Triple<String, Int, Int>, Long>()
         private val generationSequence = AtomicLong()
         val commitProtocol = OwnerThreadCommitProtocol(Thread.currentThread())
@@ -323,6 +341,21 @@ public class TopologyFabricEntrypoint : ModInitializer {
                 "workload workers=${Math.min(workerCount, 4).coerceAtLeast(1)}"
         }
 
+        fun workloadSummary(): String {
+            val registered = workloadRegistry.snapshot()
+            if (registered.isEmpty()) return "No Topology workloads are registered"
+            return registered.joinToString(
+                prefix = "Registered Topology workloads: ",
+                separator = "; ",
+            ) { descriptor ->
+                descriptor.id + " [determinism=" + descriptor.determinism.name +
+                    ", requires=" + descriptor.requiredRevisionComponents
+                        .map { it.name }
+                        .sorted()
+                        .joinToString(",") + "]"
+            }
+        }
+
         fun submitChunkSummary(
             level: ServerLevel,
             chunk: LevelChunk,
@@ -337,13 +370,11 @@ public class TopologyFabricEntrypoint : ModInitializer {
             val snapshotHeight = level.height
             val chunkX = chunk.pos.x
             val chunkZ = chunk.pos.z
-            val descriptor = WorkloadDescriptor(
-                id = "topology.chunk-column-summary",
-                requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
-                determinism = WorkloadDeterminism.BITWISE,
-            )
+            check(workloadRegistry.find(chunkSummaryDescriptor.id) === chunkSummaryDescriptor) {
+                "built-in chunk summary workload is not registered"
+            }
             val definition = WorkloadDefinition(
-                descriptor = descriptor,
+                descriptor = chunkSummaryDescriptor,
                 snapshotProvider = WorkloadSnapshotProvider<Unit, IntArray> {
                     val generation = chunkGeneration(dimension, chunkX, chunkZ)
                         ?: error("Topology has not registered this chunk's current lifecycle")
@@ -392,6 +423,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             // be inside an FFM downcall. A failed worker drain intentionally
             // leaves the native runtime open rather than risking use-after-close.
             workloadCoordinator.close()
+            workloadRegistry.close()
             var failure: Throwable? = null
             runCatching { lifecycle.close() }.onFailure { failure = it }
             generations.clear()
