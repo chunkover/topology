@@ -4,7 +4,7 @@
 
 The project combines a Kotlin/Java JVM integration layer with a Rust native runtime. It is intended to grow into an independent modding platform with its own APIs and carefully scoped compatibility layers for existing ecosystems.
 
-> **Status:** early implementation stage. The Rust scheduler foundation and an experimental Java 25 FFM bridge (runtime, world, dimension, and chunk lifecycle) are implemented and tested in Linux CI. Minecraft lifecycle hooks, game integration, compatibility layers, and performance claims are not ready; no compatibility or performance guarantees are made.
+> **Status:** early implementation stage. The Rust scheduler foundation and an experimental Java 25 FFM bridge (runtime, world, dimension, and chunk lifecycle) are implemented and tested in Linux CI. A first Fabric 26.4 dedicated-server lifecycle adapter is now present and compiled in CI. Client hooks, game-state adapters, parallel workloads, compatibility guarantees, and performance claims are not ready.
 
 ## Documentation
 
@@ -39,4 +39,4 @@ The project combines a Kotlin/Java JVM integration layer with a Rust native runt
 
 ## Initial implementation boundary
 
-The multi-language workspace and scalar JVM/native lifecycle bridge are implemented. The current FFM bridge can create and manage Rust Scheduler runtimes, WorldContext, DimensionContext, and ChunkContext lifecycle scopes. It does **not** attempt to parallelize arbitrary Minecraft world mutation. Minecraft-version-specific hooks, mappings, loader integration, and compatibility targets must be selected and validated before invasive game integration begins.
+The multi-language workspace and scalar JVM/native lifecycle bridge are implemented. A Fabric 26.4 server adapter forwards server-level and chunk load/unload events through Java 25 FFM into Rust lifecycle registries. It does **not** yet schedule Minecraft world work or mutate game state from native workers. The first supported development matrix is Minecraft 26.4 + Fabric Loader 0.20.1 + Fabric API 0.169.3+26.4; this is an integration target, not a claim of general Fabric-mod compatibility.
