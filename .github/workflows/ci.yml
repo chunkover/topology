@@ -28,6 +28,35 @@ jobs:
       - name: Build native ABI library
         run: cargo build --release -p topology-abi
 
+  native-artifacts:
+    name: Native ABI / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: topology-native-linux-x86_64
+            library: target/release/libtopology_abi.so
+          - os: windows-latest
+            artifact: topology-native-windows-x86_64
+            library: target/release/topology_abi.dll
+          - os: macos-latest
+            artifact: topology-native-macos-arm64
+            library: target/release/libtopology_abi.dylib
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build release native ABI
+        run: cargo build --release -p topology-abi
+      - name: Upload native library
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.library }}
+          if-no-files-found: error
+          retention-days: 14
+
   kotlin:
     name: Kotlin / Gradle / FFM
     runs-on: ubuntu-latest
