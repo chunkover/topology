@@ -63,6 +63,7 @@ fn valid_child_handle(raw: u64) -> bool {
     raw != 0 && raw <= HANDLE_MASK
 }
 
+#[allow(clippy::too_many_arguments)]
 fn copy_snapshot_from_ffi(
     block_state_ids: *const u32,
     block_count: u32,
@@ -511,7 +512,7 @@ pub extern "C" fn topology_chunk_summarize_scheduled(
                 }
             },
         );
-        result.map_or_else(status_for_error, |status| status)
+        result.unwrap_or_else(status_for_error)
     })) {
         Ok(status) => status,
         Err(_) => STATUS_INTERNAL,
