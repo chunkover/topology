@@ -11,6 +11,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Kotlin/JVM Gradle subproject with a minimal loader identity entry point.
 - Rust Cargo workspace and a native runtime library crate.
 - Bounded Rayon worker pool for batches of independent caller-owned tasks, with configurable worker count and input-order result collection.
+- Dependency-aware graph execution in deterministic, level-synchronous waves; all closures are validated before execution, and each wave completes before the next begins.
 - Deterministic task dependency graph:
   - stable graph-local task identifiers;
   - prerequisite edge insertion;
@@ -36,4 +37,4 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 
 The initial JVM scaffold currently uses a provisional Java 21 toolchain. This is a bootstrap choice, not a finalized Minecraft support commitment. The supported Minecraft and Java matrix must be decided before game integration.
 
-GitHub Actions CI has been added for Rust formatting/tests/Clippy and Kotlin tests. Runs were queued or in progress at the time this status was written; passing results have not yet been confirmed.
+GitHub Actions CI has been added for Rust formatting/tests/Clippy and Kotlin tests. Initial runs exposed Rust formatting failures, which have been corrected. The latest run is pending; successful Rust tests and Clippy have not yet been confirmed.
