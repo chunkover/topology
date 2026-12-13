@@ -66,7 +66,7 @@ For example, a future fluid simulation that reads block states and fluid state m
 
 ## Commit boundary
 
-Validation and the short application action execute synchronously on the designated Minecraft owner thread. The action must not yield, schedule a later mutation, or permit reentrant changes between validation and application. Native workers receive detached immutable data only.
+Validation and the short application action execute synchronously on the designated Minecraft owner thread. The protocol rejects recursive entry into the same commit gate, including re-entry from revision callbacks or the publication action. This prevents nested gate windows, but it cannot prevent arbitrary direct world mutation or callbacks into unrelated APIs; callers must still keep validation callbacks and the action short, synchronous, non-yielding, and non-mutating until publication is complete. Native workers receive detached immutable data only.
 
 The current Fabric command is read-only. The coverage model does not authorize any world mutation, and it does not claim complete MOD compatibility or universal mutation interception.
 
