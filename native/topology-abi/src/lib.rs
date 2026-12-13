@@ -195,7 +195,11 @@ pub extern "C" fn topology_chunk_summarize(
             Some(count) if count <= u32::MAX as usize => count,
             _ => return STATUS_INVALID_ARGUMENT,
         };
-        if width > u16::MAX as u32 || depth > u16::MAX as u32 || height > u16::MAX as u32\n            || min_y.checked_add(height.saturating_sub(1) as i32).is_none() {\n            return STATUS_INVALID_ARGUMENT;\n        }\n        if block_count as usize != expected || output_capacity as usize < columns {
+        if width > u16::MAX as u32 || depth > u16::MAX as u32 || height > u16::MAX as u32
+            || min_y.checked_add(height.saturating_sub(1) as i32).is_none() {
+            return STATUS_INVALID_ARGUMENT;
+        }
+        if block_count as usize != expected || output_capacity as usize < columns {
             return STATUS_INVALID_ARGUMENT;
         }
         if (block_state_ids as usize) % mem::align_of::<u32>() != 0
