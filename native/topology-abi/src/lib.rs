@@ -107,8 +107,12 @@ fn copy_snapshot_from_ffi(
         .ok_or(STATUS_INVALID_ARGUMENT)?;
     let input_start = block_state_ids as usize;
     let output_start = output as usize;
-    let input_end = input_start.checked_add(input_bytes).ok_or(STATUS_INVALID_ARGUMENT)?;
-    let output_end = output_start.checked_add(output_bytes).ok_or(STATUS_INVALID_ARGUMENT)?;
+    let input_end = input_start
+        .checked_add(input_bytes)
+        .ok_or(STATUS_INVALID_ARGUMENT)?;
+    let output_end = output_start
+        .checked_add(output_bytes)
+        .ok_or(STATUS_INVALID_ARGUMENT)?;
     if input_start < output_end && output_start < input_end {
         return Err(STATUS_INVALID_ARGUMENT);
     }
@@ -130,7 +134,11 @@ fn write_summary_records(
             x: summary.x,
             z: summary.z,
             top_y: summary.top_non_air_y.unwrap_or(0),
-            has_top: if summary.top_non_air_y.is_some() { 1 } else { 0 },
+            has_top: if summary.top_non_air_y.is_some() {
+                1
+            } else {
+                0
+            },
             non_air_blocks: summary.non_air_blocks,
         })
         .collect();
@@ -443,7 +451,14 @@ pub extern "C" fn topology_chunk_summarize_scheduled(
             return STATUS_INVALID_ARGUMENT;
         }
         let snapshot = match copy_snapshot_from_ffi(
-            block_state_ids, block_count, width, depth, height, min_y, output, output_capacity,
+            block_state_ids,
+            block_count,
+            width,
+            depth,
+            height,
+            min_y,
+            output,
+            output_capacity,
         ) {
             Ok(snapshot) => Arc::new(snapshot),
             Err(status) => return status,
@@ -478,7 +493,10 @@ pub extern "C" fn topology_chunk_summarize_scheduled(
                 let cancellation = chunk.cancellation_token();
                 let epoch = chunk.epoch_domain();
                 match scheduler.execute_graph_dynamic_with_context_epoch_cancellable(
-                    &graph, tasks, cancellation, &epoch,
+                    &graph,
+                    tasks,
+                    cancellation,
+                    &epoch,
                 ) {
                     Ok(_) => match published.lock() {
                         Ok(mut slot) => slot.take().map_or(STATUS_STALE, |summaries| {
@@ -583,7 +601,10 @@ mod tests {
             ),
             STATUS_UNKNOWN_HANDLE
         );
-        assert_eq!(topology_dimension_destroy(runtime, world, dimension), STATUS_OK);
+        assert_eq!(
+            topology_dimension_destroy(runtime, world, dimension),
+            STATUS_OK
+        );
         assert_eq!(topology_world_destroy(runtime, world), STATUS_OK);
         assert_eq!(topology_runtime_destroy(runtime), STATUS_OK);
     }
