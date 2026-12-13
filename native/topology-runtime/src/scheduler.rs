@@ -350,6 +350,7 @@ impl Scheduler {
                             id.index(),
                             rayon::current_thread_index(),
                             SchedulerEventKind::Panicked,
+                            None,
                         );
                         DynamicEvent::Panicked(id)
                     };
