@@ -54,8 +54,10 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Implement opt-in `/topology analyze-chunk`: capture a real loaded chunk on the server thread and copy primitive block-state IDs through Java 25 FFM.
 - [x] Dispatch snapshot compute from a bounded JVM executor into the persistent Rust Scheduler/Rayon pool; return the read-only result asynchronously to the server thread.
 - [x] Add native chunk cancellation/epoch validation plus JVM load-generation validation to reject results after unload/reload.
-- [ ] Add a general owner-thread world-state commit protocol with snapshot revision validation. The current summary command is read-only and only posts a completion notification on the server thread.
+- [x] Add a read-only owner-thread result-publication gate: validate chunk load generation and compare the complete current block-state snapshot with the submitted snapshot before publishing results.
+- [ ] Add general mutation revision hooks and an owner-thread world-state commit protocol for future mutating workloads, including block entities and other non-block-state data.
 - [x] Add ABI integration coverage for scheduler-backed compute on a loaded chunk and rejection after unload.
+- [x] Add unit tests for exact snapshot revision matching, generation mismatch, changed block-state IDs, and length mismatch.
 - [ ] Add deterministic race tests for unload-during-compute and unload/reload while queued, plus save/load coverage.
 - [ ] Establish reproducible Vanilla and Topology CPU-only benchmarks before optimization.
 - [x] Add an initial bounded Rust-owned block-state snapshot type and deterministic parallel column-summary kernel; Fabric's opt-in command now exercises it with real chunk data.
