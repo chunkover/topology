@@ -1,11 +1,11 @@
 package dev.chunkover.topology.loader
 
 /**
- * Narrow, versioned operations expected from the eventual FFM/JNI binding.
+ * Injectable lifecycle-capable API used by the JVM lifecycle coordinator.
  *
- * This interface is deliberately injectable: tests can validate lifecycle
- * ownership without loading a native library. No concrete ABI binding ships
- * in this stage.
+ * Tests use a fake implementation. The current production FFM implementation
+ * deliberately exposes only NativeRuntimeControlApi because Rust's v1 ABI
+ * does not yet define world/dimension/chunk lifecycle operations.
  */
 public interface NativeRuntimeControlApi {
     public val abiVersion: Int
