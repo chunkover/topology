@@ -13,7 +13,7 @@ mod scheduler;
 mod task_graph;
 
 pub use cancellation::CancellationToken;
-pub use chunk::{ChunkContext, ChunkId};
+pub use chunk::{ChunkContext, ChunkId, ChunkLease, ChunkOwnershipError};
 pub use epoch::{EpochDomain, EpochError, EpochToken};
 pub use lifecycle::{DimensionContext, LifecycleError, WorldContext};
 pub use resource::{Resource, ResourceAccessError, TaskContext};
