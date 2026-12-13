@@ -151,7 +151,9 @@ impl RuntimeHost {
     fn allocate_child_handle(state: &mut LifecycleState) -> Result<u64, RuntimeHostError> {
         const MAX_HANDLE: u64 = 0x00ff_ffff_ffff_ffff;
         let handle = state.next_handle.max(1);
-        if handle > MAX_HANDLE { return Err(RuntimeHostError::HandleSpaceExhausted); }
+        if handle > MAX_HANDLE {
+            return Err(RuntimeHostError::HandleSpaceExhausted);
+        }
         state.next_handle = handle
             .checked_add(1)
             .ok_or(RuntimeHostError::HandleSpaceExhausted)?;
@@ -195,13 +197,16 @@ impl RuntimeHost {
             .lock()
             .map_err(|_| RuntimeHostError::Poisoned)?;
         Self::ensure_open(&state)?;
-        let world_context = state
-            .worlds
-            .get(&world)
-            .ok_or(RuntimeHostError::UnknownWorld(world))?;
+        let world_context = Arc::clone(
+            &state
+                .worlds
+                .get(&world)
+                .ok_or(RuntimeHostError::UnknownWorld(world))?
+                .context,
+        );
         let handle = Self::allocate_child_handle(&mut state)?;
         let dimension_id = format!("topology:dimension/{world}/{handle}");
-        let context = world_context.context.create_dimension(dimension_id)?;
+        let context = world_context.create_dimension(dimension_id)?;
         state
             .dimensions
             .insert(handle, DimensionEntry { world, context });
