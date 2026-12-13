@@ -295,8 +295,7 @@ impl Scheduler {
                         if panic_task.is_none() {
                             if let Some(children) = dependents.get(&id) {
                                 for child in children {
-                                    let count =
-                                        remaining.get_mut(child).expect("dependent exists");
+                                    let count = remaining.get_mut(child).expect("dependent exists");
                                     *count -= 1;
                                     if *count == 0 {
                                         ready.insert(*child);
@@ -305,9 +304,8 @@ impl Scheduler {
                             }
                             while let Some(next) = ready.pop_first() {
                                 let task = tasks.remove(&next).expect("task set validated");
-                                let access = graph
-                                    .task_access(next)
-                                    .expect("task access must exist");
+                                let access =
+                                    graph.task_access(next).expect("task access must exist");
                                 let events = event_tx.clone();
                                 scope.spawn(move |_| {
                                     let event = if std::panic::catch_unwind(
