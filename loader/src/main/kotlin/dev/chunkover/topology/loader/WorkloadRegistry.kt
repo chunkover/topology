@@ -69,6 +69,21 @@ public sealed interface WorkloadEligibility {
     public data object UNSUPPORTED_DETERMINISM : WorkloadEligibility
 }
 
+/** A typed registration handle retaining the exact definition registered under its descriptor ID. */
+public class WorkloadRegistration<C : Any, S : Any, R : Any> internal constructor(
+    public val definition: WorkloadDefinition<C, S, R>,
+    private val descriptorRegistration: AutoCloseable,
+) : AutoCloseable {
+    private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    public val descriptor: WorkloadDescriptor
+        get() = definition.descriptor
+
+    override fun close() {
+        if (closed.compareAndSet(false, true)) descriptorRegistration.close()
+    }
+}
+
 /**
  * Thread-safe registry for workload contracts.
  *
@@ -80,15 +95,34 @@ public class WorkloadRegistry : AutoCloseable {
     private val descriptors = linkedMapOf<String, WorkloadDescriptor>()
     private var closed = false
 
+    /** Registers a descriptor without attaching executable provider/computer callbacks. */
     @Synchronized
     public fun register(descriptor: WorkloadDescriptor): AutoCloseable {
         check(!closed) { "workload registry is closed" }
+        registerDescriptor(descriptor)
+        return Registration(this, descriptor.id)
+    }
+
+    /**
+     * Registers a typed definition while retaining its exact generic contract
+     * in the returned handle. Registration remains metadata-only: the registry
+     * never invokes the provider or computer.
+     */
+    @Synchronized
+    public fun <C : Any, S : Any, R : Any> register(
+        definition: WorkloadDefinition<C, S, R>,
+    ): WorkloadRegistration<C, S, R> {
+        check(!closed) { "workload registry is closed" }
+        registerDescriptor(definition.descriptor)
+        return WorkloadRegistration(definition, Registration(this, definition.descriptor.id))
+    }
+
+    private fun registerDescriptor(descriptor: WorkloadDescriptor) {
         require(descriptor.determinism != WorkloadDeterminism.NON_DETERMINISTIC) {
             "non-deterministic workloads cannot be registered for parallel execution"
         }
         require(descriptor.id !in descriptors) { "workload is already registered: ${descriptor.id}" }
         descriptors[descriptor.id] = descriptor
-        return Registration(this, descriptor.id)
     }
 
     @Synchronized
