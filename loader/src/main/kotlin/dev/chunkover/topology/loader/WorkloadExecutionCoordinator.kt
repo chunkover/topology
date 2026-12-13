@@ -35,10 +35,10 @@ public sealed interface WorkloadSubmission<out R : Any> {
 /**
  * A handle for a single typed workload execution.
  *
- * Cancellation is cooperative: queued tasks remain in the bounded executor
- * until dequeued, at which point they are skipped. Running computers must
- * periodically consult their own interruption/cancellation strategy if they
- * need prompt cancellation.
+ * Queued tasks are skipped when dequeued. Running computations are not
+ * interrupted by this handle; cancellation is observed after the computation
+ * returns and prevents its result from being published. A workload that needs
+ * prompt cancellation must use a separately designed cancellable compute contract.
  */
 public class WorkloadTask<R : Any> internal constructor() {
     private val stateRef = AtomicReference(WorkloadTaskState.QUEUED)
@@ -86,8 +86,9 @@ public class WorkloadTask<R : Any> internal constructor() {
  * worker threads. Completed results are queued and may only be validated and
  * published by drainCompletions() on the same owner thread.
  *
- * This first coordinator uses a bounded JVM executor. It does not yet submit
- * directly to the Rust Scheduler; that bridge is a later integration step.
+ * This coordinator uses a bounded JVM executor. A workload computer may call
+ * a separately owned native bridge; the coordinator itself does not expose
+ * Rust-specific types or pass Minecraft objects across the boundary.
  */
 public class WorkloadExecutionCoordinator(
     private val ownerThread: Thread,
