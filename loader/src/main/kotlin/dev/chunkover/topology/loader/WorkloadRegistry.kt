@@ -5,23 +5,42 @@ package dev.chunkover.topology.loader
  * scheduled by Topology. A descriptor is metadata only: registering it never
  * executes user code or grants permission to access Minecraft state.
  */
-public data class WorkloadDescriptor(
-    val id: String,
-    val requiredRevisionComponents: Set<ChunkRevisionComponent>,
-    val determinism: WorkloadDeterminism,
-    val executionMode: WorkloadExecutionMode = WorkloadExecutionMode.DETACHED_READ_ONLY,
+public class WorkloadDescriptor(
+    public val id: String,
+    requiredRevisionComponents: Set<ChunkRevisionComponent>,
+    public val determinism: WorkloadDeterminism,
+    public val executionMode: WorkloadExecutionMode = WorkloadExecutionMode.DETACHED_READ_ONLY,
 ) {
+    /** Defensive immutable copy: callers cannot change a registered contract through an alias. */
+    public val requiredRevisionComponents: Set<ChunkRevisionComponent> =
+        java.util.Collections.unmodifiableSet(LinkedHashSet(requiredRevisionComponents))
+
     init {
         require(id.matches(Regex("[a-z0-9][a-z0-9_.-]{1,127}"))) {
             "workload id must be a stable namespaced-style identifier"
         }
-        require(requiredRevisionComponents.isNotEmpty()) {
+        require(this.requiredRevisionComponents.isNotEmpty()) {
             "a workload must declare at least one revision component"
         }
         require(executionMode == WorkloadExecutionMode.DETACHED_READ_ONLY) {
             "only detached read-only workloads are currently supported"
         }
     }
+
+    override fun equals(other: Any?): Boolean =
+        other is WorkloadDescriptor &&
+            id == other.id &&
+            requiredRevisionComponents == other.requiredRevisionComponents &&
+            determinism == other.determinism &&
+            executionMode == other.executionMode
+
+    override fun hashCode(): Int =
+        (((id.hashCode() * 31 + requiredRevisionComponents.hashCode()) * 31 +
+            determinism.hashCode()) * 31 + executionMode.hashCode())
+
+    override fun toString(): String =
+        "WorkloadDescriptor(id=$id, requiredRevisionComponents=$requiredRevisionComponents, " +
+            "determinism=$determinism, executionMode=$executionMode)"
 }
 
 /** Determinism guarantee requested by a workload. */
