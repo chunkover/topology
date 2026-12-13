@@ -64,9 +64,10 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeControlAp
             }.onFailure { failure = accumulate(failure, it) }
         }
         if (handles.isEmpty()) {
-            runCatching { bindings.close() }
-                .onFailure { failure = accumulate(failure, it) }
-            if (handles.isEmpty() && failure !is IllegalStateException) closed = true
+            runCatching {
+                bindings.close()
+                closed = true
+            }.onFailure { failure = accumulate(failure, it) }
         }
         failure?.let { throw IllegalStateException("failed to close FFM native runtime control", it) }
         check(closed) { "native runtimes remain registered; refusing to unload the library" }
