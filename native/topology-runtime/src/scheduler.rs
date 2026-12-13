@@ -18,10 +18,16 @@ impl std::fmt::Display for SchedulerError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidWorkerCount => formatter.write_str("worker count must be non-zero"),
-            Self::PoolBuild(message) => write!(formatter, "failed to build worker pool: {message}"),
+            Self::PoolBuild(message) => {
+                write!(formatter, "failed to build worker pool: {message}")
+            }
             Self::Graph(error) => write!(formatter, "invalid task graph: {error:?}"),
-            Self::MissingTask(task) => write!(formatter, "no executable supplied for task {}", task.index()),
-            Self::UnexpectedTask(task) => write!(formatter, "executable supplied for unknown task {}", task.index()),
+            Self::MissingTask(task) => {
+                write!(formatter, "no executable supplied for task {}", task.index())
+            }
+            Self::UnexpectedTask(task) => {
+                write!(formatter, "executable supplied for unknown task {}", task.index())
+            }
         }
     }
 }
@@ -64,7 +70,8 @@ impl Scheduler {
     where
         T: Send,
     {
-        self.pool.install(|| tasks.into_par_iter().map(|task| task()).collect())
+        self.pool
+            .install(|| tasks.into_par_iter().map(|task| task()).collect())
     }
 
     /// Executes a task graph in dependency-ordered parallel waves.
@@ -84,7 +91,8 @@ impl Scheduler {
                 return Err(SchedulerError::MissingTask(task_id));
             }
         }
-        if let Some(unexpected) = tasks.keys().find(|task| !graph.task_ids().contains(task)) {
+        let graph_task_ids = graph.task_ids();
+        if let Some(unexpected) = tasks.keys().find(|task| !graph_task_ids.contains(task)) {
             return Err(SchedulerError::UnexpectedTask(*unexpected));
         }
 
@@ -104,8 +112,8 @@ impl Scheduler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Mutex};
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
 
     #[test]
     fn rejects_zero_workers() {
@@ -118,11 +126,8 @@ mod tests {
     #[test]
     fn executes_batch_and_returns_results_in_input_order() {
         let scheduler = Scheduler::new(2).unwrap();
-        let tasks: Vec<Box<dyn FnOnce() -> i32 + Send>> = vec![
-            Box::new(|| 10),
-            Box::new(|| 20),
-            Box::new(|| 30),
-        ];
+        let tasks: Vec<Box<dyn FnOnce() -> i32 + Send>> =
+            vec![Box::new(|| 10), Box::new(|| 20), Box::new(|| 30)];
         let results = scheduler.execute_batch(tasks);
         assert_eq!(results, vec![10, 20, 30]);
         assert_eq!(scheduler.worker_count(), 2);
@@ -175,9 +180,12 @@ mod tests {
         let mut tasks = BTreeMap::new();
         let unexpected = TaskId(99);
         let ran_task = Arc::clone(&ran);
-        tasks.insert(unexpected, Box::new(move || {
-            ran_task.fetch_add(1, Ordering::SeqCst);
-        }) as Box<dyn FnOnce() + Send>);
+        tasks.insert(
+            unexpected,
+            Box::new(move || {
+                ran_task.fetch_add(1, Ordering::SeqCst);
+            }) as Box<dyn FnOnce() + Send>,
+        );
 
         assert!(matches!(
             scheduler.execute_graph(&graph, tasks),
