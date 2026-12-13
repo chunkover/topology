@@ -66,8 +66,11 @@ pub extern "C" fn topology_runtime_cancel(handle: u64) -> i32 {
         if handle == 0 || handle > HANDLE_MASK {
             return STATUS_INVALID_ARGUMENT;
         }
+        let Some(handle) = topology_runtime::RuntimeHandle::from_abi(handle) else {
+            return STATUS_INVALID_ARGUMENT;
+        };
         process_runtime_host()
-            .cancel(topology_runtime::RuntimeHandle::from_abi(handle))
+            .cancel(handle)
             .map_or_else(status_for_error, |_| STATUS_OK)
     })) {
         Ok(status) => status,
@@ -82,8 +85,11 @@ pub extern "C" fn topology_runtime_destroy(handle: u64) -> i32 {
         if handle == 0 || handle > HANDLE_MASK {
             return STATUS_INVALID_ARGUMENT;
         }
+        let Some(handle) = topology_runtime::RuntimeHandle::from_abi(handle) else {
+            return STATUS_INVALID_ARGUMENT;
+        };
         process_runtime_host()
-            .destroy(topology_runtime::RuntimeHandle::from_abi(handle))
+            .destroy(handle)
             .map_or_else(status_for_error, |_| STATUS_OK)
     })) {
         Ok(status) => status,
