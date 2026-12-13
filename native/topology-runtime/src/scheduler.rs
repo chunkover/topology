@@ -4,6 +4,9 @@ use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
+enum DynamicJob { Run(TaskId, Box<dyn FnOnce() + Send>), Stop }
+enum DynamicEvent { Completed(TaskId), Panicked(TaskId) }
+
 /// A task closure that receives a lifetime-scoped resource capability context.
 pub type ContextTask = Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>;
 
@@ -15,6 +18,7 @@ pub enum SchedulerError {
     Graph(TaskGraphError),
     MissingTask(TaskId),
     UnexpectedTask(TaskId),
+    TaskPanicked(TaskId),
 }
 
 impl std::fmt::Display for SchedulerError {
@@ -102,6 +106,114 @@ impl Scheduler {
             });
             completed.extend(level);
         }
+        Ok(completed)
+    }
+
+    /// Executes tasks as soon as all dependency and resource-conflict predecessors finish.
+    ///
+    /// Newly-ready dependents are dispatched without waiting for unrelated tasks.
+    /// Conflicting resource accesses are serialized in stable topological order.
+    /// The returned IDs are in observed completion order. A task panic is contained
+    /// and returned as TaskPanicked; tasks not yet dispatched are not executed.
+    pub fn execute_graph_dynamic(
+        &self,
+        graph: &TaskGraph,
+        mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
+    ) -> Result<Vec<TaskId>, SchedulerError> {
+        use std::collections::BTreeSet;
+        use std::sync::mpsc;
+        use std::sync::{Arc, Mutex};
+
+        let dependencies = graph.scheduling_dependencies().map_err(SchedulerError::Graph)?;
+        let expected: BTreeSet<_> = graph.task_ids().into_iter().collect();
+        let supplied: BTreeSet<_> = tasks.keys().copied().collect();
+        if let Some(missing) = expected.difference(&supplied).next() {
+            return Err(SchedulerError::MissingTask(*missing));
+        }
+        if let Some(unexpected) = supplied.difference(&expected).next() {
+            return Err(SchedulerError::UnexpectedTask(*unexpected));
+        }
+
+        let mut remaining: BTreeMap<_, _> = dependencies.iter()
+            .map(|(task, deps)| (*task, deps.len())).collect();
+        let mut dependents: BTreeMap<TaskId, Vec<TaskId>> = BTreeMap::new();
+        for (task, deps) in &dependencies {
+            for dependency in deps {
+                dependents.entry(*dependency).or_default().push(*task);
+            }
+        }
+        let mut ready: BTreeSet<_> = remaining.iter()
+            .filter_map(|(task, count)| (*count == 0).then_some(*task)).collect();
+
+        let (job_tx, job_rx) = mpsc::channel::<DynamicJob>();
+        let job_rx = Arc::new(Mutex::new(job_rx));
+        let (event_tx, event_rx) = mpsc::channel::<DynamicEvent>();
+        let worker_count = self.worker_count.get();
+        let mut completed = Vec::with_capacity(graph.task_count());
+        let mut dispatched = 0usize;
+
+        std::thread::scope(|scope| {
+            for _ in 0..worker_count {
+                let receiver = Arc::clone(&job_rx);
+                let events = event_tx.clone();
+                scope.spawn(move || loop {
+                    let message = receiver.lock().expect("job receiver poisoned").recv();
+                    match message {
+                        Ok(DynamicJob::Run(id, task)) => {
+                            let event = if std::panic::catch_unwind(
+                                std::panic::AssertUnwindSafe(task)
+                            ).is_ok() {
+                                DynamicEvent::Completed(id)
+                            } else {
+                                DynamicEvent::Panicked(id)
+                            };
+                            if events.send(event).is_err() { break; }
+                        }
+                        Ok(DynamicJob::Stop) | Err(_) => break,
+                    }
+                });
+            }
+            drop(event_tx);
+
+            while let Some(id) = ready.pop_first() {
+                let task = tasks.remove(&id).expect("task set validated");
+                job_tx.send(DynamicJob::Run(id, task))
+                    .map_err(|_| SchedulerError::PoolBuild("dynamic worker channel closed".into()))?;
+                dispatched += 1;
+            }
+
+            while completed.len() < graph.task_count() {
+                match event_rx.recv() {
+                    Ok(DynamicEvent::Completed(id)) => {
+                        completed.push(id);
+                        if let Some(children) = dependents.get(&id) {
+                            for child in children {
+                                let count = remaining.get_mut(child).expect("dependent exists");
+                                *count -= 1;
+                                if *count == 0 { ready.insert(*child); }
+                            }
+                        }
+                        while let Some(next) = ready.pop_first() {
+                            let task = tasks.remove(&next).expect("task set validated");
+                            if job_tx.send(DynamicJob::Run(next, task)).is_err() {
+                                for _ in 0..worker_count { let _ = job_tx.send(DynamicJob::Stop); }
+                                return Err(SchedulerError::PoolBuild("dynamic worker channel closed".into()));
+                            }
+                            dispatched += 1;
+                        }
+                    }
+                    Ok(DynamicEvent::Panicked(id)) => {
+                        for _ in 0..worker_count { let _ = job_tx.send(DynamicJob::Stop); }
+                        return Err(SchedulerError::TaskPanicked(id));
+                    }
+                    Err(_) => return Err(SchedulerError::PoolBuild("dynamic worker event channel closed".into())),
+                }
+            }
+            debug_assert_eq!(dispatched, graph.task_count());
+            for _ in 0..worker_count { let _ = job_tx.send(DynamicJob::Stop); }
+            Ok(())
+        })?;
+
         Ok(completed)
     }
 
@@ -269,6 +381,48 @@ mod tests {
 
         scheduler.execute_graph_with_context(&graph, tasks).unwrap();
         assert_eq!(rejected.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn dynamic_executor_releases_dependents_while_unrelated_task_is_running() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let scheduler = Scheduler::new(2).unwrap();
+        let mut graph = TaskGraph::new();
+        let slow = graph.add_task();
+        let fast = graph.add_task();
+        let dependent = graph.add_task();
+        graph.add_dependency(dependent, fast).unwrap();
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let ran = Arc::new(AtomicUsize::new(0));
+        let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>> = BTreeMap::new();
+        let tx = started_tx.clone();
+        tasks.insert(slow, Box::new(move || { tx.send(()).unwrap(); release_rx.recv().unwrap(); }));
+        tasks.insert(fast, Box::new(move || { started_tx.send(()).unwrap(); }));
+        let ran_task = Arc::clone(&ran);
+        tasks.insert(dependent, Box::new(move || { ran_task.fetch_add(1, Ordering::SeqCst); }));
+        let runner = std::thread::spawn(move || scheduler.execute_graph_dynamic(&graph, tasks));
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while ran.load(Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert_eq!(ran.load(Ordering::SeqCst), 1);
+        release_tx.send(()).unwrap();
+        assert_eq!(runner.join().unwrap().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn dynamic_executor_contains_task_panics() {
+        let scheduler = Scheduler::new(1).unwrap();
+        let mut graph = TaskGraph::new();
+        let task = graph.add_task();
+        let mut tasks = BTreeMap::new();
+        tasks.insert(task, Box::new(|| panic!("expected test panic")) as Box<dyn FnOnce() + Send>);
+        assert!(matches!(scheduler.execute_graph_dynamic(&graph, tasks),
+            Err(SchedulerError::TaskPanicked(id)) if id == task));
     }
 
     #[test]
