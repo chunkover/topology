@@ -1409,6 +1409,9 @@ mod tests {
         assert_eq!(worker_metrics[0].tasks_completed, 2);
         assert_eq!(worker_metrics[0].active_tasks, 0);
         assert!(worker_metrics[0].total_task_time_ns > 0);
+        assert!(worker_metrics[0].measurement_window_ns > 0);
+        assert!(worker_metrics[0].busy_basis_points > 0);
+        assert!(worker_metrics[0].busy_basis_points <= 10_000);
         assert!(
             trace
                 .windows(2)
