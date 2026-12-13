@@ -36,6 +36,14 @@ The current Rust crate exposes a deterministic task graph and a bounded Rayon wo
 
 This is a generic executor primitive, not a Minecraft integration. Access sets are declarations, not memory protection: the runtime cannot yet enforce that closures only touch declared resources, and it cannot infer hidden reads, writes, aliases, or mod side effects. Empty access sets therefore mean the caller asserts independence from all resources tracked by this graph. Incorrect declarations can still cause data races or semantic bugs.
 
+## Region partition and registry
+
+- Each `DimensionContext` has an immutable `RegionLayout`. The default bootstrap layout is 8 × 8 chunks; callers can select another positive width/depth with `WorldContext::create_dimension_with_region_layout`. This is a runtime partitioning default, not a claim that 8 × 8 is the optimal Minecraft scheduling granularity.
+- Region coordinates use Euclidean division (`div_euclid`) of signed chunk coordinates by the configured width/depth. This avoids the truncation-toward-zero error around negative chunk coordinates.
+- A region is created lazily when its first chunk is registered. All loaded chunks mapping to the same region coordinates share one `Arc<RegionContext>`. Its owner identifier is unique and stable for that RegionContext's lifetime.
+- `DimensionContext::get_region_for_chunk` returns the active region containing a chunk coordinate, and `region_count` reports active region contexts. The registry removes and closes a region when its last registered chunk unloads; a later reload receives a new RegionContext and owner identifier.
+- Region membership is spatial metadata only at this stage. It does not yet schedule tasks, acquire chunk leases on behalf of a region, serialize cross-region interactions, migrate entities, or hook into Minecraft's chunk lifecycle. Region scheduler and ownership-transfer semantics remain subsequent work.
+
 ## Lifecycle epochs and validated commits
 
 - `EpochDomain` represents one lifecycle boundary, such as a world instance or dimension. Work captures an `EpochToken` with `snapshot()` before it starts.
