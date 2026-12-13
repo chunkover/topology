@@ -37,7 +37,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [ ] Add configurable admission/backpressure.
 - [x] Add initial bounded aggregate task metrics for scheduler task counts, active/peak concurrency, and execution durations.
 - [x] Add a bounded dynamic-task lifecycle trace with dispatch-to-start queue-wait measurements.
-- [ ] Add deterministic replay/trace support for scheduler decisions and per-dependency blocking explanations.
+- [x] Record prerequisite blocked/satisfied edges for dependency-wait diagnosis.
+- [ ] Add deterministic replay/trace support for scheduler decisions and dependency-edge origin explanations.
 - [ ] Define per-kernel determinism classes and numeric equivalence policies.
 - [ ] Add bounded metrics, trace retention, diagnostic export, and instrumentation-overhead benchmarks.
 - [ ] Extend ownership enforcement to Minecraft state adapters and eliminate unsafe alternate aliases.
