@@ -6,6 +6,7 @@ package dev.chunkover.topology.loader
 public enum class OwnerThreadCommitResult {
     COMMITTED,
     STALE,
+    INSUFFICIENT_REVISION,
 }
 
 /**
@@ -28,10 +29,15 @@ public class OwnerThreadCommitProtocol(
         revision: ChunkSnapshotRevision,
         currentGeneration: () -> Long?,
         currentBlockStateIds: () -> IntArray,
+        requiredComponents: Set<ChunkRevisionComponent> = setOf(ChunkRevisionComponent.BLOCK_STATES),
         operation: () -> T,
     ): OwnerThreadCommitResult {
         check(Thread.currentThread() === ownerThread) {
             "owner-thread commit attempted from a non-owner thread"
+        }
+
+        if (!revision.coverage.supports(requiredComponents)) {
+            return OwnerThreadCommitResult.INSUFFICIENT_REVISION
         }
 
         val generationBeforeRead = currentGeneration()
