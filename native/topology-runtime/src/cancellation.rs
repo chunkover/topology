@@ -36,7 +36,10 @@ impl CancellationToken {
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Acquire)
-            || self.parents.iter().any(|parent| parent.load(Ordering::Acquire))
+            || self
+                .parents
+                .iter()
+                .any(|parent| parent.load(Ordering::Acquire))
     }
 
     /// Creates a new token that observes cancellation from both input tokens.
