@@ -60,7 +60,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Track block-entity insertion/removal lifecycle epochs for currently loaded chunks; do not promote this to internal block-entity data coverage.
 - [x] Add a JVM-side identity-based block-entity membership revision primitive with generation and exact-object comparison tests.
 - [x] Add a Fabric block-entity membership adapter over live and pending positions; snapshot live object identity and pending packed NBT without promoting pending entries.
-- [ ] Wire block-entity membership capture/revalidation and lifecycle-epoch reads into the owner-thread revision gate.
+- [x] Wire block-entity membership capture/revalidation to tracked lifecycle-epoch reads; both operations are server-thread-only and reject missing or changed epochs. This remains a membership invalidation primitive, not `BLOCK_ENTITIES` workload coverage.
 - [ ] Audit Minecraft 26.4 BlockEntity dirty-marking and persistence/update paths; add narrowly scoped internal-data invalidation only where exact method coverage is verified.
 - [ ] Add fixtures for vanilla and MOD block-entity replacement, NBT load/save, dirty marking, and direct field mutation limitations.
 - [ ] Audit fluid-state mutation paths after the block-entity membership/content contract is established.
