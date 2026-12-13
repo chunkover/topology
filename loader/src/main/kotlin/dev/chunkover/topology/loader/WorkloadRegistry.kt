@@ -37,6 +37,8 @@ public enum class WorkloadDeterminism {
 /** Explicit boundary; mutation modes remain unavailable until commit coverage exists. */
 public enum class WorkloadExecutionMode {
     DETACHED_READ_ONLY,
+    /** Reserved marker; rejected until complete owner-thread commit contracts exist. */
+    OWNER_THREAD_MUTATION_RESERVED,
 }
 
 /** Result of checking a descriptor against a trusted captured revision. */
