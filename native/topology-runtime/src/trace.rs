@@ -54,7 +54,8 @@ impl SchedulerTrace {
         dispatched_at_ns: Option<u64>,
     ) -> u64 {
         let timestamp_ns = u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        let queue_wait_ns = dispatched_at_ns.map(|dispatched| timestamp_ns.saturating_sub(dispatched));
+        let queue_wait_ns =
+            dispatched_at_ns.map(|dispatched| timestamp_ns.saturating_sub(dispatched));
         let mut state = self.state.lock().expect("scheduler trace mutex poisoned");
         let sequence = state.next_sequence;
         state.next_sequence = state.next_sequence.wrapping_add(1);
