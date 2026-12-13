@@ -76,14 +76,14 @@ The native runtime resolves the currently loaded chunk context and captures its 
 
 On the JVM side, the Fabric adapter tracks only currently loaded chunk coordinates using a monotonic generation sequence. It creates a `ChunkSnapshotRevision` token from the generation and the exact submitted block-state ID array. When native computation succeeds, completion is posted to the server thread. Before publishing the result, the adapter first checks that the generation is still current, then recaptures the full chunk block-state array on the server thread and compares every ID with the submitted snapshot. Unload removes the current generation; a reload receives a different sequence value. A changed block state or lifecycle therefore causes the result to be discarded.
 
-The current command remains read-only. The exact block-state comparison is a publication gate, not a general mutation commit protocol: it validates block-state IDs only and does not cover block entities, entities, biomes, lighting, scheduled ticks, or other mod-owned state. It also requires a second full chunk scan on the server thread, so it is a correctness-first manual integration step rather than a performance optimization. Native code never receives a Minecraft object. Before adding any mutating workload, Topology must define complete per-workload revision coverage and perform all mutations on the owning Minecraft thread.
+The current command remains read-only. The reusable `OwnerThreadCommitProtocol` is a publication gate, not yet a general mutation commit protocol. It captures the designated owner thread, rejects off-thread calls, checks generation before reading current state, lazily compares the exact block-state snapshot, and invokes the supplied short publication action only when current: it validates block-state IDs only and does not cover block entities, entities, biomes, lighting, scheduled ticks, or other mod-owned state. It also requires a second full chunk scan on the server thread, so it is a correctness-first manual integration step rather than a performance optimization. Native code never receives a Minecraft object. Before adding any mutating workload, Topology must define complete per-workload revision coverage and perform all mutations on the owning Minecraft thread.
 
 ## Validation gates
 
 - Rust tests for pointer validation, alignment, undersized output, dimension overflow, and exact input length.
 - JVM FFM integration test with a known synthetic snapshot and expected ordered summaries (implemented; CI passing).
 - Scheduler-backed ABI/FFM test against a registered chunk context, including rejection after unload (implemented; CI passing).
-- JVM unit tests for snapshot revision matching, load-generation mismatch, changed block-state IDs, and changed snapshot length (implemented; CI pending).
+- JVM unit tests for snapshot revision matching, load-generation mismatch, changed block-state IDs, changed snapshot length, owner-thread affinity, stale-action suppression, and commit failure propagation (implemented; CI pending).
 - Empty and maximum-size input boundary tests.
 - Verify the native function retains no caller pointer after return.
 - Run Rust format/tests/Clippy and Java 25 FFM integration tests (passing in CI run 49082906974).
