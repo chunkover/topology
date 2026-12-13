@@ -79,7 +79,7 @@ impl Scheduler {
     pub fn execute_graph_with_context(
         &self,
         graph: &TaskGraph,
-        mut tasks: BTreeMap<TaskId, Box<dyn FnOnce(TaskContext) + Send>>,
+        mut tasks: BTreeMap<TaskId, Box<dyn for<'a> FnOnce(TaskContext<'a>) + Send>>,
     ) -> Result<Vec<TaskId>, SchedulerError> {
         let levels = validate_task_ids(graph, tasks.keys().copied())?;
         let mut completed = Vec::with_capacity(graph.task_count());
@@ -88,7 +88,7 @@ impl Scheduler {
             let wave: Vec<_> = level
                 .iter()
                 .map(|task_id| {
-                    let access = graph.task_access(*task_id).expect("task access must exist").clone();
+                    let access = graph.task_access(*task_id).expect("task access must exist");
                     let task = tasks.remove(task_id).expect("task set validated");
                     (task, TaskContext::new(access))
                 })
