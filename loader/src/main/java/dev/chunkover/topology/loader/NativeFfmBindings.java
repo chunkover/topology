@@ -36,6 +36,10 @@ public final class NativeFfmBindings implements AutoCloseable {
             SymbolLookup symbols = SymbolLookup.libraryLookup(libraryPath, arena);
             this.abiVersion = bind(linker, symbols, "topology_abi_version",
                     FunctionDescriptor.of(ValueLayout.JAVA_INT));
+            this.chunkSummarize = bind(linker, symbols, "topology_chunk_summarize",
+                    FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT,
+                            ValueLayout.JAVA_INT, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT,
+                            ValueLayout.JAVA_INT, ValueLayout.ADDRESS, ValueLayout.JAVA_INT));
             this.create = bind(linker, symbols, "topology_runtime_create",
                     FunctionDescriptor.of(ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT));
             this.worldCreate = bind(linker, symbols, "topology_world_create",
