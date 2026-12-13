@@ -1214,6 +1214,38 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_executor_records_bounded_lifecycle_trace_and_queue_wait() {
+        let scheduler = Scheduler::new(1).unwrap();
+        let mut graph = TaskGraph::new();
+        let first = graph.add_task();
+        let second = graph.add_task();
+        graph.add_dependency(second, first).unwrap();
+        let mut tasks: BTreeMap<TaskId, Box<dyn FnOnce() + Send>> = BTreeMap::new();
+        tasks.insert(first, Box::new(|| {}));
+        tasks.insert(second, Box::new(|| {}));
+        scheduler.execute_graph_dynamic(&graph, tasks).unwrap();
+
+        let trace = scheduler.trace_snapshot();
+        let events_for = |id: TaskId| {
+            trace.iter().filter(|event| event.task_index == id.index()).map(|event| event.kind).collect::<Vec<_>>()
+        };
+        assert_eq!(events_for(first), vec![
+            SchedulerEventKind::Ready,
+            SchedulerEventKind::Dispatched,
+            SchedulerEventKind::Started,
+            SchedulerEventKind::Completed,
+        ]);
+        assert_eq!(events_for(second), vec![
+            SchedulerEventKind::Ready,
+            SchedulerEventKind::Dispatched,
+            SchedulerEventKind::Started,
+            SchedulerEventKind::Completed,
+        ]);
+        assert!(trace.iter().filter(|event| event.kind == SchedulerEventKind::Started).all(|event| event.queue_wait_ns.is_some()));
+        assert!(trace.windows(2).all(|pair| pair[0].sequence < pair[1].sequence));
+    }
+
+    #[test]
     fn dynamic_executor_contains_task_panics() {
         let scheduler = Scheduler::new(1).unwrap();
         let mut graph = TaskGraph::new();
