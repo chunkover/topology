@@ -266,6 +266,7 @@ impl Scheduler {
         let mut completed = Vec::with_capacity(graph.task_count());
         let mut active = 0usize;
         let mut panic_task = None;
+        let mut channel_closed = false;
 
         self.pool.scope(|scope| {
             while let Some(id) = ready.pop_first() {
@@ -332,19 +333,19 @@ impl Scheduler {
                         }
                     }
                     Err(_) => {
-                        panic_task.get_or_insert(TaskId(usize::MAX));
+                        channel_closed = true;
                         break;
                     }
                 }
             }
         });
 
+        if channel_closed {
+            return Err(SchedulerError::PoolBuild(
+                "dynamic worker event channel closed".into(),
+            ));
+        }
         if let Some(task) = panic_task {
-            if task.index() == usize::MAX {
-                return Err(SchedulerError::PoolBuild(
-                    "dynamic worker event channel closed".into(),
-                ));
-            }
             return Err(SchedulerError::TaskPanicked(task));
         }
         debug_assert_eq!(completed.len(), graph.task_count());
