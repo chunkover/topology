@@ -2,43 +2,51 @@
 
 ## No unmeasured speedup claims
 
-Topology will publish performance claims only with reproducible workloads, baselines, hardware details, software versions, and correctness results. More threads do not guarantee faster execution.
+Topology will publish performance claims only with reproducible workloads, baselines, hardware details, software versions, and correctness results. More threads, wider SIMD vectors, or a GPU do not guarantee faster execution.
 
 ## Metrics
 
 Capture at minimum:
-- tick duration and percentile distribution;
-- frame time and percentile distribution on clients;
-- task queue depth and wait time;
-- worker utilization and idle time;
-- task throughput and scheduler overhead;
+- server tick duration and p50/p95/p99 distribution;
+- client frame time and p50/p95/p99 distribution;
+- task queue depth, wait time, and scheduler overhead;
+- worker utilization, idle time, and work-stealing activity;
+- scalar/SIMD/GPU kernel throughput and selected backend;
+- CPU feature set, per-core utilization, cache misses where available;
+- GPU utilization, memory use, transfer time, dispatch time, and device queue depth;
 - JVM/native boundary call count and duration;
-- allocation rate, GC pauses, and memory footprint;
-- chunk generation/load throughput where applicable;
-- correctness failures, timeouts, and save/load consistency.
+- allocation rate, GC pauses, native memory, and peak resident memory;
+- chunk generation/load/save throughput where applicable;
+- correctness failures, timeouts, stale-result discards, and save/load consistency.
 
 ## Benchmark layers
 
-1. **Microbenchmarks:** scheduler, bridge, serialization, SIMD kernels.
-2. **Subsystem benchmarks:** chunk preparation, lighting, selected data transforms.
-3. **Integration benchmarks:** representative worlds, entity counts, redstone and modded workloads.
-4. **End-to-end benchmarks:** client frame times and server tick performance under controlled conditions.
+1. **Microbenchmarks:** scheduler, bridge, memory layout, scalar/SIMD kernels, GPU dispatch and transfer overhead.
+2. **Kernel benchmarks:** fixed-size and scaling sweeps for noise/density, voxel transforms, and selected meshing kernels.
+3. **Subsystem benchmarks:** chunk preparation, lighting candidates, and selected data transforms.
+4. **Integration benchmarks:** representative worlds, entity counts, redstone and modded workloads.
+5. **End-to-end benchmarks:** client frame times and server tick performance under controlled conditions.
 
-Compare against unmodified Minecraft and relevant established optimizations where fair and reproducible. Record configuration differences.
+For each eligible kernel compare scalar CPU, SIMD CPU, and GPU where implemented. Include small, medium, and large batch sizes to identify crossover points rather than reporting only the best GPU case.
+
+## Baselines and comparison matrix
+
+Compare unmodified Minecraft; Minecraft with Topology lifecycle/loader only; Topology CPU parallel scheduler without SIMD specialization; Topology with SIMD kernels; Topology with GPU kernels; and combined eligible optimizations. Compare against relevant established optimizations where fair and reproducible. Record exact versions, mod sets, configuration, world fixture/seed, hardware, warm-up, sample counts, and raw results. Competitor server implementations such as Pumpkin or FerrumC are not direct substitutes for JVM/modded-Minecraft baselines; compare them only on carefully matched protocol/server workloads and label the architectural difference.
 
 ## Correctness gates
 
-A faster result is invalid if it changes required behavior or corrupts state. Benchmark runs should include invariant checks and repeatable seeds where possible. Stress tests should include chunk/region boundaries, entity movement, world unload, save operations, and high task contention.
+A faster result is invalid if it changes required behavior or corrupts state. Benchmark runs should include invariant checks and repeatable seeds where possible. Stress tests should include chunk/region boundaries, entity movement, world unload, save operations, high task contention, cancellation, and stale asynchronous GPU results.
+
+SIMD implementations require scalar equivalence tests, including tails, alignment, overflow, and deterministic output. GPU implementations require CPU/GPU equivalence tolerances appropriate to the kernel, explicit determinism classification, device-loss handling, cancellation, and stale-epoch rejection.
 
 ## CPU optimization policy
 
-Start with scalar code and profile first. Add SIMD only when:
-- a specific kernel is demonstrably hot;
-- the data layout is suitable;
-- the optimized implementation passes equivalence tests;
-- runtime dispatch and fallback work;
-- end-to-end benchmarks show a meaningful improvement.
+Start with scalar code, suitable data layout, and profiling. Add SIMD only when a specific kernel is hot, the layout is suitable, equivalence and fallback tests pass, and end-to-end benchmarks show a meaningful improvement.
+
+## GPU admission policy
+
+GPU is not a default execution destination. Include transfer, staging allocation, dispatch, synchronization, contention, and result validation in the cost model. The planner should select GPU only above a measured crossover threshold. CPU fallback must remain available when the GPU is absent, busy, unsupported, or loses its device.
 
 ## Reporting
 
-Every benchmark report should include CPU model and feature set, core/thread count, memory, OS, JVM, Minecraft version, loader/mod set, world seed or fixture, warm-up policy, sample count, and raw results. Avoid comparing numbers from materially different environments without qualification.
+Every benchmark report should include CPU model and feature set, core/thread count, memory, GPU model/driver/API, OS, JVM, Minecraft version, loader/mod set, world seed or fixture, warm-up policy, sample count, raw results, and correctness outcomes.
