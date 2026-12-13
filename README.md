@@ -10,6 +10,8 @@ The project combines a Kotlin/Java JVM integration layer with a Rust native runt
 
 ## Documentation
 
+- [Getting started: build and try the current prototype](docs/GETTING-STARTED.md)
+
 - [Product principles](docs/PRODUCT-PRINCIPLES.md)
 - [Project goals and scope](docs/GOALS.md)
 - [Architecture](docs/ARCHITECTURE.md)
