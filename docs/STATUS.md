@@ -12,6 +12,7 @@ Topology is in its initial bootstrap stage. The architecture and scope documents
 - Rust Cargo workspace and a native runtime library crate.
 - Bounded Rayon worker pool for batches of independent caller-owned tasks, with configurable worker count and input-order result collection.
 - Dependency-aware graph execution in deterministic waves; all closures are validated before execution, and each wave completes before the next begins.
+- Single-threaded deterministic reference executor using the same dependency and access-conflict waves as the Rayon scheduler.
 - Declared per-task resource access sets with read/read compatibility and write/read or write/write conflict separation.
 - CI verification: Rust formatting, all Rust workspace tests, Clippy with warnings denied, and Kotlin Gradle tests passed in GitHub Actions run `49055795727`.
 - Deterministic task dependency graph:
