@@ -1,9 +1,8 @@
 # Roadmap
 
-This roadmap is directional. Milestones are gated by evidence and may be reordered.
+This roadmap is directional. Milestones are gated by evidence and may be reordered. SIMD and GPU are explicit product capabilities, but they must follow working game-data adapters and reproducible benchmarks rather than being implemented as disconnected demos.
 
 ## Phase 0 — Specification and workspace bootstrap
-
 - [x] Establish project mission, scope, and initial architecture.
 - [x] Record technology choices and deferred decisions.
 - [x] Define parallel-safety and compatibility principles.
@@ -12,16 +11,14 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Confirm CI passes for Rust formatting/tests/Clippy and Kotlin Gradle tests.
 
 ## Phase 1 — JVM loader foundation
-
 - [x] Select Java 25 as the initial JVM baseline for the Minecraft 26.x generation.
 - [x] Select Minecraft 26.4, Mojang's unobfuscated names, and Fabric Loader/Fabric API as the first version-specific integration target.
 - [x] Add a Fabric 26.4 server-side entrypoint for server-level and chunk lifecycle events; compile it in CI.
-- Implement metadata discovery, dependency validation, lifecycle, and diagnostics.
-- Add ASM transformation infrastructure with transformation tests.
-- Launch an unmodified client and dedicated server through the development environment.
+- [ ] Implement metadata discovery, dependency validation, lifecycle, and diagnostics.
+- [ ] Add ASM transformation infrastructure with transformation tests.
+- [ ] Launch an unmodified client and dedicated server through the development environment.
 
 ## Phase 2 — Native boundary
-
 - [x] Implement a minimal Rust native library and process-local runtime host.
 - [x] Define experimental scalar ABI ownership, error, and shutdown contracts.
 - [x] Implement the scalar C ABI in an isolated crate while keeping unsafe Rust forbidden in the core runtime.
@@ -29,55 +26,63 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add Linux JVM↔Rust integration tests to CI.
 - [x] Add experimental ABI v2 world/dimension/chunk lifecycle operations with opaque handles and explicit parent validation.
 - [x] Forward Kotlin world/dimension/chunk lifecycle events through Java 25 FFM and exercise the path in Linux CI.
-- Benchmark bridge overhead and batched calls.
-- Add a scalar native kernel and equivalence tests.
+- [ ] Benchmark bridge overhead and batched calls.
+- [ ] Add a scalar native kernel and equivalence tests.
 
-## Phase 3 — Scheduler foundation
+## Phase 3 — Scheduler and observability foundation
+- [x] Add deterministic dependency graph, bounded Rayon execution, access sets, conflict-aware scheduling, and dynamic ready queue.
+- [x] Add capability-checked task contexts, cancellation, epochs, and lifecycle shutdown.
+- [ ] Add configurable admission/backpressure and scheduler telemetry.
+- [ ] Add deterministic replay/trace support for scheduler decisions.
+- [ ] Extend ownership enforcement to Minecraft state adapters and eliminate unsafe alternate aliases.
+- [ ] Evaluate Rayon for isolated data-parallel kernels.
 
-- [x] Add an initial deterministic dependency-graph model with cycle detection and unit tests.
-- [x] Implement an initial bounded Rayon worker pool for independent task batches.
-- [x] Implement initial task-graph-aware execution in deterministic parallel waves.
-- Implement bounded admission, cancellation, lifecycle, metrics, and backpressure.
-- [x] Add declared resource access sets and deterministic conflict-aware execution waves.
-- [x] Add a deterministic single-threaded reference executor for tests and debugging.
-- [x] Add an opt-in capability-checked Resource<T> API for context-aware graph tasks.
-- [x] Add dynamic ready-queue execution with dependency and resource-conflict predecessor tracking.
-- [x] Add capability-checked dynamic execution using scoped task contexts.
-- Extend ownership enforcement to Minecraft state adapters and eliminate unsafe alternate aliases.
-- Evaluate Rayon for isolated data-parallel kernels.
+## Phase 4 — Real Minecraft data and CPU baseline
+- [ ] Launch and test Minecraft 26.4 dedicated and integrated servers; verify lifecycle ordering and clean shutdown.
+- [ ] Design bounded, immutable Chunk Snapshot API and JVM/native batch representation.
+- [ ] Implement snapshot → scalar CPU compute → epoch/ownership-validated JVM-thread commit.
+- [ ] Add save/load, unload-during-compute, cancellation, and stale-result tests.
+- [ ] Establish reproducible Vanilla and Topology CPU-only benchmarks before optimization.
+- [ ] Select one hot, deterministic numeric kernel from profiling and add a scalar reference implementation.
 
-## Phase 4 — First safe parallel workloads
+## Phase 5 — Data-oriented memory and SIMD Engine
+- [ ] Add reusable bounded native buffers and cache-aware traversal for the selected workload.
+- [ ] Compare AoS and SoA layouts using workload-specific benchmarks; retain the measured winner.
+- [ ] Add a SIMD kernel interface with scalar fallback and runtime CPU/OS feature dispatch.
+- [ ] Implement the first architecture-specific optimized kernel (initial candidate: AVX2); add ARM NEON and wider-vector paths only when supported hardware and benchmarks justify them.
+- [ ] Add scalar/SIMD equivalence, boundary, tail, alignment, overflow, and deterministic-output tests.
+- [ ] Measure kernel-level and end-to-end gains; do not mark SIMD complete on microbenchmarks alone.
 
-- Profile Minecraft and choose a narrowly scoped workload.
-- Implement immutable snapshot → parallel compute → validated commit.
-- Add save/load and lifecycle tests.
-- Publish before/after benchmarks and known limitations.
+## Phase 6 — GPU Compute Backend
+- [ ] Specify backend-neutral compute-kernel contracts, bounded buffers, cancellation, determinism, and device-loss behavior.
+- [ ] Evaluate wgpu against direct Vulkan/DirectX 12/Metal options; select based on build footprint, platform coverage, driver behavior, and measured overhead.
+- [ ] Implement a CPU backend first so every GPU kernel has a reference and fallback.
+- [ ] Prototype GPU noise/density or voxel batch processing with explicit staging and transfer accounting.
+- [ ] Add CPU/GPU equivalence tests, tolerances, stale-epoch rejection, cancellation, device-loss fallback, and memory-budget tests.
+- [ ] Integrate one GPU kernel into a real chunk workload only if end-to-end measurements show a repeatable win.
 
-## Phase 5 — World and entity execution
+## Phase 7 — Adaptive Execution Planner
+- [ ] Define kernel capability descriptors: input shape, batch limits, determinism, required data, supported backends, and fallback.
+- [ ] Implement explainable deterministic dispatch across scalar CPU, SIMD CPU, and GPU.
+- [ ] Measure crossover thresholds including queueing, transfer, staging, dispatch, and commit costs.
+- [ ] Collect per-kernel hardware/workload profiles and allow bounded profile-informed threshold tuning.
+- [ ] Add planner decision traces and tests proving unsupported or stale paths cannot be selected.
+- [ ] Preserve manual policy overrides and a CPU-only safe mode.
 
-- Specify region/partition ownership and cross-boundary interactions.
-- Prototype region scheduling behind an opt-in flag.
-- Validate entities, block entities, fluids, redstone, and mod callbacks separately.
-- Expand only where correctness and measured benefit justify it.
+## Phase 8 — World, entity, client, and server maturation
+- [ ] Specify region/partition ownership and cross-boundary interactions.
+- [ ] Prototype region scheduling behind an opt-in flag.
+- [ ] Validate entities, block entities, fluids, redstone, and mod callbacks separately.
+- [ ] Add client frame-aware scheduling and dedicated-server tuning.
+- [ ] Validate integrated-server resource arbitration.
+- [ ] Expand only where correctness and measured benefit justify it.
 
-## Phase 6 — Client and server maturation
-
-- Add client frame-aware scheduling and dedicated-server tuning.
-- Validate integrated-server resource arbitration.
-- Add profiling and diagnostics usable by mod developers.
-
-## Phase 7 — Mod ecosystem
-
-- Stabilize first-party API and documentation.
-- Build example mods and compatibility test suites.
-- Add existing-loader adapters one at a time, with published compatibility levels.
-
-## Phase 8 — Native optimization
-
-- Profile native kernels.
-- Add AVX2/AVX-512 and other SIMD paths with runtime dispatch and scalar fallback.
-- Consider optional external orchestration only if a real deployment need appears.
+## Phase 9 — Platform and ecosystem optimization
+- [ ] Add Windows/macOS FFM runtime validation and native library packaging/extraction.
+- [ ] Evaluate NUMA-aware placement, cache locality, work-stealing policy, CPU affinity, and asynchronous I/O using representative large-server workloads.
+- [ ] Stabilize first-party API and documentation.
+- [ ] Build example mods and compatibility test suites.
+- [ ] Add existing-loader adapters one at a time, with published compatibility levels.
 
 ## Release gates
-
-No stable release until installation, upgrade, crash reporting, world-save integrity, supported version matrix, API stability policy, and compatibility limitations are documented and tested.
+No stable release until installation, upgrade, crash reporting, world-save integrity, supported version matrix, API stability policy, and compatibility limitations are documented and tested. No SIMD/GPU capability is considered supported until its fallback and correctness paths are validated in real workloads.
