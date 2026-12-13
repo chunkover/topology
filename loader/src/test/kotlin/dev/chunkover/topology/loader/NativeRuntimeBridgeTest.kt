@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class NativeRuntimeBridgeTest {
-    private class FakeApi(override val abiVersion: Int = 1) : NativeRuntimeApi {
+    private open class FakeApi(override val abiVersion: Int = 1) : NativeRuntimeApi {
         val events = mutableListOf<String>()
         override fun createRuntime(workerCount: Int): Long {
             events += "create:$workerCount"
@@ -52,6 +52,23 @@ class NativeRuntimeBridgeTest {
                 "cancel:42",
                 "destroy:42",
             ),
+            api.events,
+        )
+    }
+
+    private class CloseableFakeApi : FakeApi(), AutoCloseable {
+        override fun close() {
+            events += "api-close"
+        }
+    }
+
+    @Test
+    fun closesFfmApiAfterDestroyingRuntime() {
+        val api = CloseableFakeApi()
+        NativeRuntimeBridge(api, workerCount = 1, expectedAbiVersion = 1).close()
+
+        assertEquals(
+            listOf("create:1", "cancel:42", "destroy:42", "api-close"),
             api.events,
         )
     }
