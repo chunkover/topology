@@ -52,10 +52,9 @@ impl Scheduler {
     /// Executes independent tasks in parallel and waits for the entire batch.
     ///
     /// Results retain input order. Each task is consumed exactly once.
-    pub fn execute_batch<T, F>(&self, tasks: Vec<F>) -> Vec<T>
+    pub fn execute_batch<T>(&self, tasks: Vec<Box<dyn FnOnce() -> T + Send>>) -> Vec<T>
     where
         T: Send,
-        F: FnOnce() -> T + Send,
     {
         self.pool.install(|| tasks.into_par_iter().map(|task| task()).collect())
     }
@@ -77,7 +76,12 @@ mod tests {
     #[test]
     fn executes_batch_and_returns_results_in_input_order() {
         let scheduler = Scheduler::new(2).unwrap();
-        let results = scheduler.execute_batch(vec![|| 10, || 20, || 30]);
+        let tasks: Vec<Box<dyn FnOnce() -> i32 + Send>> = vec![
+            Box::new(|| 10),
+            Box::new(|| 20),
+            Box::new(|| 30),
+        ];
+        let results = scheduler.execute_batch(tasks);
         assert_eq!(results, vec![10, 20, 30]);
         assert_eq!(scheduler.worker_count(), 2);
     }
@@ -87,7 +91,7 @@ mod tests {
         let scheduler = Scheduler::new(3).unwrap();
         let completed = AtomicUsize::new(0);
         let tasks: Vec<_> = (0..64)
-            .map(|_| || completed.fetch_add(1, Ordering::SeqCst))
+            .map(|_| Box::new(|| completed.fetch_add(1, Ordering::SeqCst)) as Box<dyn FnOnce() -> usize + Send>)
             .collect();
 
         scheduler.execute_batch(tasks);
