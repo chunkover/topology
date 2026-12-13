@@ -21,6 +21,8 @@ pub struct SchedulerTraceEvent {
     pub task_index: usize,
     /// Related prerequisite task for dependency events; otherwise absent.
     pub related_task_index: Option<usize>,
+    /// Rayon worker index for execution-phase events; absent before dispatch.
+    pub worker_index: Option<usize>,
     pub kind: SchedulerEventKind,
     pub timestamp_ns: u64,
     /// Present on Started events; measured from dispatch to worker start.
@@ -57,7 +59,7 @@ impl SchedulerTrace {
         kind: SchedulerEventKind,
         dispatched_at_ns: Option<u64>,
     ) -> u64 {
-        self.record_with_related(task_index, None, kind, dispatched_at_ns)
+        self.record_with_related(task_index, None, None, kind, dispatched_at_ns)
     }
 
     pub(crate) fn record_prerequisite(
@@ -70,13 +72,23 @@ impl SchedulerTrace {
             kind,
             SchedulerEventKind::PrerequisiteBlocked | SchedulerEventKind::PrerequisiteSatisfied
         ));
-        self.record_with_related(task_index, Some(prerequisite_task_index), kind, None)
+        self.record_with_related(task_index, Some(prerequisite_task_index), None, kind, None)
+    }
+
+    pub(crate) fn record_on_worker(
+        &self,
+        task_index: usize,
+        worker_index: Option<usize>,
+        kind: SchedulerEventKind,
+    ) -> u64 {
+        self.record_with_related(task_index, None, worker_index, kind, None)
     }
 
     fn record_with_related(
         &self,
         task_index: usize,
         related_task_index: Option<usize>,
+        worker_index: Option<usize>,
         kind: SchedulerEventKind,
         dispatched_at_ns: Option<u64>,
     ) -> u64 {
@@ -94,6 +106,7 @@ impl SchedulerTrace {
                 sequence,
                 task_index,
                 related_task_index,
+                worker_index,
                 kind,
                 timestamp_ns,
                 queue_wait_ns,
