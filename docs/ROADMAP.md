@@ -48,7 +48,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [ ] Define per-kernel determinism classes and numeric equivalence policies.
 - [ ] Add bounded metrics, trace retention, diagnostic export, and instrumentation-overhead benchmarks.
 - [ ] Extend ownership enforcement to Minecraft state adapters and eliminate unsafe alternate aliases.
-- [ ] Bind registered workload descriptors to audited immutable snapshot providers, bounded native submission, cancellation, and typed result publication.
+- [x] Add a bounded JVM-side detached workload coordinator with owner-thread capture/publication and revision revalidation (not yet Fabric/Rust integrated).
+- [ ] Bind registered workload descriptors to audited immutable snapshot providers, bounded native submission, cancellation propagation, and typed result publication.
 - [ ] Evaluate Rayon for isolated data-parallel kernels.
 
 ## Phase 4 — Real Minecraft data and CPU baseline
