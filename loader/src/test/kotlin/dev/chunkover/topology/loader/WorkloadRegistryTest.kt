@@ -31,13 +31,16 @@ class WorkloadRegistryTest {
     }
 
     @Test
-    fun rejectsUnsupportedRevisionRequirementsAtRegistration() {
+    fun reportsUnsupportedRevisionRequirementsAsIneligible() {
         val registry = WorkloadRegistry()
-        assertFailsWith<IllegalArgumentException> {
-            registry.register(descriptor(required = setOf(
-                ChunkRevisionComponent.BLOCK_STATES,
-                ChunkRevisionComponent.BLOCK_ENTITIES,
-            )))
+        registry.register(descriptor(required = setOf(
+            ChunkRevisionComponent.BLOCK_STATES,
+            ChunkRevisionComponent.BLOCK_ENTITIES,
+        ))).use {
+            assertEquals(
+                WorkloadEligibility.INSUFFICIENT_REVISION(setOf(ChunkRevisionComponent.BLOCK_ENTITIES)),
+                registry.evaluate("topology.chunk-summary", ChunkRevisionCoverage.BLOCK_STATES_ONLY),
+            )
         }
         assertEquals(emptyList(), registry.snapshot())
         registry.close()
