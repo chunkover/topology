@@ -62,7 +62,9 @@ impl std::fmt::Display for RegionTaskGraphError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnknownTask(task) => write!(formatter, "unknown region task {}", task.index()),
-            Self::SameRegion => formatter.write_str("cross-region dependency requires distinct regions"),
+            Self::SameRegion => {
+                formatter.write_str("cross-region dependency requires distinct regions")
+            }
             Self::Graph(error) => write!(formatter, "task graph error: {error:?}"),
         }
     }
@@ -137,7 +139,6 @@ impl RegionTaskGraph {
         access.insert(chunk.access_resource_id(), mode);
         self.add_task_with_access(region, access)
     }
-
 
     /// Adds an explicit dependency from one region's task to another.
     ///
@@ -369,7 +370,6 @@ mod tests {
         ));
     }
 
-
     #[test]
     fn cross_region_dependency_orders_execution_across_regions() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -416,7 +416,9 @@ mod tests {
         );
 
         let scheduler = Scheduler::new(2).unwrap();
-        scheduler.execute_region_graph_dynamic(&graph, tasks).unwrap();
+        scheduler
+            .execute_region_graph_dynamic(&graph, tasks)
+            .unwrap();
         assert_eq!(observed.load(Ordering::Acquire), 42);
     }
 
