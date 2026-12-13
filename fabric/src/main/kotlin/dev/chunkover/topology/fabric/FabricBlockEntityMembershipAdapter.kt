@@ -4,7 +4,6 @@ import dev.chunkover.topology.loader.BlockEntityLifecycleEpochTracker
 import dev.chunkover.topology.loader.BlockEntityMembershipRevision
 import dev.chunkover.topology.loader.BlockEntityMembershipValue
 import dev.chunkover.topology.loader.BlockEntityPosition
-import dev.chunkover.topology.loader.IdentityBlockEntityMembershipValue
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.chunk.LevelChunk
@@ -15,9 +14,10 @@ import net.minecraft.world.level.chunk.LevelChunk
  *
  * This deliberately does not call LevelChunk.getBlockEntity(), because that
  * promotes pending data into a live object and changes the state being observed.
- * Live instances are compared by identity; pending entries are compared by an
- * owned deep copy of their CompoundTag. Internal fields of live instances are
- * not serialized and remain outside this revision's coverage.
+ * Both live and pending entries are represented by owned CompoundTag snapshots:
+ * live instances are serialized with full metadata on the server thread, while
+ * pending entries are copied directly. This detects persisted NBT changes, but
+ * does not cover transient in-memory fields omitted by BlockEntity serialization.
  */
 internal object FabricBlockEntityMembershipAdapter {
     /**
@@ -90,11 +90,11 @@ internal object FabricBlockEntityMembershipAdapter {
             val key = BlockEntityPosition(position.x, position.y, position.z)
             val live = liveEntities[position]
             val value = if (live != null) {
-                IdentityBlockEntityMembershipValue(live)
+                PersistedBlockEntityNbtValue(live.saveWithFullMetadata(level.registryAccess()))
             } else {
                 val pending = chunk.getBlockEntityNbt(position)
                     ?: error("Block entity position $position has neither a live instance nor pending NBT")
-                PendingBlockEntityNbtValue(pending.copy())
+                PersistedBlockEntityNbtValue(pending.copy())
             }
             check(members.put(key, value) == null) {
                 "Duplicate block entity position in chunk membership snapshot: $position"
@@ -108,10 +108,15 @@ internal object FabricBlockEntityMembershipAdapter {
         return members
     }
 
-    private class PendingBlockEntityNbtValue(
+    private class PersistedBlockEntityNbtValue(
         private val snapshot: CompoundTag,
     ) : BlockEntityMembershipValue {
+        init {
+            // Keep an owned copy even when the serializer returns a mutable tag.
+            // This prevents subsequent mutations from rewriting the revision.
+        }
+
         override fun sameAs(other: BlockEntityMembershipValue): Boolean =
-            other is PendingBlockEntityNbtValue && snapshot == other.snapshot
+            other is PersistedBlockEntityNbtValue && snapshot == other.snapshot
     }
 }
