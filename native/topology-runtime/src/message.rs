@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use crate::{RegionContext, RegionId};
 
@@ -103,6 +103,7 @@ struct MailboxState {
 pub(crate) struct RegionMailbox {
     capacity: usize,
     state: Mutex<MailboxState>,
+    available: Condvar,
 }
 
 impl RegionMailbox {
@@ -115,6 +116,7 @@ impl RegionMailbox {
                 queued_bytes: 0,
                 closed: false,
             }),
+            available: Condvar::new(),
         }
     }
 
@@ -168,6 +170,7 @@ impl RegionMailbox {
         });
         state.next_sequence = next_sequence;
         state.queued_bytes = new_queued_bytes;
+        self.available.notify_one();
         Ok(sequence)
     }
 
@@ -184,6 +187,26 @@ impl RegionMailbox {
             state.queued_bytes -= message.payload().len();
         }
         Ok(message)
+    }
+
+    pub(crate) fn wait_receive(&self) -> Result<RegionMessage, RegionMessageError> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| RegionMessageError::Poisoned)?;
+        loop {
+            if state.closed {
+                return Err(RegionMessageError::Closed);
+            }
+            if let Some(message) = state.queue.pop_front() {
+                state.queued_bytes -= message.payload().len();
+                return Ok(message);
+            }
+            state = self
+                .available
+                .wait(state)
+                .map_err(|_| RegionMessageError::Poisoned)?;
+        }
     }
 
     pub(crate) fn pending(&self) -> Result<usize, RegionMessageError> {
@@ -207,6 +230,7 @@ impl RegionMailbox {
         state.closed = true;
         state.queue.clear();
         state.queued_bytes = 0;
+        self.available.notify_all();
     }
 }
 
@@ -241,6 +265,15 @@ impl RegionContext {
     /// Receives the oldest pending message, or None when the mailbox is empty.
     pub fn try_receive_message(&self) -> Result<Option<RegionMessage>, RegionMessageError> {
         self.mailbox.try_receive()
+    }
+
+    /// Blocks the calling thread until a message arrives or this region closes.
+    ///
+    /// This is intended for a dedicated mailbox dispatcher/control thread, not
+    /// for a Rayon worker: waiting consumes the calling thread until delivery
+    /// or region shutdown.
+    pub fn wait_receive_message(&self) -> Result<RegionMessage, RegionMessageError> {
+        self.mailbox.wait_receive()
     }
 
     /// Returns the number of messages currently waiting in this region.
@@ -380,6 +413,28 @@ mod tests {
             source.send_message_to(&destination, Arc::clone(&payload)),
             Ok(8)
         );
+    }
+
+    #[test]
+    fn waiting_receiver_wakes_when_a_message_arrives() {
+        let source = Arc::new(region("minecraft:overworld", 0, 0));
+        let destination = Arc::new(region("minecraft:overworld", 1, 0));
+        let receiver = Arc::clone(&destination);
+        let waiter = std::thread::spawn(move || receiver.wait_receive_message());
+        source
+            .send_message_to(&destination, Arc::<[u8]>::from(&b"wake"[..]))
+            .unwrap();
+        let message = waiter.join().unwrap().unwrap();
+        assert_eq!(message.payload(), b"wake");
+    }
+
+    #[test]
+    fn closing_region_wakes_a_waiting_receiver() {
+        let destination = Arc::new(region("minecraft:overworld", 1, 0));
+        let receiver = Arc::clone(&destination);
+        let waiter = std::thread::spawn(move || receiver.wait_receive_message());
+        destination.close();
+        assert_eq!(waiter.join().unwrap(), Err(RegionMessageError::Closed));
     }
 
     #[test]
