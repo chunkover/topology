@@ -109,7 +109,7 @@ impl Scheduler {
                 .collect();
             self.pool.install(|| {
                 wave.into_par_iter().for_each(|(task, access)| {
-                    task(TaskContext::new(access));
+                    task(TaskContext::new(access, CancellationToken::new()));
                 })
             });
             completed.extend(level);
@@ -238,7 +238,26 @@ impl Scheduler {
     pub fn execute_graph_dynamic_with_context(
         &self,
         graph: &TaskGraph,
+        tasks: BTreeMap<TaskId, ContextTask>,
+    ) -> Result<Vec<TaskId>, SchedulerError> {
+        self.execute_graph_dynamic_with_context_cancellable(
+            graph,
+            tasks,
+            CancellationToken::new(),
+        )
+    }
+
+    /// Executes a context-aware dynamic graph with cooperative cancellation.
+    ///
+    /// Tasks observe cancellation through TaskContext::is_cancelled(). New
+    /// dispatch stops after cancellation is observed, and already-submitted
+    /// tasks are drained before returning. Running tasks must cooperate; they
+    /// cannot be forcibly interrupted.
+    pub fn execute_graph_dynamic_with_context_cancellable(
+        &self,
+        graph: &TaskGraph,
         mut tasks: BTreeMap<TaskId, ContextTask>,
+        cancellation: CancellationToken,
     ) -> Result<Vec<TaskId>, SchedulerError> {
         use std::collections::BTreeSet;
         use std::sync::mpsc;
@@ -279,7 +298,7 @@ impl Scheduler {
         let submit_ready = |ready: &mut BTreeSet<TaskId>,
                             tasks: &mut BTreeMap<TaskId, ContextTask>,
                             active: &mut usize| {
-            while *active < max_in_flight {
+            while *active < max_in_flight && !cancellation.is_cancelled() {
                 let Some(id) = ready.pop_first() else { break };
                 let task = tasks.remove(&id).expect("task set validated");
                 let access = graph
@@ -289,7 +308,7 @@ impl Scheduler {
                 let events = event_tx.clone();
                 self.pool.spawn(move || {
                     let event = if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        task(TaskContext::new(std::sync::Arc::new(access)));
+                        task(TaskContext::new(std::sync::Arc::new(access), cancellation.clone()));
                     }))
                     .is_ok()
                     {
@@ -310,7 +329,7 @@ impl Scheduler {
                 Ok(DynamicEvent::Completed(id)) => {
                     active -= 1;
                     completed.push(id);
-                    if panic_task.is_none() {
+                    if panic_task.is_none() && !cancellation.is_cancelled() {
                         if let Some(children) = dependents.get(&id) {
                             for child in children {
                                 let count = remaining.get_mut(child).expect("dependent exists");
@@ -342,7 +361,9 @@ impl Scheduler {
         if let Some(task) = panic_task {
             return Err(SchedulerError::TaskPanicked(task));
         }
-        debug_assert_eq!(completed.len(), graph.task_count());
+        if cancellation.is_cancelled() || completed.len() != graph.task_count() {
+            return Err(SchedulerError::Cancelled);
+        }
         Ok(completed)
     }
 
