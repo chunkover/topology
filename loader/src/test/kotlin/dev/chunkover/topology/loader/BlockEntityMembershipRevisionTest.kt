@@ -7,6 +7,11 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class BlockEntityMembershipRevisionTest {
+    private data class ContentValue(val payload: String) : BlockEntityMembershipValue {
+        override fun sameAs(other: BlockEntityMembershipValue): Boolean =
+            other is ContentValue && payload == other.payload
+    }
+
     @Test
     fun acceptsSameGenerationAndSameObjectAtEveryPosition() {
         val furnace = Any()
@@ -43,6 +48,16 @@ class BlockEntityMembershipRevisionTest {
         assertFalse(revision.matches(3, mapOf(
             position to IdentityBlockEntityMembershipValue(Any()),
         )))
+    }
+
+    @Test
+    fun supportsAdapterDefinedImmutableContentSnapshots() {
+        val position = BlockEntityPosition(5, 80, -2)
+        val original = ContentValue("pending-nbt")
+        val revision = BlockEntityMembershipRevision(6, mapOf(position to original))
+
+        assertTrue(revision.matches(6, mapOf(position to ContentValue("pending-nbt"))))
+        assertFalse(revision.matches(6, mapOf(position to ContentValue("changed-nbt"))))
     }
 
     @Test
