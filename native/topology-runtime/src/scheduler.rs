@@ -1,4 +1,4 @@
-use crate::{TaskGraph, TaskGraphError, TaskId};
+use crate::{TaskContext, TaskGraph, TaskGraphError, TaskId};
 use rayon::prelude::*;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use std::collections::BTreeMap;
@@ -72,6 +72,33 @@ impl Scheduler {
         self.worker_count.get()
     }
 
+    /// Executes a graph with capability-checked access to Resource values.
+    ///
+    /// Each closure receives only the read/write permissions declared for its task.
+    /// Resource locks also serialize accesses when tasks share the same Resource.
+    pub fn execute_graph_with_context(
+        &self,
+        graph: &TaskGraph,
+        mut tasks: BTreeMap<TaskId, Box<dyn FnOnce(TaskContext) + Send>>,
+    ) -> Result<Vec<TaskId>, SchedulerError> {
+        let levels = validate_task_ids(graph, tasks.keys().copied())?;
+        let mut completed = Vec::with_capacity(graph.task_count());
+
+        for level in levels {
+            let wave: Vec<_> = level
+                .iter()
+                .map(|task_id| {
+                    let access = graph.task_access(*task_id).expect("task access must exist").clone();
+                    let task = tasks.remove(task_id).expect("task set validated");
+                    (task, TaskContext::new(access))
+                })
+                .collect();
+            self.pool.install(|| wave.into_par_iter().for_each(|(task, context)| task(context)));
+            completed.extend(level);
+        }
+        Ok(completed)
+    }
+
     /// Executes independent tasks in parallel and waits for the entire batch.
     /// Results retain input order. Each task is consumed exactly once.
     pub fn execute_batch<T>(&self, tasks: Vec<Box<dyn FnOnce() -> T + Send>>) -> Vec<T>
@@ -140,24 +167,26 @@ impl DeterministicExecutor {
     }
 }
 
+fn validate_task_ids(
+    graph: &TaskGraph,
+    supplied: impl IntoIterator<Item = TaskId>,
+) -> Result<Vec<Vec<TaskId>>, SchedulerError> {
+    let levels = graph.execution_levels().map_err(SchedulerError::Graph)?;
+    let expected: std::collections::BTreeSet<_> = graph.task_ids().into_iter().collect();
+    let supplied: std::collections::BTreeSet<_> = supplied.into_iter().collect();
+    if let Some(missing) = expected.difference(&supplied).next() {
+        return Err(SchedulerError::MissingTask(*missing));
+    }
+    if let Some(unexpected) = supplied.difference(&expected).next() {
+        return Err(SchedulerError::UnexpectedTask(*unexpected));
+    }
+    Ok(levels)
+}
 fn validate_task_set(
     graph: &TaskGraph,
     tasks: &BTreeMap<TaskId, Box<dyn FnOnce() + Send>>,
 ) -> Result<Vec<Vec<TaskId>>, SchedulerError> {
-    let levels = graph.execution_levels().map_err(SchedulerError::Graph)?;
-    let graph_task_ids = graph.task_ids();
-
-    for task_id in &graph_task_ids {
-        if !tasks.contains_key(task_id) {
-            return Err(SchedulerError::MissingTask(*task_id));
-        }
-    }
-
-    if let Some(unexpected) = tasks.keys().find(|task| !graph_task_ids.contains(*task)) {
-        return Err(SchedulerError::UnexpectedTask(*unexpected));
-    }
-
-    Ok(levels)
+    validate_task_ids(graph, tasks.keys().copied())
 }
 
 #[cfg(test)]
