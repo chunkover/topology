@@ -8,7 +8,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Record technology choices and deferred decisions.
 - [x] Define parallel-safety and compatibility principles.
 - [x] Establish initial Kotlin/Java Gradle and Rust Cargo workspace skeletons.
-- [ ] Verify both builds in CI and add formatting/test workflows.
+- [x] Add CI workflows for Rust formatting/tests/Clippy and Kotlin tests.
+- [ ] Confirm CI passes and fix any failures.
 
 ## Phase 1 — JVM loader foundation
 
@@ -27,7 +28,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 ## Phase 3 — Scheduler foundation
 
 - [x] Add an initial deterministic dependency-graph model with cycle detection and unit tests.
-- Implement bounded task submission, cancellation, lifecycle, metrics, and backpressure.
+- [x] Implement an initial bounded Rayon worker pool for independent task batches.
+- Implement task-graph-aware bounded submission, cancellation, lifecycle, metrics, and backpressure.
 - Add conflict-aware scheduling and a deterministic test executor.
 - Evaluate Rayon for isolated data-parallel kernels.
 
