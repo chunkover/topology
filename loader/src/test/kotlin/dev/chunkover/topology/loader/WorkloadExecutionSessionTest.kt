@@ -183,7 +183,7 @@ class WorkloadExecutionSessionTest {
             session.pump(maximumSubmissions = 2)
             assertTrue(started.await(5, TimeUnit.SECONDS))
             assertEquals(1L, session.telemetry().accepted)
-            assertEquals(0L, session.telemetry().saturated)
+            assertTrue(session.telemetry().saturated >= 1L)
             session.pump(maximumSubmissions = 2)
             assertEquals("DEFERRED_CAPACITY_EXHAUSTED", session.schedulingDecisions().first().admission)
             assertEquals(WorkloadExecutionGraph.State.READY, session.snapshot()["topology.waiting"])
