@@ -61,6 +61,7 @@ class WorkloadExecutionCoordinatorTest {
             assertEquals(listOf(21), published)
             assertEquals(WorkloadTaskState.PUBLISHED, accepted.task.state)
             val metrics = accepted.task.metrics()
+            assertTrue(metrics.captureDurationNanos >= 0)
             assertTrue(metrics.queueWaitNanos != null && metrics.queueWaitNanos >= 0)
             assertTrue(metrics.computeDurationNanos != null && metrics.computeDurationNanos >= 0)
             assertTrue(metrics.completionQueueWaitNanos != null && metrics.completionQueueWaitNanos >= 0)
