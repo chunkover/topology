@@ -48,6 +48,8 @@ class AdaptiveWorkloadTickBudgetControllerTest {
         assertEquals(AdaptiveWorkloadTickBudgetController.Pressure.UNKNOWN, initial.pressure)
         assertEquals(0L, initial.observations)
         assertEquals(null, initial.lastTickDurationNanos)
+        assertEquals(null, initial.lastTopologyDrainDurationNanos)
+        assertEquals(null, initial.lastEffectiveTickDurationNanos)
 
         repeat(5) { controller.observeTickDuration(20_000_000L) }
         val low = controller.diagnostics()
@@ -70,10 +72,35 @@ class AdaptiveWorkloadTickBudgetControllerTest {
         assertTrue(high.pressureRatio!! > 0.95)
     }
 
+
+    @Test
+    fun combinesMinecraftTickAndPreviousTopologyDrainForPressure() {
+        val controller = AdaptiveWorkloadTickBudgetController()
+        controller.observeTickDuration(47_000_000L, 3_000_000L)
+
+        val diagnostics = controller.diagnostics()
+        assertEquals(47_000_000L, diagnostics.lastTickDurationNanos)
+        assertEquals(3_000_000L, diagnostics.lastTopologyDrainDurationNanos)
+        assertEquals(50_000_000L, diagnostics.lastEffectiveTickDurationNanos)
+        assertEquals(50_000_000L, diagnostics.smoothedTickDurationNanos)
+        assertEquals(1.0, diagnostics.pressureRatio)
+        assertEquals(AdaptiveWorkloadTickBudgetController.Pressure.HIGH, diagnostics.pressure)
+        assertEquals(400_000L, diagnostics.budget.maxDurationNanos)
+    }
+
+    @Test
+    fun combinedTickPressureAdditionSaturatesInsteadOfOverflowing() {
+        val controller = AdaptiveWorkloadTickBudgetController()
+        controller.observeTickDuration(Long.MAX_VALUE, 1L)
+        assertEquals(Long.MAX_VALUE, controller.diagnostics().lastEffectiveTickDurationNanos)
+        assertEquals(AdaptiveWorkloadTickBudgetController.Pressure.HIGH, controller.diagnostics().pressure)
+    }
+
     @Test
     fun rejectsInvalidObservationsAndConfiguration() {
         val controller = AdaptiveWorkloadTickBudgetController()
         assertFailsWith<IllegalArgumentException> { controller.observeTickDuration(-1L) }
+        assertFailsWith<IllegalArgumentException> { controller.observeTickDuration(1L, -1L) }
         assertFailsWith<IllegalArgumentException> {
             AdaptiveWorkloadTickBudgetController.Config(
                 minimumBudgetNanos = 600_000L,
