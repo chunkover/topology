@@ -80,6 +80,8 @@ class WorkloadExecutionSessionTest {
             assertEquals(1, costModel.estimate("topology.root")?.sampleCount)
             assertEquals(1, costModel.estimate("topology.child")?.sampleCount)
             assertTrue(costModel.estimate("topology.root")!!.estimatedComputeCostNanos >= 0L)
+            assertTrue(costModel.estimate("topology.root")!!.estimatedCaptureCostNanos != null)
+            assertTrue(costModel.estimate("topology.root")!!.estimatedCompletionHandlingCostNanos != null)
         } finally {
             session.close()
             coordinator.close()
@@ -350,6 +352,56 @@ class WorkloadExecutionSessionTest {
             coordinator.close()
         }
     }
+    @Test
+    fun measuredOwnerThreadCostPrecedesDetachedComputeCost() {
+        val published = mutableListOf<String>()
+        val model = WorkloadCostModel()
+        model.record(
+            "topology.capture-heavy",
+            WorkloadTaskMetrics(
+                state = WorkloadTaskState.PUBLISHED,
+                captureDurationNanos = 900L,
+                queueWaitNanos = 0L,
+                computeDurationNanos = 10L,
+                completionQueueWaitNanos = 0L,
+                completionHandlingNanos = 100L,
+            ),
+        )
+        model.record(
+            "topology.compute-heavy",
+            WorkloadTaskMetrics(
+                state = WorkloadTaskState.PUBLISHED,
+                captureDurationNanos = 20L,
+                queueWaitNanos = 0L,
+                computeDurationNanos = 800L,
+                completionQueueWaitNanos = 0L,
+                completionHandlingNanos = 10L,
+            ),
+        )
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), workerCount = 1, queueCapacity = 2)
+        val session = WorkloadExecutionSession(
+            coordinator,
+            listOf(
+                binding("topology.capture-heavy", published = published),
+                binding("topology.compute-heavy", published = published),
+            ),
+            costModel = model,
+        )
+        try {
+            session.pump(maximumSubmissions = 0)
+            assertEquals(
+                listOf("topology.compute-heavy", "topology.capture-heavy"),
+                session.schedulingDecisions().map { it.workloadId },
+            )
+            assertEquals(30L, session.schedulingDecisions().first().estimatedOwnerThreadCostNanos)
+            assertEquals(1_000L, session.schedulingDecisions().last().estimatedOwnerThreadCostNanos)
+            assertEquals(800L, session.schedulingDecisions().first().selectedCostNanos)
+        } finally {
+            session.close()
+            coordinator.close()
+        }
+    }
+
     @Test
     fun zeroDurationBudgetDoesNotDrainOrSubmitWork() {
         val published = mutableListOf<String>()
