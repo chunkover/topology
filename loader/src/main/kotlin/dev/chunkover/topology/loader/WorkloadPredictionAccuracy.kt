@@ -58,7 +58,7 @@ public class WorkloadPredictionAccuracy(
             maximumAbsoluteError = maxOf(maximumAbsoluteError, absoluteError)
             if (predicted > 0L) {
                 val percentageError = signedError.abs()
-                    .multiply(BASIS_POINTS)
+                    .multiply(PERCENTAGE_BASIS_POINTS)
                     .divide(predictedValue)
                     .toClampedLong()
                 val nextPercentageCount = if (percentageSampleCount == Long.MAX_VALUE) {
@@ -99,9 +99,6 @@ public class WorkloadPredictionAccuracy(
         }
     }
 
-    private companion object {
-        val BASIS_POINTS: java.math.BigInteger = java.math.BigInteger.valueOf(10_000L)
-    }
 }
 
 /** Rolling-window EWMA diagnostics for one workload's compute-cost predictions. */
@@ -121,3 +118,5 @@ private fun java.math.BigInteger.toClampedLong(): Long = when {
     this < java.math.BigInteger.valueOf(Long.MIN_VALUE) -> Long.MIN_VALUE
     else -> toLong()
 }
+
+private val PERCENTAGE_BASIS_POINTS: java.math.BigInteger = java.math.BigInteger.valueOf(10_000L)
