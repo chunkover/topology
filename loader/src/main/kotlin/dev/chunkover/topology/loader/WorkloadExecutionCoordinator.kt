@@ -124,6 +124,19 @@ public class WorkloadTask<R : Any> internal constructor(
     }
 }
 
+/** Immutable snapshot of bounded coordinator admission pressure. */
+public data class WorkloadCoordinatorLoad(
+    public val inFlight: Int,
+    public val capacity: Int,
+    public val activeWorkers: Int,
+    public val queuedWorkers: Int,
+    public val pendingCompletions: Int,
+    public val availableAdmissionPermits: Int,
+) {
+    public val utilization: Double
+        get() = inFlight.toDouble() / capacity.toDouble()
+}
+
 /**
  * Bounded JVM-side execution coordinator for detached workloads.
  *
@@ -143,6 +156,7 @@ public class WorkloadExecutionCoordinator(
 ) : AutoCloseable {
     private val executor: ThreadPoolExecutor
     private val completions: ArrayBlockingQueue<() -> Unit>
+    private val admissionCapacity = queueCapacity
     private val permits = java.util.concurrent.Semaphore(queueCapacity)
     private val closed = AtomicBoolean(false)
 
@@ -161,6 +175,19 @@ public class WorkloadExecutionCoordinator(
             ThreadPoolExecutor.AbortPolicy(),
         )
         completions = ArrayBlockingQueue(queueCapacity)
+    }
+
+    /** Returns a point-in-time view of worker and completion backpressure. */
+    public fun loadSnapshot(): WorkloadCoordinatorLoad {
+        val available = permits.availablePermits().coerceIn(0, admissionCapacity)
+        return WorkloadCoordinatorLoad(
+            inFlight = admissionCapacity - available,
+            capacity = admissionCapacity,
+            activeWorkers = executor.activeCount,
+            queuedWorkers = executor.queue.size,
+            pendingCompletions = completions.size,
+            availableAdmissionPermits = available,
+        )
     }
 
     /**
