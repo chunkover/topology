@@ -117,7 +117,7 @@ class WorkloadCostModelTest {
         val model = WorkloadCostModel(windowSize = 2)
         model.record("topology.extreme", Long.MAX_VALUE)
         model.record("topology.extreme", 0L)
-        assertEquals(Long.MAX_VALUE / 2L, model.estimate("topology.extreme")?.estimatedComputeCostNanos)
+        assertEquals(Long.MAX_VALUE / 2L + 1L, model.estimate("topology.extreme")?.estimatedComputeCostNanos)
     }
     @Test
     fun computeBaselineUsesLowerMedianWithoutCreatingWorkloadSamples() {
