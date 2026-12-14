@@ -325,6 +325,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         val commitProtocol = OwnerThreadCommitProtocol(Thread.currentThread())
         private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
         private val tickBudgetController = AdaptiveWorkloadTickBudgetController()
+        private val completionDrainTelemetry = WorkloadCompletionDrainTelemetry()
         private var tickStartedAtNanos: Long? = null
         private val workloadCoordinator = WorkloadExecutionCoordinator(
             ownerThread = Thread.currentThread(),
@@ -350,13 +351,17 @@ public class TopologyFabricEntrypoint : ModInitializer {
             val tickDuration = tick.lastTickDurationNanos?.let { "${it / 1_000_000.0}ms" } ?: "warming up"
             val smoothedDuration = tick.smoothedTickDurationNanos?.let { "${it / 1_000_000.0}ms" } ?: "warming up"
             val pressureRatio = tick.pressureRatio?.let { "${"%.2f".format(java.util.Locale.ROOT, it)}x" } ?: "unknown"
+            val drain = completionDrainTelemetry.snapshot()
+            val lastDrain = drain.lastDurationNanos?.let { "${it / 1_000.0}us/${drain.lastCompletions} callbacks" } ?: "not sampled"
             return "Topology runtime: active; native scheduler workers=$workerCount; " +
                 "loaded dimensions=$loadedDimensionCount; tracked chunks=$loadedChunkCount; " +
                 "workload workers=${Math.min(workerCount, 4).coerceAtLeast(1)}; " +
                 "tick sample=$tickDuration; tick EWMA=$smoothedDuration; pressure=${tick.pressure}; " +
                 "pressure ratio=$pressureRatio; completion budget=${tick.budget.maxDurationNanos / 1_000}us/" +
                 "${tick.budget.maximumCompletions} callbacks; last adjustment=${tick.lastAdjustment}; " +
-                "observations=${tick.observations}; increases=${tick.increases}; decreases=${tick.decreases}"
+                "observations=${tick.observations}; increases=${tick.increases}; decreases=${tick.decreases}; " +
+                "last Topology drain=$lastDrain; drain average=${drain.averageDurationNanos / 1_000.0}us; " +
+                "drain max=${drain.maximumDurationNanos / 1_000.0}us; total callbacks=${drain.totalCompletions}"
         }
 
         fun workloadSummary(): String {
@@ -448,11 +453,22 @@ public class TopologyFabricEntrypoint : ModInitializer {
             return drainWorkloadCompletions(budget)
         }
 
-        fun drainWorkloadCompletions(budget: WorkloadTickBudget): Int =
-            workloadCoordinator.drainCompletions(
-                budget.maximumCompletions,
-                budget.maxDurationNanos,
-            )
+        fun drainWorkloadCompletions(budget: WorkloadTickBudget): Int {
+            val startedAt = System.nanoTime()
+            var completions = 0
+            try {
+                completions = workloadCoordinator.drainCompletions(
+                    budget.maximumCompletions,
+                    budget.maxDurationNanos,
+                )
+                return completions
+            } finally {
+                completionDrainTelemetry.record(
+                    durationNanos = (System.nanoTime() - startedAt).coerceAtLeast(0L),
+                    completions = completions,
+                )
+            }
+        }
 
         override fun close() {
             if (!closed.compareAndSet(false, true)) return
