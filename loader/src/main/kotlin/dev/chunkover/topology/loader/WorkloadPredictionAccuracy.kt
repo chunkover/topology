@@ -49,7 +49,7 @@ public class WorkloadPredictionAccuracy(
             val predictedValue = java.math.BigInteger.valueOf(predicted)
             val actualValue = java.math.BigInteger.valueOf(actual)
             val signedError = actualValue.subtract(predictedValue)
-            val absoluteError = signedError.abs().coerceToLong()
+            val absoluteError = signedError.abs().toClampedLong()
             val divisor = minOf(sampleCount + 1L, windowSize.toLong())
             meanAbsoluteError = ewma(meanAbsoluteError, absoluteError, divisor)
             meanSignedError = ewmaSigned(meanSignedError, signedError, divisor)
@@ -58,7 +58,7 @@ public class WorkloadPredictionAccuracy(
                 val percentageError = signedError.abs()
                     .multiply(BASIS_POINTS)
                     .divide(predictedValue)
-                    .coerceToLong()
+                    .toClampedLong()
                 meanAbsolutePercentageErrorBasisPoints = meanAbsolutePercentageErrorBasisPoints
                     ?.let { ewma(it, percentageError, divisor) }
                     ?: percentageError
@@ -79,25 +79,19 @@ public class WorkloadPredictionAccuracy(
             return currentValue.add(
                 java.math.BigInteger.valueOf(sample).subtract(currentValue)
                     .divide(java.math.BigInteger.valueOf(divisor)),
-            ).coerceToLong()
+            ).toClampedLong()
         }
 
         private fun ewmaSigned(current: Long, sample: java.math.BigInteger, divisor: Long): Long {
             val currentValue = java.math.BigInteger.valueOf(current)
             return currentValue.add(
                 sample.subtract(currentValue).divide(java.math.BigInteger.valueOf(divisor)),
-            ).coerceToLong()
+            ).toClampedLong()
         }
     }
 
     private companion object {
         val BASIS_POINTS: java.math.BigInteger = java.math.BigInteger.valueOf(10_000L)
-
-        fun java.math.BigInteger.coerceToLong(): Long = when {
-            this > java.math.BigInteger.valueOf(Long.MAX_VALUE) -> Long.MAX_VALUE
-            this < java.math.BigInteger.valueOf(Long.MIN_VALUE) -> Long.MIN_VALUE
-            else -> toLong()
-        }
     }
 }
 
@@ -111,3 +105,10 @@ public data class WorkloadPredictionAccuracyEstimate(
     /** Positive means actual compute was slower than predicted. */
     public val meanSignedErrorNanos: Long,
 )
+
+
+private fun java.math.BigInteger.toClampedLong(): Long = when {
+    this > java.math.BigInteger.valueOf(Long.MAX_VALUE) -> Long.MAX_VALUE
+    this < java.math.BigInteger.valueOf(Long.MIN_VALUE) -> Long.MIN_VALUE
+    else -> toLong()
+}
