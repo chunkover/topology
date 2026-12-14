@@ -70,6 +70,23 @@ class WorkloadResourceBudgetTest {
         assertEquals(228L, overBudget.projectedEstimatedInFlightBytes)
     }
 
+
+    @Test
+    fun unknownOwnerCostDoesNotBypassConfiguredMemoryCeiling() {
+        val policy = WorkloadResourceBudgetPolicy(
+            WorkloadResourceBudget(maximumEstimatedInFlightBytes = 1_024L),
+        )
+        val decision = policy.evaluate(
+            descriptor(ownerNanos = null, memoryBytes = null),
+            null,
+            load(),
+            0L,
+            0L,
+        )
+        assertFalse(decision.allowed)
+        assertEquals("DEFERRED_UNKNOWN_MEMORY_ESTIMATE", decision.reason)
+    }
+
     @Test
     fun measuredOwnerThreadEstimateOverridesDescriptorHint() {
         val policy = WorkloadResourceBudgetPolicy(WorkloadResourceBudget(maximumOwnerThreadCostNanosPerPump = 150L))
