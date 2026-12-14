@@ -171,10 +171,10 @@ class WorkloadRegistryTest {
                             assertEquals(
                                 listOf(
                                     "example.base",
+                                    "example.final",
+                                    "example.middle",
                                     "example.parallel-a",
                                     "example.parallel-z",
-                                    "example.middle",
-                                    "example.final",
                                 ),
                                 registry.executionOrder().map { it.id },
                             )
