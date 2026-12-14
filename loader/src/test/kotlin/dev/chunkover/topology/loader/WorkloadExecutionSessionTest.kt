@@ -73,6 +73,8 @@ class WorkloadExecutionSessionTest {
             assertTrue(telemetry.peakActive >= 1L)
             assertEquals(2L, telemetry.capture.count)
             assertEquals(2L, telemetry.compute.count)
+            assertEquals(1L, session.telemetryByWorkload().getValue("topology.root").succeeded)
+            assertEquals(1L, session.telemetryByWorkload().getValue("topology.child").succeeded)
         } finally {
             session.close()
             coordinator.close()
@@ -112,6 +114,8 @@ class WorkloadExecutionSessionTest {
             assertEquals(1L, telemetry.failed)
             assertEquals(0L, telemetry.succeeded)
             assertEquals(0L, telemetry.active)
+            assertEquals(1L, session.telemetryByWorkload().getValue("topology.root").failed)
+            assertEquals(0L, session.telemetryByWorkload().getValue("topology.child").accepted)
             assertEquals(emptyList(), published)
         } finally {
             session.close()
