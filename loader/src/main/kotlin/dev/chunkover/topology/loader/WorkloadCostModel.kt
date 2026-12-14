@@ -26,6 +26,7 @@ public class WorkloadCostModel(
     }
 
     private val estimates = LinkedHashMap<String, MutableEstimate>()
+    private val predictionAccuracyHistory = WorkloadPredictionAccuracy()
 
     /** Records one measured detached-compute duration in nanoseconds. */
     @Synchronized
@@ -70,6 +71,9 @@ public class WorkloadCostModel(
         estimate.capture.add(metrics.captureDurationNanos, windowSize)
         val actualCompute = metrics.computeDurationNanos
         if (actualCompute != null) {
+            predictedComputeCostNanos?.let { prediction ->
+                predictionAccuracyHistory.record(workloadId, prediction, actualCompute)
+            }
             estimate.adaptComputeWindow(predictedComputeCostNanos, actualCompute)
             estimate.compute.add(actualCompute, estimate.effectiveComputeWindowSize)
         }
@@ -85,6 +89,16 @@ public class WorkloadCostModel(
     @Synchronized
     public fun adaptation(workloadId: String): WorkloadCostAdaptationSnapshot? =
         estimates[workloadId]?.adaptationSnapshot()
+
+    /** Returns prediction accuracy accumulated across sessions sharing this model. */
+    @Synchronized
+    public fun predictionAccuracy(workloadId: String): WorkloadPredictionAccuracyEstimate? =
+        predictionAccuracyHistory.estimate(workloadId)
+
+    /** Returns immutable prediction accuracy diagnostics ordered by workload ID. */
+    @Synchronized
+    public fun predictionAccuracySnapshot(): Map<String, WorkloadPredictionAccuracyEstimate> =
+        predictionAccuracyHistory.snapshot()
 
     /** Returns immutable adaptive smoothing diagnostics ordered by workload ID. */
     @Synchronized
