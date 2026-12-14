@@ -110,6 +110,8 @@ public class AdaptiveWorkloadTickBudgetController(
         )
     }
 
+    public fun smoothedTickDurationNanos(): Long? = smoothedTickDurationNanos?.toLong()
+
     public fun diagnostics(): Diagnostics {
         val smoothed = smoothedTickDurationNanos
         return Diagnostics(
