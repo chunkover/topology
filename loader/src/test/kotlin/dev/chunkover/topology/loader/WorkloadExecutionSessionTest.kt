@@ -40,12 +40,14 @@ class WorkloadExecutionSessionTest {
         val owner = Thread.currentThread()
         val published = mutableListOf<String>()
         val coordinator = WorkloadExecutionCoordinator(owner, workerCount = 2, queueCapacity = 4)
+        val costModel = WorkloadCostModel()
         val session = WorkloadExecutionSession(
             coordinator,
             listOf(
                 binding("topology.child", setOf("topology.root"), published = published),
                 binding("topology.root", published = published),
             ),
+            costModel = costModel,
         )
         try {
             session.pump()
@@ -75,6 +77,9 @@ class WorkloadExecutionSessionTest {
             assertEquals(2L, telemetry.compute.count)
             assertEquals(1L, session.telemetryByWorkload().getValue("topology.root").succeeded)
             assertEquals(1L, session.telemetryByWorkload().getValue("topology.child").succeeded)
+            assertEquals(1, costModel.estimate("topology.root")?.sampleCount)
+            assertEquals(1, costModel.estimate("topology.child")?.sampleCount)
+            assertTrue(costModel.estimate("topology.root")!!.estimatedComputeCostNanos >= 0L)
         } finally {
             session.close()
             coordinator.close()
