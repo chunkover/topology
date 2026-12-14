@@ -32,15 +32,18 @@ public class WorkloadExecutionBinding internal constructor(
 public class WorkloadExecutionSession(
     private val coordinator: WorkloadExecutionCoordinator,
     bindings: Collection<WorkloadExecutionBinding>,
+    private val maximumRetainedTaskMetrics: Int = 256,
 ) {
     private val graph = WorkloadExecutionGraph(bindings.map { it.descriptor })
     private val bindingsById: Map<String, WorkloadExecutionBinding>
     private val active = LinkedHashMap<String, WorkloadTask<*>>()
     private val taskHistory = LinkedHashMap<String, WorkloadTask<*>>()
     private val diagnosticValues = LinkedHashMap<String, String>()
+    private val telemetry = WorkloadExecutionTelemetry()
     private var closed = false
 
     init {
+        require(maximumRetainedTaskMetrics > 0) { "maximumRetainedTaskMetrics must be positive" }
         val map = LinkedHashMap<String, WorkloadExecutionBinding>()
         bindings.forEach { binding ->
             require(map.putIfAbsent(binding.descriptor.id, binding) == null) {
@@ -64,6 +67,7 @@ public class WorkloadExecutionSession(
                 bindingsById.getValue(id).submit(coordinator)
             } catch (failure: Throwable) {
                 diagnosticValues[id] = formatFailure("SUBMISSION_FAILED", failure)
+                telemetry.recordSubmissionFailure()
                 graph.start(id)
                 graph.fail(id)
                 submitted++
@@ -73,17 +77,26 @@ public class WorkloadExecutionSession(
                 is WorkloadSubmission.Accepted<*> -> {
                     graph.start(id)
                     active[id] = result.task
+                    telemetry.recordAccepted()
                     taskHistory[id] = result.task
+                    while (taskHistory.size > maximumRetainedTaskMetrics) {
+                        taskHistory.remove(taskHistory.keys.first())
+                    }
                     submitted++
                 }
                 is WorkloadSubmission.Ineligible -> {
                     diagnosticValues[id] = "INELIGIBLE: ${result.reason}"
+                    telemetry.recordIneligible()
                     graph.start(id)
                     graph.fail(id)
                     submitted++
                 }
-                WorkloadSubmission.SATURATED -> break
+                WorkloadSubmission.SATURATED -> {
+                    telemetry.recordSaturated()
+                    break
+                }
                 WorkloadSubmission.CLOSED -> {
+                    telemetry.recordClosedAdmission()
                     graph.cancel(id)
                     submitted++
                 }
@@ -103,7 +116,15 @@ public class WorkloadExecutionSession(
                 WorkloadExecutionGraph.State.RUNNING,
             )
         ) return false
-        active.remove(id)?.requestCancellation()
+        val task = active.remove(id)
+        if (task != null) {
+            if (!task.requestCancellation()) {
+                active[id] = task
+                reconcileCompleted()
+                return false
+            }
+            telemetry.recordTerminal(task.metrics().copy(state = WorkloadTaskState.CANCELLED))
+        }
         graph.cancel(id)
         return true
     }
@@ -115,9 +136,20 @@ public class WorkloadExecutionSession(
         closed = true
         graph.cancelPending()
         active.forEach { (id, task) ->
-            task.requestCancellation()
-            if (graph.snapshot()[id] == WorkloadExecutionGraph.State.RUNNING) {
-                graph.cancel(id)
+            if (task.requestCancellation()) {
+                telemetry.recordTerminal(task.metrics().copy(state = WorkloadTaskState.CANCELLED))
+                if (graph.snapshot()[id] == WorkloadExecutionGraph.State.RUNNING) graph.cancel(id)
+            } else {
+                telemetry.recordTerminal(task.metrics())
+                when (task.state) {
+                    WorkloadTaskState.PUBLISHED -> graph.succeed(id)
+                    WorkloadTaskState.STALE -> graph.markStale(id)
+                    WorkloadTaskState.FAILED -> graph.fail(id)
+                    WorkloadTaskState.CANCELLED -> graph.cancel(id)
+                    WorkloadTaskState.QUEUED,
+                    WorkloadTaskState.RUNNING,
+                    WorkloadTaskState.COMPLETED -> Unit
+                }
             }
         }
         active.clear()
@@ -129,7 +161,11 @@ public class WorkloadExecutionSession(
     @Synchronized
     public fun isComplete(): Boolean = graph.isComplete()
 
-    /** Immutable timing snapshots for accepted workloads in this session. */
+    /** Immutable aggregate counters and duration summaries for this session. */
+    @Synchronized
+    public fun telemetry(): WorkloadExecutionTelemetrySnapshot = telemetry.snapshot()
+
+    /** Immutable timing snapshots for the most recently accepted workloads. */
     @Synchronized
     public fun metrics(): Map<String, WorkloadTaskMetrics> =
         java.util.Collections.unmodifiableMap(
@@ -147,19 +183,23 @@ public class WorkloadExecutionSession(
             val (id, task) = iterator.next()
             when (task.state) {
                 WorkloadTaskState.PUBLISHED -> {
+                    telemetry.recordTerminal(task.metrics())
                     graph.succeed(id)
                     iterator.remove()
                 }
                 WorkloadTaskState.STALE -> {
+                    telemetry.recordTerminal(task.metrics())
                     graph.markStale(id)
                     iterator.remove()
                 }
                 WorkloadTaskState.FAILED -> {
+                    telemetry.recordTerminal(task.metrics())
                     task.failure?.let { diagnosticValues[id] = formatFailure("EXECUTION_FAILED", it) }
                     graph.fail(id)
                     iterator.remove()
                 }
                 WorkloadTaskState.CANCELLED -> {
+                    telemetry.recordTerminal(task.metrics())
                     graph.cancel(id)
                     iterator.remove()
                 }
