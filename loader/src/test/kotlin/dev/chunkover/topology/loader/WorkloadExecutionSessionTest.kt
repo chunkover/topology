@@ -192,4 +192,46 @@ class WorkloadExecutionSessionTest {
         }
     }
 
+    @Test
+    fun cancellationIsCountedWhenWorkerActuallySettles() {
+        val started = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val published = mutableListOf<String>()
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), workerCount = 1, queueCapacity = 1)
+        val session = WorkloadExecutionSession(
+            coordinator,
+            listOf(
+                binding(
+                    "topology.cancellable",
+                    computer = WorkloadComputer {
+                        started.countDown()
+                        release.await(5, TimeUnit.SECONDS)
+                        it
+                    },
+                    published = published,
+                ),
+            ),
+        )
+        try {
+            session.pump()
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            assertTrue(session.cancel("topology.cancellable"))
+            assertEquals(1L, session.telemetry().active)
+            assertEquals(0L, session.telemetry().cancelled)
+            release.countDown()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (session.telemetry().active != 0L && System.nanoTime() < deadline) {
+                session.pump()
+                Thread.yield()
+            }
+            assertEquals(1L, session.telemetry().cancelled)
+            assertEquals(0L, session.telemetry().active)
+            assertEquals(emptyList(), published)
+        } finally {
+            release.countDown()
+            session.close()
+            coordinator.close()
+        }
+    }
+
 }
