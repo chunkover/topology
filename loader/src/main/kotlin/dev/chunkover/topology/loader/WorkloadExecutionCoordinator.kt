@@ -35,6 +35,7 @@ public sealed interface WorkloadSubmission<out R : Any> {
 /** Timing snapshot for one workload task. Durations are monotonic-clock nanoseconds. */
 public data class WorkloadTaskMetrics(
     public val state: WorkloadTaskState,
+    public val captureDurationNanos: Long,
     public val queueWaitNanos: Long?,
     public val computeDurationNanos: Long?,
     public val completionQueueWaitNanos: Long?,
@@ -49,7 +50,9 @@ public data class WorkloadTaskMetrics(
  * returns and prevents its result from being published. A workload that needs
  * prompt cancellation must use a separately designed cancellable compute contract.
  */
-public class WorkloadTask<R : Any> internal constructor() {
+public class WorkloadTask<R : Any> internal constructor(
+    private val captureDurationNanos: Long,
+) {
     private val stateRef = AtomicReference(WorkloadTaskState.QUEUED)
     private val cancellationRequested = AtomicBoolean(false)
     private val submittedAtNanos = System.nanoTime()
@@ -86,6 +89,7 @@ public class WorkloadTask<R : Any> internal constructor() {
         val completed = completionFinishedAtNanos
         return WorkloadTaskMetrics(
             state = state,
+            captureDurationNanos = captureDurationNanos,
             queueWaitNanos = if (started == 0L) null else (started - submittedAtNanos).coerceAtLeast(0),
             computeDurationNanos = if (started == 0L || computed == 0L) null else (computed - started).coerceAtLeast(0),
             completionQueueWaitNanos = if (computed == 0L || completionStarted == 0L) null else (completionStarted - computed).coerceAtLeast(0),
@@ -177,10 +181,13 @@ public class WorkloadExecutionCoordinator(
         if (closed.get()) return WorkloadSubmission.CLOSED
         if (!permits.tryAcquire()) return WorkloadSubmission.SATURATED
 
+        val captureStartedAtNanos = System.nanoTime()
         val capture: WorkloadCapture<S>
+        val captureDurationNanos: Long
         try {
             capture = definition.snapshotProvider.capture(context)
             val eligibility = definition.evaluate(capture)
+            captureDurationNanos = (System.nanoTime() - captureStartedAtNanos).coerceAtLeast(0)
             if (eligibility != WorkloadEligibility.ELIGIBLE) {
                 permits.release()
                 return WorkloadSubmission.Ineligible(eligibility)
@@ -190,7 +197,7 @@ public class WorkloadExecutionCoordinator(
             throw failure
         }
 
-        val task = WorkloadTask<R>()
+        val task = WorkloadTask<R>(captureDurationNanos)
         try {
             executor.execute {
                 if (task.isCancellationRequested() || closed.get()) {
