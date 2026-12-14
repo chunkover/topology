@@ -23,6 +23,45 @@ public class WorkloadExecutionBinding internal constructor(
 }
 
 /**
+ * Deterministic backpressure policy for owner-thread workload admission.
+ *
+ * It reduces admission before the bounded executor is fully saturated, leaving
+ * room for completions and avoiding repeated expensive snapshot captures.
+ */
+public data class WorkloadAdmissionPolicy(
+    public val elevatedUtilizationThreshold: Double = 0.75,
+    public val highUtilizationThreshold: Double = 0.90,
+    public val elevatedMaximumSubmissions: Int = 1,
+) {
+    init {
+        require(elevatedUtilizationThreshold in 0.0..<highUtilizationThreshold)
+        require(highUtilizationThreshold <= 1.0)
+        require(elevatedMaximumSubmissions >= 0)
+    }
+
+    public fun maximumSubmissions(
+        requested: Int,
+        load: WorkloadCoordinatorLoad,
+    ): Int {
+        require(requested >= 0)
+        return when {
+            load.availableAdmissionPermits == 0 ||
+                load.utilization >= highUtilizationThreshold -> 0
+            load.utilization >= elevatedUtilizationThreshold ->
+                minOf(requested, elevatedMaximumSubmissions)
+            else -> requested
+        }
+    }
+
+    public fun decision(load: WorkloadCoordinatorLoad): String = when {
+        load.availableAdmissionPermits == 0 -> "DEFERRED_CAPACITY_EXHAUSTED"
+        load.utilization >= highUtilizationThreshold -> "DEFERRED_HIGH_UTILIZATION"
+        load.utilization >= elevatedUtilizationThreshold -> "THROTTLED_ELEVATED_UTILIZATION"
+        else -> "ADMISSION_NORMAL"
+    }
+}
+
+/**
  * Owner-thread driver that connects dependency readiness to the bounded
  * coordinator. Call [pump] on the Minecraft owner thread each tick.
  *
@@ -35,6 +74,8 @@ public data class WorkloadSchedulingDecision(
     public val estimatedComputeCostNanos: Long?,
     public val selectedCostNanos: Long,
     public val reason: String,
+    public val coordinatorUtilization: Double,
+    public val admission: String,
 )
 
 public class WorkloadExecutionSession(
@@ -42,6 +83,7 @@ public class WorkloadExecutionSession(
     bindings: Collection<WorkloadExecutionBinding>,
     private val maximumRetainedTaskMetrics: Int = 256,
     private val costModel: WorkloadCostModel = WorkloadCostModel(),
+    private val admissionPolicy: WorkloadAdmissionPolicy = WorkloadAdmissionPolicy(),
 ) {
     private val graph = WorkloadExecutionGraph(bindings.map { it.descriptor })
     private val bindingsById: Map<String, WorkloadExecutionBinding>
@@ -95,6 +137,8 @@ public class WorkloadExecutionSession(
         }
         reconcileCompleted()
         var submitted = 0
+        val load = coordinator.loadSnapshot()
+        val admissionLimit = admissionPolicy.maximumSubmissions(maximumSubmissions, load)
         val ready = graph.readyWorkloads()
         val ordered = ready.map { id ->
             val descriptor = bindingsById.getValue(id).descriptor
@@ -110,6 +154,8 @@ public class WorkloadExecutionSession(
                     descriptor.estimatedComputeCostNanos != null -> "declared_cost_hint"
                     else -> "unknown_cost_id_fallback"
                 },
+                coordinatorUtilization = load.utilization,
+                admission = admissionPolicy.decision(load),
             )
         }.sortedWith(
             compareByDescending<WorkloadSchedulingDecision> { it.priority }
@@ -119,7 +165,7 @@ public class WorkloadExecutionSession(
         lastSchedulingDecisions = java.util.Collections.unmodifiableList(ordered)
         for (decision in ordered) {
             val id = decision.workloadId
-            if (submitted >= maximumSubmissions) break
+            if (submitted >= admissionLimit) break
             if (timeBudgetNanos != null &&
                 System.nanoTime() - startedAtNanos >= timeBudgetNanos
             ) break
