@@ -40,6 +40,7 @@ public class WorkloadExecutionSession(
     private val taskHistory = LinkedHashMap<String, WorkloadTask<*>>()
     private val diagnosticValues = LinkedHashMap<String, String>()
     private val telemetry = WorkloadExecutionTelemetry()
+    private val workloadTelemetry = LinkedHashMap<String, WorkloadExecutionTelemetry>()
     private var closed = false
 
     init {
@@ -51,6 +52,7 @@ public class WorkloadExecutionSession(
             }
         }
         bindingsById = java.util.Collections.unmodifiableMap(map)
+        map.keys.forEach { workloadTelemetry[it] = WorkloadExecutionTelemetry() }
     }
 
     /** Drains owner-thread completions, reconciles outcomes, then submits ready work. */
@@ -68,6 +70,7 @@ public class WorkloadExecutionSession(
             } catch (failure: Throwable) {
                 diagnosticValues[id] = formatFailure("SUBMISSION_FAILED", failure)
                 telemetry.recordSubmissionFailure()
+                workloadTelemetry.getValue(id).recordSubmissionFailure()
                 graph.start(id)
                 graph.fail(id)
                 submitted++
@@ -78,6 +81,7 @@ public class WorkloadExecutionSession(
                     graph.start(id)
                     active[id] = result.task
                     telemetry.recordAccepted()
+                    workloadTelemetry.getValue(id).recordAccepted()
                     taskHistory[id] = result.task
                     while (taskHistory.size > maximumRetainedTaskMetrics) {
                         taskHistory.remove(taskHistory.keys.first())
@@ -87,16 +91,19 @@ public class WorkloadExecutionSession(
                 is WorkloadSubmission.Ineligible -> {
                     diagnosticValues[id] = "INELIGIBLE: ${result.reason}"
                     telemetry.recordIneligible()
+                    workloadTelemetry.getValue(id).recordIneligible()
                     graph.start(id)
                     graph.fail(id)
                     submitted++
                 }
                 WorkloadSubmission.SATURATED -> {
                     telemetry.recordSaturated()
+                    workloadTelemetry.getValue(id).recordSaturated()
                     break
                 }
                 WorkloadSubmission.CLOSED -> {
                     telemetry.recordClosedAdmission()
+                    workloadTelemetry.getValue(id).recordClosedAdmission()
                     graph.cancel(id)
                     submitted++
                 }
@@ -173,23 +180,23 @@ public class WorkloadExecutionSession(
             val (id, task) = iterator.next()
             when (task.state) {
                 WorkloadTaskState.PUBLISHED -> {
-                    telemetry.recordTerminal(task.metrics())
+                    recordTerminal(id, task.metrics())
                     graph.succeed(id)
                     iterator.remove()
                 }
                 WorkloadTaskState.STALE -> {
-                    telemetry.recordTerminal(task.metrics())
+                    recordTerminal(id, task.metrics())
                     graph.markStale(id)
                     iterator.remove()
                 }
                 WorkloadTaskState.FAILED -> {
-                    telemetry.recordTerminal(task.metrics())
+                    recordTerminal(id, task.metrics())
                     task.failure?.let { diagnosticValues[id] = formatFailure("EXECUTION_FAILED", it) }
                     graph.fail(id)
                     iterator.remove()
                 }
                 WorkloadTaskState.CANCELLED -> {
-                    telemetry.recordTerminal(task.metrics())
+                    recordTerminal(id, task.metrics())
                     if (graph.snapshot()[id] == WorkloadExecutionGraph.State.RUNNING) graph.cancel(id)
                     iterator.remove()
                 }
@@ -197,6 +204,18 @@ public class WorkloadExecutionSession(
                 WorkloadTaskState.RUNNING,
                 WorkloadTaskState.COMPLETED -> Unit
             }
+        }
+    }
+
+    private fun recordTerminal(id: String, metrics: WorkloadTaskMetrics) {
+        telemetry.recordTerminal(metrics)
+        workloadTelemetry.getValue(id).recordTerminal(metrics)
+    }
+
+    private fun refreshClosedTelemetry() {
+        if (closed) {
+            coordinator.drainCompletions()
+            reconcileCompleted()
         }
     }
 
