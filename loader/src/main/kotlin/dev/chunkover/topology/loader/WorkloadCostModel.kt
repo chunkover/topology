@@ -5,13 +5,24 @@ package dev.chunkover.topology.loader
  *
  * Capture and completion handling are owner-thread costs; compute is detached
  * worker cost. Each dimension has an independent bounded-memory integer EWMA.
- * Reuse one instance across sessions to carry estimates between sessions.
+ * Compute smoothing reacts to repeated, material prediction errors and returns
+ * to its configured window only after sustained accuracy.
  */
 public class WorkloadCostModel(
     public val windowSize: Int = 8,
+    public val highPredictionErrorBasisPoints: Long = 5_000L,
+    public val accuratePredictionErrorBasisPoints: Long = 1_000L,
+    public val requiredConsecutiveHighErrors: Int = 2,
+    public val requiredConsecutiveAccurateSamples: Int = 3,
+    public val minimumAdaptiveWindowSize: Int = minOf(2, windowSize),
 ) {
     init {
         require(windowSize > 0) { "windowSize must be positive" }
+        require(highPredictionErrorBasisPoints > accuratePredictionErrorBasisPoints)
+        require(accuratePredictionErrorBasisPoints >= 0L)
+        require(requiredConsecutiveHighErrors > 0)
+        require(requiredConsecutiveAccurateSamples > 0)
+        require(minimumAdaptiveWindowSize > 0 && minimumAdaptiveWindowSize <= windowSize)
     }
 
     private val estimates = LinkedHashMap<String, MutableEstimate>()
@@ -21,19 +32,47 @@ public class WorkloadCostModel(
     public fun record(workloadId: String, durationNanos: Long) {
         validateWorkloadId(workloadId)
         require(durationNanos >= 0L) { "durationNanos must not be negative" }
-        estimates.getOrPut(workloadId) { MutableEstimate() }.compute.add(durationNanos, windowSize)
+        estimates.getOrPut(workloadId) { MutableEstimate(windowSize) }
+            .compute.add(durationNanos, windowSize)
     }
 
     /** Records all available timing dimensions from one completed task. */
     @Synchronized
     public fun record(workloadId: String, metrics: WorkloadTaskMetrics) {
+        recordInternal(workloadId, metrics, null)
+    }
+
+    /**
+     * Records task timings and evaluates the prediction used for this execution.
+     * Only repeated, material compute prediction errors reduce the compute EWMA
+     * window; capture and completion handling retain their independent windows.
+     */
+    @Synchronized
+    public fun record(
+        workloadId: String,
+        metrics: WorkloadTaskMetrics,
+        predictedComputeCostNanos: Long?,
+    ) {
+        recordInternal(workloadId, metrics, predictedComputeCostNanos)
+    }
+
+    private fun recordInternal(
+        workloadId: String,
+        metrics: WorkloadTaskMetrics,
+        predictedComputeCostNanos: Long?,
+    ) {
         validateWorkloadId(workloadId)
         require(metrics.captureDurationNanos >= 0L)
         require(metrics.computeDurationNanos == null || metrics.computeDurationNanos >= 0L)
         require(metrics.completionHandlingNanos == null || metrics.completionHandlingNanos >= 0L)
-        val estimate = estimates.getOrPut(workloadId) { MutableEstimate() }
+        require(predictedComputeCostNanos == null || predictedComputeCostNanos >= 0L)
+        val estimate = estimates.getOrPut(workloadId) { MutableEstimate(windowSize) }
         estimate.capture.add(metrics.captureDurationNanos, windowSize)
-        metrics.computeDurationNanos?.let { estimate.compute.add(it, windowSize) }
+        val actualCompute = metrics.computeDurationNanos
+        if (actualCompute != null) {
+            estimate.adaptComputeWindow(predictedComputeCostNanos, actualCompute)
+            estimate.compute.add(actualCompute, estimate.effectiveComputeWindowSize)
+        }
         metrics.completionHandlingNanos?.let { estimate.completionHandling.add(it, windowSize) }
     }
 
@@ -41,6 +80,18 @@ public class WorkloadCostModel(
     @Synchronized
     public fun estimate(workloadId: String): WorkloadCostEstimate? =
         estimates[workloadId]?.snapshot()
+
+    /** Returns the current adaptive smoothing state for one workload. */
+    @Synchronized
+    public fun adaptation(workloadId: String): WorkloadCostAdaptationSnapshot? =
+        estimates[workloadId]?.adaptationSnapshot()
+
+    /** Returns immutable adaptive smoothing diagnostics ordered by workload ID. */
+    @Synchronized
+    public fun adaptationSnapshot(): Map<String, WorkloadCostAdaptationSnapshot> =
+        java.util.Collections.unmodifiableMap(
+            estimates.toSortedMap().mapValuesTo(LinkedHashMap()) { (_, value) -> value.adaptationSnapshot() },
+        )
 
     /** Returns the lower median of measured compute estimates as an ordering-only cold-start prior. */
     @Synchronized
@@ -65,10 +116,63 @@ public class WorkloadCostModel(
         }
     }
 
-    private class MutableEstimate {
+    private inner class MutableEstimate(baseWindowSize: Int) {
         val capture = MutableDimension()
         val compute = MutableDimension()
         val completionHandling = MutableDimension()
+        private val configuredWindowSize = baseWindowSize
+        var effectiveComputeWindowSize: Int = baseWindowSize
+            private set
+        private var consecutiveHighErrors = 0
+        private var consecutiveAccurateSamples = 0
+        private var lastErrorBasisPoints: Long? = null
+        private var adaptationState = "STABLE"
+
+        fun adaptComputeWindow(predicted: Long?, actual: Long) {
+            // Do not calibrate a cold-start sample against a hint or cohort prior:
+            // there is no workload-specific measured baseline to adapt yet.
+            if (predicted == null || compute.snapshot().second == 0 || predicted == 0L) return
+            val error = java.math.BigInteger.valueOf(actual)
+                .subtract(java.math.BigInteger.valueOf(predicted))
+                .abs()
+            val errorBasisPoints = error.multiply(PERCENTAGE_BASIS_POINTS)
+                .divide(java.math.BigInteger.valueOf(predicted))
+                .toClampedLong()
+            lastErrorBasisPoints = errorBasisPoints
+            when {
+                errorBasisPoints >= highPredictionErrorBasisPoints -> {
+                    consecutiveHighErrors = incrementSaturated(consecutiveHighErrors)
+                    consecutiveAccurateSamples = 0
+                    if (consecutiveHighErrors >= requiredConsecutiveHighErrors &&
+                        effectiveComputeWindowSize > minimumAdaptiveWindowSize
+                    ) {
+                        effectiveComputeWindowSize = maxOf(
+                            minimumAdaptiveWindowSize,
+                            effectiveComputeWindowSize / 2,
+                        )
+                        consecutiveHighErrors = 0
+                        adaptationState = "RESPONDING_TO_HIGH_ERROR"
+                    }
+                }
+                errorBasisPoints <= accuratePredictionErrorBasisPoints -> {
+                    consecutiveAccurateSamples = incrementSaturated(consecutiveAccurateSamples)
+                    consecutiveHighErrors = 0
+                    if (consecutiveAccurateSamples >= requiredConsecutiveAccurateSamples &&
+                        effectiveComputeWindowSize < configuredWindowSize
+                    ) {
+                        effectiveComputeWindowSize = configuredWindowSize
+                        adaptationState = "RECOVERED_TO_BASE_WINDOW"
+                    } else if (effectiveComputeWindowSize == configuredWindowSize) {
+                        adaptationState = "STABLE"
+                    }
+                }
+                else -> {
+                    consecutiveHighErrors = 0
+                    consecutiveAccurateSamples = 0
+                    adaptationState = "HOLDING"
+                }
+            }
+        }
 
         fun snapshot(): WorkloadCostEstimate {
             val computeSnapshot = compute.snapshot()
@@ -83,6 +187,15 @@ public class WorkloadCostModel(
                 completionHandlingSampleCount = completionSnapshot.second,
             )
         }
+
+        fun adaptationSnapshot() = WorkloadCostAdaptationSnapshot(
+            effectiveWindowSize = effectiveComputeWindowSize,
+            configuredWindowSize = configuredWindowSize,
+            lastPredictionErrorBasisPoints = lastErrorBasisPoints,
+            consecutiveHighErrorSamples = consecutiveHighErrors,
+            consecutiveAccurateSamples = consecutiveAccurateSamples,
+            state = adaptationState,
+        )
     }
 
     private class MutableDimension {
@@ -98,7 +211,6 @@ public class WorkloadCostModel(
                 return
             }
             val divisor = minOf(sampleCount.toLong() + 1L, windowSize.toLong())
-            // BigInteger prevents signed overflow when the endpoints are far apart.
             val current = java.math.BigInteger.valueOf(estimateNanos)
             val sample = java.math.BigInteger.valueOf(sampleNanos)
             val next = current.add(sample.subtract(current).divide(java.math.BigInteger.valueOf(divisor)))
@@ -109,7 +221,23 @@ public class WorkloadCostModel(
         fun snapshot(): Pair<Long?, Int> =
             if (initialized) estimateNanos to sampleCount else null to 0
     }
+
+    private fun incrementSaturated(value: Int): Int = if (value == Int.MAX_VALUE) value else value + 1
+
+    private companion object {
+        val PERCENTAGE_BASIS_POINTS: java.math.BigInteger = java.math.BigInteger.valueOf(10_000L)
+    }
 }
+
+/** Immutable adaptive smoothing diagnostics for one workload. */
+public data class WorkloadCostAdaptationSnapshot(
+    public val effectiveWindowSize: Int,
+    public val configuredWindowSize: Int,
+    public val lastPredictionErrorBasisPoints: Long?,
+    public val consecutiveHighErrorSamples: Int,
+    public val consecutiveAccurateSamples: Int,
+    public val state: String,
+)
 
 /** Immutable per-workload estimates, with independent sample counts per dimension. */
 public data class WorkloadCostEstimate(
@@ -129,4 +257,12 @@ public data class WorkloadCostEstimate(
 
     private fun addSaturated(left: Long, right: Long): Long =
         if (Long.MAX_VALUE - left < right) Long.MAX_VALUE else left + right
+}
+
+private val PERCENTAGE_BASIS_POINTS: java.math.BigInteger = java.math.BigInteger.valueOf(10_000L)
+
+private fun java.math.BigInteger.toClampedLong(): Long = when {
+    this > java.math.BigInteger.valueOf(Long.MAX_VALUE) -> Long.MAX_VALUE
+    this < java.math.BigInteger.valueOf(Long.MIN_VALUE) -> Long.MIN_VALUE
+    else -> toLong()
 }
