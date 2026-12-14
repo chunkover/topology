@@ -53,7 +53,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Connect the coordinator to Fabric END_SERVER_TICK and route the opt-in chunk-summary diagnostic through a typed workload definition and the existing scheduler-backed Rust ABI.
 - [x] Add per-server registry-backed MOD definition registration and discovery (metadata only; no provider execution).
 - [x] Add a dependency-aware workload execution state machine: only successful prerequisites release dependents; failure, stale results, and cancellation block dependent branches while independent branches remain runnable. Includes pending-work cancellation and terminal-state inspection for orderly session shutdown. This is a caller-driven state model, not automatic task submission.
-- [ ] Bind registered workload descriptors to audited immutable snapshot providers, bounded native submission, cancellation propagation, and typed result publication.
+- [x] Add an explicit dependency-aware JVM execution session that binds typed workload definitions through type-preserving closures, submits READY nodes to the bounded coordinator, and releases dependents only after owner-thread publication succeeds. Registry registration remains opt-in and metadata-only; the session requires explicit bindings.
+- [ ] Bind MOD-registered workload descriptors automatically to audited immutable snapshot providers, bounded native submission, cancellation propagation, and typed result publication.
 - [ ] Evaluate Rayon for isolated data-parallel kernels.
 
 ## Phase 4 — Real Minecraft data and CPU baseline
