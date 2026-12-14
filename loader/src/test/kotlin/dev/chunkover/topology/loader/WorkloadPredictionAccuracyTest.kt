@@ -57,6 +57,15 @@ class WorkloadPredictionAccuracyTest {
         }
     }
 
+
+    @Test
+    fun percentageErrorInitializesOnFirstNonZeroPrediction() {
+        val accuracy = WorkloadPredictionAccuracy(windowSize = 4)
+        accuracy.record("topology.mixed", predictedNanos = 0L, actualNanos = 50L)
+        accuracy.record("topology.mixed", predictedNanos = 100L, actualNanos = 150L)
+        assertEquals(5_000L, accuracy.estimate("topology.mixed")?.meanAbsolutePercentageErrorBasisPoints)
+    }
+
     @Test
     fun rejectsInvalidWindowInputsAndWorkloadIds() {
         assertFailsWith<IllegalArgumentException> { WorkloadPredictionAccuracy(0) }
