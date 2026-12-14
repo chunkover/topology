@@ -454,4 +454,35 @@ class WorkloadExecutionSessionTest {
         }
     }
 
+    @Test
+    fun waitingReadyWorkloadGainsPriorityOverNewlyReadyHighPriorityWork() {
+        val published = mutableListOf<String>()
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), workerCount = 1, queueCapacity = 4)
+        val low = binding("topology.low", published = published).withScheduling(priority = 0, cost = 1L)
+        val root = binding("topology.root", published = published).withScheduling(priority = 100, cost = 1L)
+        val lateHigh = binding("topology.late-high", dependencies = setOf("topology.root"), published = published)
+            .withScheduling(priority = 1, cost = 1L)
+        val session = WorkloadExecutionSession(coordinator, listOf(low, root, lateHigh))
+        try {
+            repeat(3) { session.pump(maximumSubmissions = 0) }
+            assertEquals(3L, session.schedulingDecisions().first { it.workloadId == "topology.low" }.waitAgePumps)
+            session.pump(maximumSubmissions = 1)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (session.snapshot()["topology.root"] != WorkloadExecutionGraph.State.SUCCEEDED &&
+                System.nanoTime() < deadline
+            ) {
+                session.pump(maximumSubmissions = 0)
+                Thread.yield()
+            }
+            assertEquals(WorkloadExecutionGraph.State.READY, session.snapshot()["topology.late-high"])
+            session.pump(maximumSubmissions = 0)
+            val decisions = session.schedulingDecisions()
+            assertEquals("topology.low", decisions.first().workloadId)
+            assertTrue(decisions.first().effectivePriority > decisions.first { it.workloadId == "topology.late-high" }.effectivePriority)
+        } finally {
+            session.close()
+            coordinator.close()
+        }
+    }
+
 }
