@@ -52,7 +52,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add a bounded JVM-side detached workload coordinator with owner-thread capture/publication and revision revalidation.
 - [x] Expose per-task JVM timing snapshots for owner-thread capture, executor queue wait, detached compute, completion-queue delay, and owner-thread completion handling.
 - [x] Add session- and workload-level aggregate counters, active/peak concurrency, and duration summaries while bounding retained per-task samples.
-- [x] Add cooperative per-owner-tick limits for completion draining and workload admission, with independent count caps; document that a single callback/capture cannot be preempted.
+- [x] Add cooperative per-owner-tick limits for completion draining and workload admission, with independent count caps; apply a conservative completion-drain preset to Fabric END_SERVER_TICK and document that a single callback/capture cannot be preempted.
 - [ ] Add adaptive tick-pressure control, cross-session telemetry persistence/export, percentile histograms, and instrumentation-overhead benchmarks.
 - [x] Connect the coordinator to Fabric END_SERVER_TICK and route the opt-in chunk-summary diagnostic through a typed workload definition and the existing scheduler-backed Rust ABI.
 - [x] Add per-server registry-backed MOD definition registration and discovery (metadata only; no provider execution).
