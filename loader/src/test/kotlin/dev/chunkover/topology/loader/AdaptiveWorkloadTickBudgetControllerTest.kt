@@ -40,6 +40,34 @@ class AdaptiveWorkloadTickBudgetControllerTest {
         assertEquals(WorkloadTickBudget.CONSERVATIVE, controller.currentBudget())
     }
 
+
+    @Test
+    fun diagnosticsExposeObservedPressureAndBudgetAdjustments() {
+        val controller = AdaptiveWorkloadTickBudgetController()
+        val initial = controller.diagnostics()
+        assertEquals(AdaptiveWorkloadTickBudgetController.Pressure.UNKNOWN, initial.pressure)
+        assertEquals(0L, initial.observations)
+        assertEquals(null, initial.lastTickDurationNanos)
+
+        repeat(5) { controller.observeTickDuration(20_000_000L) }
+        val low = controller.diagnostics()
+        assertEquals(20_000_000L, low.lastTickDurationNanos)
+        assertEquals(AdaptiveWorkloadTickBudgetController.Pressure.LOW, low.pressure)
+        assertEquals(AdaptiveWorkloadTickBudgetController.Adjustment.INCREASED, low.lastAdjustment)
+        assertEquals(5L, low.observations)
+        assertTrue(low.increases > 0L)
+        assertEquals(0L, low.decreases)
+        assertEquals(low.budget, controller.currentBudget())
+
+        controller.observeTickDuration(100_000_000L)
+        val high = controller.diagnostics()
+        assertEquals(100_000_000L, high.lastTickDurationNanos)
+        assertEquals(AdaptiveWorkloadTickBudgetController.Pressure.HIGH, high.pressure)
+        assertEquals(AdaptiveWorkloadTickBudgetController.Adjustment.DECREASED, high.lastAdjustment)
+        assertEquals(1L, high.decreases)
+        assertTrue(high.pressureRatio!! > 0.95)
+    }
+
     @Test
     fun rejectsInvalidObservationsAndConfiguration() {
         val controller = AdaptiveWorkloadTickBudgetController()
