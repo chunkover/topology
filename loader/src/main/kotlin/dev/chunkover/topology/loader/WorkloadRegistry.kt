@@ -189,6 +189,57 @@ public class WorkloadRegistry : AutoCloseable {
         return ordered
     }
 
+    /**
+     * Returns deterministic parallelizable waves. Every descriptor in a wave
+     * depends only on descriptors in earlier waves, so entries in one wave
+     * may be considered concurrently by a future execution planner.
+     *
+     * This is a planning result only; it does not capture or execute workloads.
+     * Missing dependencies and cycles fail closed.
+     */
+    @Synchronized
+    public fun executionLayers(): List<List<WorkloadDescriptor>> {
+        check(!closed) { "workload registry is closed" }
+        val missing = descriptors.values.flatMap { descriptor ->
+            descriptor.dependencies.filterNot(descriptors::containsKey).map { descriptor.id to it }
+        }
+        require(missing.isEmpty()) {
+            "workload dependencies are not registered: " +
+                missing.sortedWith(compareBy({ it.first }, { it.second }))
+                    .joinToString { it.first + " -> " + it.second }
+        }
+
+        val remaining = descriptors.mapValues { (_, descriptor) -> descriptor.dependencies.size }.toMutableMap()
+        val dependents = descriptors.keys.associateWith { mutableListOf<String>() }
+        descriptors.values.forEach { descriptor ->
+            descriptor.dependencies.forEach { dependency -> dependents.getValue(dependency).add(descriptor.id) }
+        }
+
+        var ready = java.util.PriorityQueue<String>()
+        remaining.filterValues { it == 0 }.keys.forEach(ready::add)
+        val layers = ArrayList<List<WorkloadDescriptor>>()
+        var visited = 0
+        while (ready.isNotEmpty()) {
+            val current = ready.toList().sorted()
+            layers += java.util.Collections.unmodifiableList(current.map(descriptors::getValue))
+            visited += current.size
+            val next = java.util.PriorityQueue<String>()
+            current.forEach { id ->
+                dependents.getValue(id).forEach { dependent ->
+                    val count = remaining.getValue(dependent) - 1
+                    remaining[dependent] = count
+                    if (count == 0) next.add(dependent)
+                }
+            }
+            ready = next
+        }
+        require(visited == descriptors.size) {
+            "workload dependency cycle detected among: " +
+                remaining.filterValues { it > 0 }.keys.sorted().joinToString()
+        }
+        return java.util.Collections.unmodifiableList(layers)
+    }
+
     @Synchronized
     public fun evaluate(
         id: String,
