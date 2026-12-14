@@ -380,12 +380,11 @@ public class WorkloadExecutionSession(
     }
 
     private fun recordTerminal(id: String, metrics: WorkloadTaskMetrics) {
+        val predicted = predictedComputeCosts.remove(id)
         metrics.computeDurationNanos?.let { actual ->
-            predictedComputeCosts.remove(id)?.let { predicted ->
-                predictionAccuracy.record(id, predicted, actual)
-            }
-        } ?: predictedComputeCosts.remove(id)
-        costModel.record(id, metrics)
+            predicted?.let { predictionAccuracy.record(id, it, actual) }
+        }
+        costModel.record(id, metrics, predicted)
         telemetry.recordTerminal(metrics)
         workloadTelemetry.getValue(id).recordTerminal(metrics)
     }
