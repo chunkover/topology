@@ -119,6 +119,88 @@ class WorkloadCostModelTest {
         model.record("topology.extreme", 0L)
         assertEquals(Long.MAX_VALUE / 2L + 1L, model.estimate("topology.extreme")?.estimatedComputeCostNanos)
     }
+
+    @Test
+    fun repeatedLargePredictionErrorsShrinkComputeWindowAndSustainedAccuracyRestoresIt() {
+        val model = WorkloadCostModel(windowSize = 8)
+        model.record("topology.adaptive", 100L)
+
+        fun observe(predicted: Long, actual: Long) {
+            model.record(
+                "topology.adaptive",
+                WorkloadTaskMetrics(
+                    state = WorkloadTaskState.PUBLISHED,
+                    captureDurationNanos = 1L,
+                    queueWaitNanos = 500L,
+                    computeDurationNanos = actual,
+                    completionQueueWaitNanos = 700L,
+                    completionHandlingNanos = 2L,
+                ),
+                predicted,
+            )
+        }
+
+        observe(predicted = 100L, actual = 1_000L)
+        assertEquals(8, model.adaptation("topology.adaptive")?.effectiveWindowSize)
+        observe(predicted = 100L, actual = 1_000L)
+        assertEquals(4, model.adaptation("topology.adaptive")?.effectiveWindowSize)
+        observe(predicted = 100L, actual = 1_000L)
+        observe(predicted = 100L, actual = 1_000L)
+        assertEquals(2, model.adaptation("topology.adaptive")?.effectiveWindowSize)
+
+        repeat(3) {
+            val current = model.estimate("topology.adaptive")!!.estimatedComputeCostNanos
+            observe(predicted = current, actual = current)
+        }
+        val recovered = model.adaptation("topology.adaptive")!!
+        assertEquals(8, recovered.effectiveWindowSize)
+        assertEquals("RECOVERED_TO_BASE_WINDOW", recovered.state)
+        assertEquals(8, recovered.configuredWindowSize)
+    }
+
+    @Test
+    fun coldStartAndZeroPredictionDoNotTriggerAdaptiveWindowChanges() {
+        val model = WorkloadCostModel(windowSize = 6)
+        model.record(
+            "topology.cold",
+            WorkloadTaskMetrics(
+                state = WorkloadTaskState.PUBLISHED,
+                captureDurationNanos = 1L,
+                queueWaitNanos = 0L,
+                computeDurationNanos = 1_000L,
+                completionQueueWaitNanos = 0L,
+                completionHandlingNanos = 1L,
+            ),
+            predictedComputeCostNanos = 10L,
+        )
+        assertEquals(6, model.adaptation("topology.cold")?.effectiveWindowSize)
+        model.record(
+            "topology.cold",
+            WorkloadTaskMetrics(
+                state = WorkloadTaskState.PUBLISHED,
+                captureDurationNanos = 1L,
+                queueWaitNanos = 10_000L,
+                computeDurationNanos = 2_000L,
+                completionQueueWaitNanos = 20_000L,
+                completionHandlingNanos = 1L,
+            ),
+            predictedComputeCostNanos = 0L,
+        )
+        assertEquals(6, model.adaptation("topology.cold")?.effectiveWindowSize)
+    }
+
+    @Test
+    fun adaptiveDiagnosticsAreImmutableAndSorted() {
+        val model = WorkloadCostModel()
+        model.record("topology.zeta", 10L)
+        model.record("topology.alpha", 20L)
+        val snapshot = model.adaptationSnapshot()
+        assertEquals(listOf("topology.alpha", "topology.zeta"), snapshot.keys.toList())
+        assertFailsWith<UnsupportedOperationException> {
+            (snapshot as MutableMap<String, WorkloadCostAdaptationSnapshot>).clear()
+        }
+    }
+
     @Test
     fun computeBaselineUsesLowerMedianWithoutCreatingWorkloadSamples() {
         val model = WorkloadCostModel()
