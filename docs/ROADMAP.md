@@ -51,7 +51,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [ ] Extend ownership enforcement to Minecraft state adapters and eliminate unsafe alternate aliases.
 - [x] Add a bounded JVM-side detached workload coordinator with owner-thread capture/publication and revision revalidation.
 - [x] Expose per-task JVM timing snapshots for owner-thread capture, executor queue wait, detached compute, completion-queue delay, and owner-thread completion handling.
-- [x] Add session-lifetime aggregate workload counters, active/peak concurrency, and duration summaries while bounding retained per-task samples.
+- [x] Add session- and workload-level aggregate counters, active/peak concurrency, and duration summaries while bounding retained per-task samples.
 - [ ] Add cross-session telemetry persistence/export, percentile histograms, instrumentation-overhead benchmarks, and tick-budget control.
 - [x] Connect the coordinator to Fabric END_SERVER_TICK and route the opt-in chunk-summary diagnostic through a typed workload definition and the existing scheduler-backed Rust ABI.
 - [x] Add per-server registry-backed MOD definition registration and discovery (metadata only; no provider execution).
