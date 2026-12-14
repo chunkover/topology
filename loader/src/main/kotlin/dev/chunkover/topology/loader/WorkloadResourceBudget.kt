@@ -41,7 +41,6 @@ public class WorkloadResourceBudgetPolicy(
         val projectedCompletions = add(load.pendingCompletions, 1)
         val projectedBytes = descriptor.estimatedMemoryBytes?.let { add(activeEstimatedBytes, it) }
         val reason = when {
-            ownerCost == null -> "ALLOWED_UNKNOWN_OWNER_THREAD_COST"
             projectedOwner > budget.maximumOwnerThreadCostNanosPerPump -> "DEFERRED_OWNER_THREAD_BUDGET"
             projectedWorkers > budget.maximumConcurrentWorkers -> "DEFERRED_WORKER_CONCURRENCY_BUDGET"
             projectedCompletions > budget.maximumPendingCompletions -> "DEFERRED_COMPLETION_BACKLOG_BUDGET"
@@ -49,6 +48,7 @@ public class WorkloadResourceBudgetPolicy(
                 "DEFERRED_UNKNOWN_MEMORY_ESTIMATE"
             budget.maximumEstimatedInFlightBytes != null && projectedBytes!! > budget.maximumEstimatedInFlightBytes ->
                 "DEFERRED_MEMORY_BUDGET"
+            ownerCost == null -> "ALLOWED_UNKNOWN_OWNER_THREAD_COST"
             else -> "RESOURCE_BUDGET_ALLOWED"
         }
         return WorkloadResourceBudgetDecision(
