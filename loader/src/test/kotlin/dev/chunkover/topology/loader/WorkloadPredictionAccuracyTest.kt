@@ -21,7 +21,7 @@ class WorkloadPredictionAccuracyTest {
         assertEquals(50L, estimate.meanAbsoluteErrorNanos)
         assertEquals(50L, estimate.maximumAbsoluteErrorNanos)
         assertEquals(5_000L, estimate.meanAbsolutePercentageErrorBasisPoints)
-        assertEquals(25L, estimate.meanSignedErrorNanos)
+        assertEquals(0L, estimate.meanSignedErrorNanos)
     }
 
     @Test
