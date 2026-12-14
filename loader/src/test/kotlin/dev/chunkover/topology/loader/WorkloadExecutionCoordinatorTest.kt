@@ -63,6 +63,7 @@ class WorkloadExecutionCoordinatorTest {
             val metrics = accepted.task.metrics()
             assertTrue(metrics.queueWaitNanos != null && metrics.queueWaitNanos >= 0)
             assertTrue(metrics.computeDurationNanos != null && metrics.computeDurationNanos >= 0)
+            assertTrue(metrics.completionQueueWaitNanos != null && metrics.completionQueueWaitNanos >= 0)
             assertTrue(metrics.completionHandlingNanos != null && metrics.completionHandlingNanos >= 0)
         } finally {
             coordinator.close()
