@@ -183,7 +183,8 @@ class WorkloadExecutionSessionTest {
             session.pump(maximumSubmissions = 2)
             assertTrue(started.await(5, TimeUnit.SECONDS))
             assertEquals(1L, session.telemetry().accepted)
-            assertTrue(session.telemetry().saturated >= 1L)
+            assertEquals(0L, session.telemetry().saturated)
+            assertEquals("DEFERRED_CAPACITY_EXHAUSTED", session.schedulingDecisions().first().admission)
             assertEquals(WorkloadExecutionGraph.State.READY, session.snapshot()["topology.waiting"])
             release.countDown()
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
@@ -194,6 +195,45 @@ class WorkloadExecutionSessionTest {
             assertTrue(session.isComplete())
             assertEquals(2L, session.telemetry().succeeded)
             assertEquals(0L, session.telemetry().active)
+        } finally {
+            release.countDown()
+            session.close()
+            coordinator.close()
+        }
+    }
+
+    @Test
+    fun elevatedCoordinatorPressureThrottlesAdmissionsBeforeSaturation() {
+        val started = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val published = mutableListOf<String>()
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), workerCount = 1, queueCapacity = 4)
+        val slow = WorkloadComputer<Int, Int> {
+            started.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            it + 1
+        }
+        val session = WorkloadExecutionSession(
+            coordinator,
+            listOf(
+                binding("topology.one", computer = slow, published = published),
+                binding("topology.two", computer = slow, published = published),
+                binding("topology.three", computer = slow, published = published),
+                binding("topology.four", computer = slow, published = published),
+                binding("topology.five", computer = slow, published = published),
+            ),
+        )
+        try {
+            session.pump(maximumSubmissions = 3)
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            assertEquals(3, coordinator.loadSnapshot().inFlight)
+            session.pump(maximumSubmissions = 3)
+            assertEquals(4L, session.telemetry().accepted)
+            assertEquals("THROTTLED_ELEVATED_UTILIZATION", session.schedulingDecisions().first().admission)
+            session.pump(maximumSubmissions = 3)
+            assertEquals(4L, session.telemetry().accepted)
+            assertEquals("DEFERRED_CAPACITY_EXHAUSTED", session.schedulingDecisions().first().admission)
+            assertEquals(WorkloadExecutionGraph.State.READY, session.snapshot()["topology.five"])
         } finally {
             release.countDown()
             session.close()
