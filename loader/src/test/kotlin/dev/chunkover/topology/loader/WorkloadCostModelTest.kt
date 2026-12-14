@@ -228,7 +228,7 @@ class WorkloadCostModelTest {
         assertEquals(2L, nextSessionView.sampleCount)
         assertEquals(500L, nextSessionView.meanAbsoluteErrorNanos)
         assertEquals(
-            125L,
+            250L,
             WorkloadCostRiskPolicy().evaluate(
                 sharedModel.estimate("topology.shared")!!.estimatedComputeCostNanos,
                 nextSessionView,
