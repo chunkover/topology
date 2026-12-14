@@ -191,12 +191,12 @@ public class WorkloadExecutionSession(
             val resourceDecision = resourceBudgetPolicy.evaluate(
                 descriptor, costModel.estimate(id), coordinator.loadSnapshot(), activeBytes, ownerCostAdmitted,
             )
-            if (!resourceDecision.allowed) {
-                lastSchedulingDecisions = java.util.Collections.unmodifiableList(ordered.map {
+            lastSchedulingDecisions = java.util.Collections.unmodifiableList(
+                lastSchedulingDecisions.map {
                     if (it.workloadId == id) it.copy(resourceBudget = resourceDecision.reason) else it
-                })
-                continue
-            }
+                },
+            )
+            if (!resourceDecision.allowed) continue
             val result = try {
                 bindingsById.getValue(id).submit(coordinator)
             } catch (failure: Throwable) {
