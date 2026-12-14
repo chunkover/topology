@@ -57,14 +57,39 @@ public class WorkloadExecutionSession(
 
     /** Drains owner-thread completions, reconciles outcomes, then submits ready work. */
     @Synchronized
-    public fun pump(maximumCompletions: Int = Int.MAX_VALUE, maximumSubmissions: Int = Int.MAX_VALUE): Int {
+    public fun pump(maximumCompletions: Int = Int.MAX_VALUE, maximumSubmissions: Int = Int.MAX_VALUE): Int =
+        pumpInternal(maximumCompletions, maximumSubmissions, null)
+
+    /**
+     * Runs one cooperative tick-budgeted pump. The duration limit is checked
+     * between callbacks and submissions; owner-thread capture and one callback
+     * cannot be interrupted once started.
+     */
+    @Synchronized
+    public fun pump(budget: WorkloadTickBudget): Int =
+        pumpInternal(budget.maximumCompletions, budget.maximumSubmissions, budget.maxDurationNanos)
+
+    private fun pumpInternal(
+        maximumCompletions: Int,
+        maximumSubmissions: Int,
+        timeBudgetNanos: Long?,
+    ): Int {
         check(!closed) { "workload execution session is closed" }
+        require(maximumCompletions >= 0) { "maximumCompletions must not be negative" }
         require(maximumSubmissions >= 0) { "maximumSubmissions must not be negative" }
-        val drained = coordinator.drainCompletions(maximumCompletions)
+        val startedAtNanos = System.nanoTime()
+        val drained = if (timeBudgetNanos == null) {
+            coordinator.drainCompletions(maximumCompletions)
+        } else {
+            coordinator.drainCompletions(maximumCompletions, timeBudgetNanos)
+        }
         reconcileCompleted()
         var submitted = 0
         for (id in graph.readyWorkloads()) {
             if (submitted >= maximumSubmissions) break
+            if (timeBudgetNanos != null &&
+                System.nanoTime() - startedAtNanos >= timeBudgetNanos
+            ) break
             val result = try {
                 bindingsById.getValue(id).submit(coordinator)
             } catch (failure: Throwable) {
