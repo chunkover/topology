@@ -41,6 +41,7 @@ public class WorkloadExecutionSession(
     private val coordinator: WorkloadExecutionCoordinator,
     bindings: Collection<WorkloadExecutionBinding>,
     private val maximumRetainedTaskMetrics: Int = 256,
+    private val costModel: WorkloadCostModel = WorkloadCostModel(),
 ) {
     private val graph = WorkloadExecutionGraph(bindings.map { it.descriptor })
     private val bindingsById: Map<String, WorkloadExecutionBinding>
@@ -97,16 +98,17 @@ public class WorkloadExecutionSession(
         val ready = graph.readyWorkloads()
         val ordered = ready.map { id ->
             val descriptor = bindingsById.getValue(id).descriptor
-            val selectedCost = descriptor.estimatedComputeCostNanos ?: Long.MAX_VALUE
+            val measured = costModel.estimate(id)?.estimatedComputeCostNanos
+            val selectedCost = measured ?: descriptor.estimatedComputeCostNanos ?: Long.MAX_VALUE
             WorkloadSchedulingDecision(
                 workloadId = id,
                 priority = descriptor.priority,
                 estimatedComputeCostNanos = descriptor.estimatedComputeCostNanos,
                 selectedCostNanos = selectedCost,
-                reason = if (descriptor.estimatedComputeCostNanos != null) {
-                    "declared_cost_hint"
-                } else {
-                    "unknown_cost_id_fallback"
+                reason = when {
+                    measured != null -> "measured_cost_model"
+                    descriptor.estimatedComputeCostNanos != null -> "declared_cost_hint"
+                    else -> "unknown_cost_id_fallback"
                 },
             )
         }.sortedWith(
@@ -274,6 +276,7 @@ public class WorkloadExecutionSession(
     }
 
     private fun recordTerminal(id: String, metrics: WorkloadTaskMetrics) {
+        metrics.computeDurationNanos?.let { costModel.record(id, it) }
         telemetry.recordTerminal(metrics)
         workloadTelemetry.getValue(id).recordTerminal(metrics)
     }
