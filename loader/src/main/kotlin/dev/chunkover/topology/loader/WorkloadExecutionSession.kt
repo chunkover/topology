@@ -79,9 +79,9 @@ public data class WorkloadSchedulingDecision(
     public val estimatedCaptureCostNanos: Long?,
     public val estimatedCompletionHandlingCostNanos: Long?,
     public val estimatedOwnerThreadCostNanos: Long?,
-    public val resourceBudget: String,
-    public val waitAgePumps: Long,
-    public val effectivePriority: Long,
+    public val resourceBudget: String = "NOT_EVALUATED",
+    public val waitAgePumps: Long = 0L,
+    public val effectivePriority: Long = priority.toLong(),
 )
 
 public class WorkloadExecutionSession(
@@ -148,11 +148,11 @@ public class WorkloadExecutionSession(
         val load = coordinator.loadSnapshot()
         val admissionLimit = admissionPolicy.maximumSubmissions(maximumSubmissions, load)
         val ready = graph.readyWorkloads()
+        val baseline = costModel.computeBaselineNanos()
         val ordered = ready.map { id ->
             val descriptor = bindingsById.getValue(id).descriptor
             val estimate = costModel.estimate(id)
             val measured = estimate?.takeIf { it.sampleCount > 0 }?.estimatedComputeCostNanos
-            val baseline = costModel.computeBaselineNanos()
             val selectedCost = measured ?: descriptor.estimatedComputeCostNanos ?: baseline ?: Long.MAX_VALUE
             val waitAge = readyWaitAgePumps[id] ?: 0L
             val effectivePriority = saturatedAdd(descriptor.priority.toLong(), waitAge)
