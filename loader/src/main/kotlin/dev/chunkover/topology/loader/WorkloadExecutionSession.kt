@@ -58,7 +58,15 @@ public class WorkloadExecutionSession(
         var submitted = 0
         for (id in graph.readyWorkloads()) {
             if (submitted >= maximumSubmissions) break
-            when (val result = bindingsById.getValue(id).submit(coordinator)) {
+            val result = try {
+                bindingsById.getValue(id).submit(coordinator)
+            } catch (_: Throwable) {
+                graph.start(id)
+                graph.fail(id)
+                submitted++
+                continue
+            }
+            when (result) {
                 is WorkloadSubmission.Accepted<*> -> {
                     graph.start(id)
                     active[id] = result.task
@@ -97,7 +105,13 @@ public class WorkloadExecutionSession(
         if (closed) return
         closed = true
         graph.cancelPending()
-        active.values.forEach { it.requestCancellation() }
+        active.forEach { (id, task) ->
+            task.requestCancellation()
+            if (graph.snapshot()[id] == WorkloadExecutionGraph.State.RUNNING) {
+                graph.cancel(id)
+            }
+        }
+        active.clear()
     }
 
     @Synchronized
