@@ -51,10 +51,16 @@ public class WorkloadDescriptor(
             priority == other.priority &&
             estimatedComputeCostNanos == other.estimatedComputeCostNanos
 
-    override fun hashCode(): Int =
-        (((id.hashCode() * 31 + requiredRevisionComponents.hashCode()) * 31 +
-            determinism.hashCode()) * 31 + executionMode.hashCode()) * 31 + dependencies.hashCode()) * 31 + priority.hashCode()) * 31 +
-            estimatedComputeCostNanos.hashCode()
+    override fun hashCode(): Int {
+        var result = id.hashCode()
+        result = 31 * result + requiredRevisionComponents.hashCode()
+        result = 31 * result + determinism.hashCode()
+        result = 31 * result + executionMode.hashCode()
+        result = 31 * result + dependencies.hashCode()
+        result = 31 * result + priority.hashCode()
+        result = 31 * result + estimatedComputeCostNanos.hashCode()
+        return result
+    }
 
     override fun toString(): String =
         "WorkloadDescriptor(id=$id, requiredRevisionComponents=$requiredRevisionComponents, " +
