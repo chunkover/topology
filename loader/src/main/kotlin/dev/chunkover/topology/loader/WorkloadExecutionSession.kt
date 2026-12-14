@@ -36,6 +36,7 @@ public class WorkloadExecutionSession(
     private val graph = WorkloadExecutionGraph(bindings.map { it.descriptor })
     private val bindingsById: Map<String, WorkloadExecutionBinding>
     private val active = LinkedHashMap<String, WorkloadTask<*>>()
+    private val taskHistory = LinkedHashMap<String, WorkloadTask<*>>()
     private val diagnosticValues = LinkedHashMap<String, String>()
     private var closed = false
 
@@ -72,6 +73,7 @@ public class WorkloadExecutionSession(
                 is WorkloadSubmission.Accepted<*> -> {
                     graph.start(id)
                     active[id] = result.task
+                    taskHistory[id] = result.task
                     submitted++
                 }
                 is WorkloadSubmission.Ineligible -> {
@@ -126,6 +128,13 @@ public class WorkloadExecutionSession(
 
     @Synchronized
     public fun isComplete(): Boolean = graph.isComplete()
+
+    /** Immutable timing snapshots for accepted workloads in this session. */
+    @Synchronized
+    public fun metrics(): Map<String, WorkloadTaskMetrics> =
+        java.util.Collections.unmodifiableMap(
+            taskHistory.mapValuesTo(LinkedHashMap()) { (_, task) -> task.metrics() },
+        )
 
     /** Immutable per-workload failure and eligibility diagnostics. */
     @Synchronized
