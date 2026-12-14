@@ -10,6 +10,7 @@ import dev.chunkover.topology.loader.WorkloadSubmission
 import dev.chunkover.topology.loader.WorkloadSnapshotProvider
 import dev.chunkover.topology.loader.WorkloadExecutionCoordinator
 import dev.chunkover.topology.loader.WorkloadTickBudget
+import dev.chunkover.topology.loader.WorkloadCompletionDrainTelemetry
 import dev.chunkover.topology.loader.AdaptiveWorkloadTickBudgetController
 import dev.chunkover.topology.loader.WorkloadDescriptor
 import dev.chunkover.topology.loader.WorkloadDeterminism
