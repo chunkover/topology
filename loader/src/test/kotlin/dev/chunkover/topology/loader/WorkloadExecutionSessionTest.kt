@@ -95,6 +95,8 @@ class WorkloadExecutionSessionTest {
             assertTrue(session.isComplete())
             assertEquals(WorkloadExecutionGraph.State.FAILED, session.snapshot()["topology.root"])
             assertEquals(WorkloadExecutionGraph.State.CANCELLED, session.snapshot()["topology.child"])
+            assertTrue(session.diagnostics()["topology.root"]?.contains("EXECUTION_FAILED") == true)
+            assertTrue(session.diagnostics()["topology.root"]?.contains("expected failure") == true)
             assertEquals(emptyList(), published)
         } finally {
             session.close()
