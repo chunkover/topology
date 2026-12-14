@@ -277,6 +277,34 @@ class WorkloadExecutionSessionTest {
         return WorkloadExecutionBinding(descriptor, original.submit)
     }
     @Test
+    fun sharedMeasuredCostOverridesHintsAcrossSessions() {
+        val published = mutableListOf<String>()
+        val model = WorkloadCostModel()
+        model.record("topology.expensive", 900L)
+        model.record("topology.cheap", 100L)
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), workerCount = 1, queueCapacity = 2)
+        val session = WorkloadExecutionSession(
+            coordinator,
+            listOf(
+                binding("topology.expensive", published = published).withScheduling(priority = 0, cost = 1L),
+                binding("topology.cheap", published = published).withScheduling(priority = 0, cost = 10_000L),
+            ),
+            costModel = model,
+        )
+        try {
+            session.pump(maximumSubmissions = 0)
+            assertEquals(
+                listOf("topology.cheap", "topology.expensive"),
+                session.schedulingDecisions().map { it.workloadId },
+            )
+            assertEquals("measured_cost_model", session.schedulingDecisions().first().reason)
+            assertEquals(100L, session.schedulingDecisions().first().selectedCostNanos)
+        } finally {
+            session.close()
+            coordinator.close()
+        }
+    }
+    @Test
     fun zeroDurationBudgetDoesNotDrainOrSubmitWork() {
         val published = mutableListOf<String>()
         val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), workerCount = 1, queueCapacity = 2)
