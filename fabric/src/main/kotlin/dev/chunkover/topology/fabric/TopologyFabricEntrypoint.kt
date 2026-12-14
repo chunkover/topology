@@ -352,12 +352,14 @@ public class TopologyFabricEntrypoint : ModInitializer {
             val tickDuration = tick.lastTickDurationNanos?.let { "${it / 1_000_000.0}ms" } ?: "warming up"
             val smoothedDuration = tick.smoothedTickDurationNanos?.let { "${it / 1_000_000.0}ms" } ?: "warming up"
             val pressureRatio = tick.pressureRatio?.let { "${"%.2f".format(java.util.Locale.ROOT, it)}x" } ?: "unknown"
+            val effectiveTick = tick.lastEffectiveTickDurationNanos?.let { "${it / 1_000_000.0}ms" } ?: "warming up"
             val drain = completionDrainTelemetry.snapshot()
             val lastDrain = drain.lastDurationNanos?.let { "${it / 1_000.0}us/${drain.lastCompletions} callbacks" } ?: "not sampled"
             return "Topology runtime: active; native scheduler workers=$workerCount; " +
                 "loaded dimensions=$loadedDimensionCount; tracked chunks=$loadedChunkCount; " +
                 "workload workers=${Math.min(workerCount, 4).coerceAtLeast(1)}; " +
-                "tick sample=$tickDuration; tick EWMA=$smoothedDuration; pressure=${tick.pressure}; " +
+                "tick sample=$tickDuration; previous Topology drain=${tick.lastTopologyDrainDurationNanos?.div(1_000.0) ?: "unknown"}us; " +
+                "combined pressure input=$effectiveTick; tick EWMA=$smoothedDuration; pressure=${tick.pressure}; " +
                 "pressure ratio=$pressureRatio; completion budget=${tick.budget.maxDurationNanos / 1_000}us/" +
                 "${tick.budget.maximumCompletions} callbacks; last adjustment=${tick.lastAdjustment}; " +
                 "observations=${tick.observations}; increases=${tick.increases}; decreases=${tick.decreases}; " +
@@ -449,7 +451,13 @@ public class TopologyFabricEntrypoint : ModInitializer {
             val budget = if (startedAt == null) {
                 tickBudgetController.currentBudget()
             } else {
-                tickBudgetController.observeTickDuration((System.nanoTime() - startedAt).coerceAtLeast(0L))
+                // The current drain has not happened yet. Use the previous
+                // measured drain to estimate total owner-thread tick cost.
+                val previousDrainNanos = completionDrainTelemetry.snapshot().lastDurationNanos ?: 0L
+                tickBudgetController.observeTickDuration(
+                    tickDurationNanos = (System.nanoTime() - startedAt).coerceAtLeast(0L),
+                    topologyDrainDurationNanos = previousDrainNanos,
+                )
             }
             return drainWorkloadCompletions(budget)
         }
