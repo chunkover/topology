@@ -10,10 +10,14 @@ public class WorkloadDescriptor(
     requiredRevisionComponents: Set<ChunkRevisionComponent>,
     public val determinism: WorkloadDeterminism,
     public val executionMode: WorkloadExecutionMode = WorkloadExecutionMode.DETACHED_READ_ONLY,
+    dependencies: Set<String> = emptySet(),
 ) {
     /** Defensive immutable copy: callers cannot change a registered contract through an alias. */
     public val requiredRevisionComponents: Set<ChunkRevisionComponent> =
         java.util.Collections.unmodifiableSet(LinkedHashSet(requiredRevisionComponents))
+    /** Workload IDs that must complete before this workload may be scheduled. */
+    public val dependencies: Set<String> =
+        java.util.Collections.unmodifiableSet(LinkedHashSet(dependencies))
 
     init {
         require(id.matches(Regex("[a-z0-9][a-z0-9_.-]{1,127}"))) {
@@ -22,6 +26,9 @@ public class WorkloadDescriptor(
         require(this.requiredRevisionComponents.isNotEmpty()) {
             "a workload must declare at least one revision component"
         }
+        require(this.dependencies.none { dependency ->
+            !dependency.matches(Regex("[a-z0-9][a-z0-9_.-]{1,127}")) || dependency == id
+        }) { "dependencies must be valid workload IDs and cannot include the workload itself" }
         require(executionMode == WorkloadExecutionMode.DETACHED_READ_ONLY) {
             "only detached read-only workloads are currently supported"
         }
@@ -32,15 +39,16 @@ public class WorkloadDescriptor(
             id == other.id &&
             requiredRevisionComponents == other.requiredRevisionComponents &&
             determinism == other.determinism &&
-            executionMode == other.executionMode
+            executionMode == other.executionMode &&
+            dependencies == other.dependencies
 
     override fun hashCode(): Int =
         (((id.hashCode() * 31 + requiredRevisionComponents.hashCode()) * 31 +
-            determinism.hashCode()) * 31 + executionMode.hashCode())
+            determinism.hashCode()) * 31 + executionMode.hashCode()) * 31 + dependencies.hashCode()
 
     override fun toString(): String =
         "WorkloadDescriptor(id=$id, requiredRevisionComponents=$requiredRevisionComponents, " +
-            "determinism=$determinism, executionMode=$executionMode)"
+            "determinism=$determinism, executionMode=$executionMode, dependencies=$dependencies)"
 }
 
 /** Determinism guarantee requested by a workload. */
@@ -140,6 +148,46 @@ public class WorkloadRegistry : AutoCloseable {
     /** Returns definitions in registration order for diagnostics and future planner integration. */
     @Synchronized
     public fun definitionsSnapshot(): List<WorkloadDefinition<*, *, *>> = definitions.values.toList()
+
+    /**
+     * Returns a deterministic prerequisite-first order for all registered workloads.
+     * Missing dependencies and cycles fail closed; no partial order is returned.
+     * Lexicographic tie-breaking makes the result independent of registration order.
+     */
+    @Synchronized
+    public fun executionOrder(): List<WorkloadDescriptor> {
+        check(!closed) { "workload registry is closed" }
+        val missing = descriptors.values.flatMap { descriptor ->
+            descriptor.dependencies.filterNot(descriptors::containsKey).map { descriptor.id to it }
+        }
+        require(missing.isEmpty()) {
+            "workload dependencies are not registered: " +
+                missing.sortedWith(compareBy({ it.first }, { it.second }))
+                    .joinToString { it.first + " -> " + it.second }
+        }
+        val remaining = descriptors.mapValues { (_, descriptor) -> descriptor.dependencies.size }.toMutableMap()
+        val dependents = descriptors.keys.associateWith { mutableListOf<String>() }
+        descriptors.values.forEach { descriptor ->
+            descriptor.dependencies.forEach { dependency -> dependents.getValue(dependency).add(descriptor.id) }
+        }
+        val ready = java.util.PriorityQueue<String>()
+        remaining.filterValues { it == 0 }.keys.forEach(ready::add)
+        val ordered = ArrayList<WorkloadDescriptor>(descriptors.size)
+        while (ready.isNotEmpty()) {
+            val id = ready.remove()
+            ordered += descriptors.getValue(id)
+            dependents.getValue(id).sorted().forEach { dependent ->
+                val count = remaining.getValue(dependent) - 1
+                remaining[dependent] = count
+                if (count == 0) ready.add(dependent)
+            }
+        }
+        require(ordered.size == descriptors.size) {
+            "workload dependency cycle detected among: " +
+                remaining.filterValues { it > 0 }.keys.sorted().joinToString()
+        }
+        return ordered
+    }
 
     @Synchronized
     public fun evaluate(
