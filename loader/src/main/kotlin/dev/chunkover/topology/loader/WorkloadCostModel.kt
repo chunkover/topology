@@ -15,6 +15,7 @@ public class WorkloadCostModel(
     public val requiredConsecutiveHighErrors: Int = 2,
     public val requiredConsecutiveAccurateSamples: Int = 3,
     public val minimumAdaptiveWindowSize: Int = minOf(2, windowSize),
+    public val tailWindowSize: Int = 64,
 ) {
     init {
         require(windowSize > 0) { "windowSize must be positive" }
@@ -23,10 +24,12 @@ public class WorkloadCostModel(
         require(requiredConsecutiveHighErrors > 0)
         require(requiredConsecutiveAccurateSamples > 0)
         require(minimumAdaptiveWindowSize > 0 && minimumAdaptiveWindowSize <= windowSize)
+        require(tailWindowSize > 0) { "tailWindowSize must be positive" }
     }
 
     private val estimates = LinkedHashMap<String, MutableEstimate>()
     private val predictionAccuracyHistory = WorkloadPredictionAccuracy()
+    private val computeTailHistory = WorkloadDurationDistribution(tailWindowSize)
 
     /** Records one measured detached-compute duration in nanoseconds. */
     @Synchronized
@@ -35,6 +38,7 @@ public class WorkloadCostModel(
         require(durationNanos >= 0L) { "durationNanos must not be negative" }
         estimates.getOrPut(workloadId) { MutableEstimate(windowSize) }
             .compute.add(durationNanos, windowSize)
+        computeTailHistory.record(workloadId, durationNanos)
     }
 
     /** Records all available timing dimensions from one completed task. */
@@ -76,6 +80,7 @@ public class WorkloadCostModel(
             }
             estimate.adaptComputeWindow(predictedComputeCostNanos, actualCompute)
             estimate.compute.add(actualCompute, estimate.effectiveComputeWindowSize)
+            computeTailHistory.record(workloadId, actualCompute)
         }
         metrics.completionHandlingNanos?.let { estimate.completionHandling.add(it, windowSize) }
     }
@@ -99,6 +104,16 @@ public class WorkloadCostModel(
     @Synchronized
     public fun predictionAccuracySnapshot(): Map<String, WorkloadPredictionAccuracyEstimate> =
         predictionAccuracyHistory.snapshot()
+
+    /** Returns the bounded rolling compute-duration tail estimate for one workload. */
+    @Synchronized
+    public fun computeTailRisk(workloadId: String): WorkloadDurationTailEstimate? =
+        computeTailHistory.estimate(workloadId)
+
+    /** Returns immutable rolling compute-duration tail estimates ordered by workload ID. */
+    @Synchronized
+    public fun computeTailRiskSnapshot(): Map<String, WorkloadDurationTailEstimate> =
+        computeTailHistory.snapshot()
 
     /** Returns immutable adaptive smoothing diagnostics ordered by workload ID. */
     @Synchronized
