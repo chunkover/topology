@@ -23,6 +23,63 @@ class WorkloadCostModelTest {
     }
 
     @Test
+    fun tracksCaptureComputeAndOwnerThreadCompletionCostsIndependently() {
+        val model = WorkloadCostModel(windowSize = 3)
+        model.record(
+            "topology.multiphase",
+            WorkloadTaskMetrics(
+                state = WorkloadTaskState.PUBLISHED,
+                captureDurationNanos = 100L,
+                queueWaitNanos = 20L,
+                computeDurationNanos = 300L,
+                completionQueueWaitNanos = 40L,
+                completionHandlingNanos = 50L,
+            ),
+        )
+        model.record(
+            "topology.multiphase",
+            WorkloadTaskMetrics(
+                state = WorkloadTaskState.PUBLISHED,
+                captureDurationNanos = 200L,
+                queueWaitNanos = 30L,
+                computeDurationNanos = 500L,
+                completionQueueWaitNanos = 50L,
+                completionHandlingNanos = 70L,
+            ),
+        )
+
+        val estimate = model.estimate("topology.multiphase")!!
+        assertEquals(150L, estimate.estimatedCaptureCostNanos)
+        assertEquals(2, estimate.captureSampleCount)
+        assertEquals(400L, estimate.estimatedComputeCostNanos)
+        assertEquals(2, estimate.sampleCount)
+        assertEquals(60L, estimate.estimatedCompletionHandlingCostNanos)
+        assertEquals(2, estimate.completionHandlingSampleCount)
+        assertEquals(210L, estimate.estimatedOwnerThreadCostNanos)
+    }
+
+    @Test
+    fun missingCompletionMeasurementDoesNotChangeItsSampleCount() {
+        val model = WorkloadCostModel()
+        model.record(
+            "topology.cancelled",
+            WorkloadTaskMetrics(
+                state = WorkloadTaskState.CANCELLED,
+                captureDurationNanos = 40L,
+                queueWaitNanos = 10L,
+                computeDurationNanos = 80L,
+                completionQueueWaitNanos = null,
+                completionHandlingNanos = null,
+            ),
+        )
+        val estimate = model.estimate("topology.cancelled")!!
+        assertEquals(1, estimate.captureSampleCount)
+        assertEquals(1, estimate.sampleCount)
+        assertEquals(null, estimate.estimatedCompletionHandlingCostNanos)
+        assertEquals(0, estimate.completionHandlingSampleCount)
+    }
+
+    @Test
     fun independentWorkloadsKeepIndependentEstimates() {
         val model = WorkloadCostModel()
         model.record("topology.alpha", 12L)
