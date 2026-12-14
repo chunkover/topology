@@ -42,11 +42,7 @@ public class WorkloadCostModel(
     public fun estimate(workloadId: String): WorkloadCostEstimate? =
         estimates[workloadId]?.snapshot()
 
-    /**
-     * Returns the lower median of known per-workload compute estimates as a
-     * conservative cold-start prior. It is only an ordering hint, never a
-     * measured sample for an unseen workload.
-     */
+    /** Returns the lower median of measured compute estimates as an ordering-only cold-start prior. */
     @Synchronized
     public fun computeBaselineNanos(): Long? {
         val values = estimates.values.mapNotNull { value ->
@@ -102,8 +98,11 @@ public class WorkloadCostModel(
                 return
             }
             val divisor = minOf(sampleCount.toLong() + 1L, windowSize.toLong())
-            // The update remains between two non-negative Long values.
-            estimateNanos += (sampleNanos - estimateNanos) / divisor
+            // BigInteger prevents signed overflow when the endpoints are far apart.
+            val current = java.math.BigInteger.valueOf(estimateNanos)
+            val sample = java.math.BigInteger.valueOf(sampleNanos)
+            val next = current.add(sample.subtract(current).divide(java.math.BigInteger.valueOf(divisor)))
+            estimateNanos = next.toLong()
             if (sampleCount < windowSize) sampleCount++
         }
 
