@@ -37,6 +37,7 @@ public data class WorkloadTaskMetrics(
     public val state: WorkloadTaskState,
     public val queueWaitNanos: Long?,
     public val computeDurationNanos: Long?,
+    public val completionQueueWaitNanos: Long?,
     public val completionHandlingNanos: Long?,
 )
 
@@ -54,6 +55,7 @@ public class WorkloadTask<R : Any> internal constructor() {
     private val submittedAtNanos = System.nanoTime()
     @Volatile private var startedAtNanos: Long = 0
     @Volatile private var computeFinishedAtNanos: Long = 0
+    @Volatile private var completionStartedAtNanos: Long = 0
     @Volatile private var completionFinishedAtNanos: Long = 0
     @Volatile
     private var failureValue: Throwable? = null
@@ -80,12 +82,14 @@ public class WorkloadTask<R : Any> internal constructor() {
     public fun metrics(): WorkloadTaskMetrics {
         val started = startedAtNanos
         val computed = computeFinishedAtNanos
+        val completionStarted = completionStartedAtNanos
         val completed = completionFinishedAtNanos
         return WorkloadTaskMetrics(
             state = state,
             queueWaitNanos = if (started == 0L) null else (started - submittedAtNanos).coerceAtLeast(0),
             computeDurationNanos = if (started == 0L || computed == 0L) null else (computed - started).coerceAtLeast(0),
-            completionHandlingNanos = if (computed == 0L || completed == 0L) null else (completed - computed).coerceAtLeast(0),
+            completionQueueWaitNanos = if (computed == 0L || completionStarted == 0L) null else (completionStarted - computed).coerceAtLeast(0),
+            completionHandlingNanos = if (completionStarted == 0L || completed == 0L) null else (completed - completionStarted).coerceAtLeast(0),
         )
     }
 
@@ -96,6 +100,9 @@ public class WorkloadTask<R : Any> internal constructor() {
     }
     internal fun markComputeFinished() {
         computeFinishedAtNanos = System.nanoTime()
+    }
+    internal fun markCompletionStarted() {
+        completionStartedAtNanos = System.nanoTime()
     }
     internal fun markCompletionFinished() {
         completionFinishedAtNanos = System.nanoTime()
@@ -194,14 +201,15 @@ public class WorkloadExecutionCoordinator(
                 task.markStarted()
                 try {
                     val result = definition.computer.compute(capture.value)
+                    task.markComputeFinished()
                     if (task.isCancellationRequested() || closed.get()) {
                         task.forceState(WorkloadTaskState.CANCELLED)
                         permits.release()
                         return@execute
                     }
-                    task.markComputeFinished()
                     task.forceState(WorkloadTaskState.COMPLETED)
                     val completion = {
+                        task.markCompletionStarted()
                         try {
                             if (task.isCancellationRequested() || closed.get()) {
                                 task.forceState(WorkloadTaskState.CANCELLED)
@@ -233,6 +241,7 @@ public class WorkloadExecutionCoordinator(
                         permits.release()
                     } else {
                         val failureCompletion = {
+                            task.markCompletionStarted()
                             try {
                                 if (!closed.get()) onFailure(failure)
                             } catch (callbackFailure: Throwable) {
