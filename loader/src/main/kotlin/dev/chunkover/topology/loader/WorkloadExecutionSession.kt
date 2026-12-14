@@ -78,9 +78,13 @@ public class WorkloadExecutionSession(
                     diagnosticValues[id] = "INELIGIBLE: ${result.reason}"
                     graph.start(id)
                     graph.fail(id)
+                    submitted++
                 }
                 WorkloadSubmission.SATURATED -> break
-                WorkloadSubmission.CLOSED -> graph.cancel(id)
+                WorkloadSubmission.CLOSED -> {
+                    graph.cancel(id)
+                    submitted++
+                }
             }
         }
         return drained + submitted
