@@ -59,7 +59,9 @@ class AdaptiveWorkloadTickBudgetControllerTest {
         assertEquals(0L, low.decreases)
         assertEquals(low.budget, controller.currentBudget())
 
-        controller.observeTickDuration(100_000_000L)
+        // The EWMA intentionally smooths abrupt changes. The first high
+        // sample remains in the low band; the second crosses the high threshold.
+        repeat(2) { controller.observeTickDuration(100_000_000L) }
         val high = controller.diagnostics()
         assertEquals(100_000_000L, high.lastTickDurationNanos)
         assertEquals(AdaptiveWorkloadTickBudgetController.Pressure.HIGH, high.pressure)
