@@ -29,6 +29,15 @@ public class WorkloadExecutionBinding internal constructor(
  * This class deliberately accepts explicit bindings: registering a definition
  * in WorkloadRegistry alone never opts it into execution.
  */
+public data class WorkloadSchedulingDecision(
+    public val workloadId: String,
+    public val priority: Int,
+    public val estimatedComputeCostNanos: Long?,
+    public val measuredComputeAverageNanos: Long?,
+    public val selectedCostNanos: Long,
+    public val reason: String,
+)
+
 public class WorkloadExecutionSession(
     private val coordinator: WorkloadExecutionCoordinator,
     bindings: Collection<WorkloadExecutionBinding>,
@@ -42,6 +51,7 @@ public class WorkloadExecutionSession(
     private val telemetry = WorkloadExecutionTelemetry()
     private val workloadTelemetry = LinkedHashMap<String, WorkloadExecutionTelemetry>()
     private var closed = false
+    private var lastSchedulingDecisions: List<WorkloadSchedulingDecision> = emptyList()
 
     init {
         require(maximumRetainedTaskMetrics > 0) { "maximumRetainedTaskMetrics must be positive" }
@@ -85,7 +95,32 @@ public class WorkloadExecutionSession(
         }
         reconcileCompleted()
         var submitted = 0
-        for (id in graph.readyWorkloads()) {
+        val ready = graph.readyWorkloads()
+        val workloadSnapshots = telemetryByWorkloadSnapshot()
+        val ordered = ready.map { id ->
+            val descriptor = bindingsById.getValue(id).descriptor
+            val measured = workloadSnapshots.getValue(id).compute.takeIf { it.count > 0L }?.averageNanos
+            val selectedCost = measured ?: descriptor.estimatedComputeCostNanos ?: Long.MAX_VALUE
+            WorkloadSchedulingDecision(
+                workloadId = id,
+                priority = descriptor.priority,
+                estimatedComputeCostNanos = descriptor.estimatedComputeCostNanos,
+                measuredComputeAverageNanos = measured,
+                selectedCostNanos = selectedCost,
+                reason = when {
+                    measured != null -> "measured_compute_average"
+                    descriptor.estimatedComputeCostNanos != null -> "declared_cost_hint"
+                    else -> "unknown_cost_id_fallback"
+                },
+            )
+        }.sortedWith(
+            compareByDescending<WorkloadSchedulingDecision> { it.priority }
+                .thenBy { it.selectedCostNanos }
+                .thenBy { it.workloadId },
+        )
+        lastSchedulingDecisions = java.util.Collections.unmodifiableList(ordered)
+        for (decision in ordered) {
+            val id = decision.workloadId
             if (submitted >= maximumSubmissions) break
             if (timeBudgetNanos != null &&
                 System.nanoTime() - startedAtNanos >= timeBudgetNanos
@@ -199,6 +234,13 @@ public class WorkloadExecutionSession(
         java.util.Collections.unmodifiableMap(
             taskHistory.mapValuesTo(LinkedHashMap()) { (_, task) -> task.metrics() },
         )
+
+    /** Most recent deterministic ordering of dependency-ready admission candidates. */
+    @Synchronized
+    public fun schedulingDecisions(): List<WorkloadSchedulingDecision> = lastSchedulingDecisions
+
+    private fun telemetryByWorkloadSnapshot(): Map<String, WorkloadExecutionTelemetrySnapshot> =
+        workloadTelemetry.mapValues { (_, value) -> value.snapshot() }
 
     /** Immutable per-workload failure and eligibility diagnostics. */
     @Synchronized
