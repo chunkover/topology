@@ -272,13 +272,23 @@ public class WorkloadExecutionCoordinator(
     }
 
     /** Runs up to [maximum] completed result callbacks on the owner thread. */
-    public fun drainCompletions(maximum: Int = Int.MAX_VALUE): Int {
+    public fun drainCompletions(maximum: Int = Int.MAX_VALUE): Int =
+        drainCompletions(maximum, Long.MAX_VALUE)
+
+    /**
+     * Drains callbacks until either the count or cooperative time budget is
+     * exhausted. One callback is atomic with respect to this limit and may
+     * itself take longer than [timeBudgetNanos].
+     */
+    public fun drainCompletions(maximum: Int, timeBudgetNanos: Long): Int {
         check(Thread.currentThread() === ownerThread) {
             "workload results must be published on the designated owner thread"
         }
         require(maximum >= 0) { "maximum must not be negative" }
+        require(timeBudgetNanos >= 0L) { "timeBudgetNanos must not be negative" }
+        val startedAtNanos = System.nanoTime()
         var drained = 0
-        while (drained < maximum) {
+        while (drained < maximum && System.nanoTime() - startedAtNanos < timeBudgetNanos) {
             val completion = completions.poll() ?: break
             completion()
             drained++
