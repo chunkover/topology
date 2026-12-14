@@ -97,6 +97,36 @@ class WorkloadExecutionGraphTest {
     }
 
     @Test
+    fun cancelPendingStopsAdmissionButPreservesRunningTasks() {
+        val graph = WorkloadExecutionGraph(
+            listOf(
+                descriptor("topology.running"),
+                descriptor("topology.pending"),
+                descriptor("topology.child", "topology.pending"),
+            ),
+        )
+        graph.start("topology.running")
+
+        assertEquals(
+            listOf("topology.child", "topology.pending"),
+            graph.cancelPending(),
+        )
+        assertEquals(WorkloadExecutionGraph.State.RUNNING, graph.snapshot()["topology.running"])
+        assertEquals(WorkloadExecutionGraph.State.CANCELLED, graph.snapshot()["topology.pending"])
+        assertEquals(WorkloadExecutionGraph.State.CANCELLED, graph.snapshot()["topology.child"])
+        assertFalse(graph.isComplete())
+
+        graph.succeed("topology.running")
+        assertTrue(graph.isComplete())
+        assertEquals(emptyList(), graph.cancelPending())
+    }
+
+    @Test
+    fun emptyGraphIsComplete() {
+        assertTrue(WorkloadExecutionGraph(emptyList()).isComplete())
+    }
+
+    @Test
     fun snapshotsAreImmutable() {
         val graph = WorkloadExecutionGraph(listOf(descriptor("topology.task")))
         val snapshot = graph.snapshot()
