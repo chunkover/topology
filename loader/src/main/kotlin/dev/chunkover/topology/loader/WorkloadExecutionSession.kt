@@ -155,7 +155,7 @@ public class WorkloadExecutionSession(
             val baseline = costModel.computeBaselineNanos()
             val selectedCost = measured ?: descriptor.estimatedComputeCostNanos ?: baseline ?: Long.MAX_VALUE
             val waitAge = readyWaitAgePumps[id] ?: 0L
-            val effectivePriority = descriptor.priority.toLong() + waitAge
+            val effectivePriority = saturatedAdd(descriptor.priority.toLong(), waitAge)
             val ownerThreadCost = estimate?.takeIf { it.captureSampleCount > 0 }
                 ?.estimatedOwnerThreadCostNanos
             WorkloadSchedulingDecision(
