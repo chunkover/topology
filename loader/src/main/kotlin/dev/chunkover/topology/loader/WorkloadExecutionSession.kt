@@ -33,7 +33,6 @@ public data class WorkloadSchedulingDecision(
     public val workloadId: String,
     public val priority: Int,
     public val estimatedComputeCostNanos: Long?,
-    public val measuredComputeAverageNanos: Long?,
     public val selectedCostNanos: Long,
     public val reason: String,
 )
@@ -96,21 +95,18 @@ public class WorkloadExecutionSession(
         reconcileCompleted()
         var submitted = 0
         val ready = graph.readyWorkloads()
-        val workloadSnapshots = telemetryByWorkloadSnapshot()
         val ordered = ready.map { id ->
             val descriptor = bindingsById.getValue(id).descriptor
-            val measured = workloadSnapshots.getValue(id).compute.takeIf { it.count > 0L }?.averageNanos
-            val selectedCost = measured ?: descriptor.estimatedComputeCostNanos ?: Long.MAX_VALUE
+            val selectedCost = descriptor.estimatedComputeCostNanos ?: Long.MAX_VALUE
             WorkloadSchedulingDecision(
                 workloadId = id,
                 priority = descriptor.priority,
                 estimatedComputeCostNanos = descriptor.estimatedComputeCostNanos,
-                measuredComputeAverageNanos = measured,
                 selectedCostNanos = selectedCost,
-                reason = when {
-                    measured != null -> "measured_compute_average"
-                    descriptor.estimatedComputeCostNanos != null -> "declared_cost_hint"
-                    else -> "unknown_cost_id_fallback"
+                reason = if (descriptor.estimatedComputeCostNanos != null) {
+                    "declared_cost_hint"
+                } else {
+                    "unknown_cost_id_fallback"
                 },
             )
         }.sortedWith(
@@ -238,9 +234,6 @@ public class WorkloadExecutionSession(
     /** Most recent deterministic ordering of dependency-ready admission candidates. */
     @Synchronized
     public fun schedulingDecisions(): List<WorkloadSchedulingDecision> = lastSchedulingDecisions
-
-    private fun telemetryByWorkloadSnapshot(): Map<String, WorkloadExecutionTelemetrySnapshot> =
-        workloadTelemetry.mapValues { (_, value) -> value.snapshot() }
 
     /** Immutable per-workload failure and eligibility diagnostics. */
     @Synchronized
