@@ -232,11 +232,11 @@ class WorkloadRegistryTest {
 
         fun layersInOrder(registrationOrder: List<WorkloadDescriptor>): List<List<String>> {
             val registry = WorkloadRegistry()
-            val registrations = registrationOrder.map(registry::register)
+            val registrations = registrationOrder.map { descriptor -> registry.register(descriptor) }
             return try {
                 registry.executionLayers().map { layer -> layer.map { it.id } }
             } finally {
-                registrations.forEach(AutoCloseable::close)
+                registrations.forEach { registration -> registration.close() }
                 registry.close()
             }
         }
