@@ -337,6 +337,11 @@ public class WorkloadExecutionSession(
     public fun predictionAccuracy(): Map<String, WorkloadPredictionAccuracyEstimate> =
         predictionAccuracy.snapshot()
 
+    /** Immutable diagnostics for adaptive compute-cost smoothing by workload. */
+    @Synchronized
+    public fun costAdaptation(): Map<String, WorkloadCostAdaptationSnapshot> =
+        costModel.adaptationSnapshot()
+
     /** Most recent deterministic ordering of dependency-ready admission candidates. */
     @Synchronized
     public fun schedulingDecisions(): List<WorkloadSchedulingDecision> = lastSchedulingDecisions
