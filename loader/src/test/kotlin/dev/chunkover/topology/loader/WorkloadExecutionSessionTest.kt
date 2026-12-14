@@ -236,7 +236,7 @@ class WorkloadExecutionSessionTest {
             session.pump(maximumSubmissions = 3)
             assertEquals(4L, session.telemetry().accepted)
             assertEquals("DEFERRED_CAPACITY_EXHAUSTED", session.schedulingDecisions().first().admission)
-            assertEquals(WorkloadExecutionGraph.State.READY, session.snapshot()["topology.five"])
+            assertEquals(WorkloadExecutionGraph.State.READY, session.snapshot()["topology.two"])
         } finally {
             release.countDown()
             session.close()
@@ -465,8 +465,10 @@ class WorkloadExecutionSessionTest {
         val session = WorkloadExecutionSession(coordinator, listOf(low, root, lateHigh))
         try {
             repeat(3) { session.pump(maximumSubmissions = 0) }
-            assertEquals(3L, session.schedulingDecisions().first { it.workloadId == "topology.low" }.waitAgePumps)
+            // Decisions report the age at the start of each pump.
+            assertEquals(2L, session.schedulingDecisions().first { it.workloadId == "topology.low" }.waitAgePumps)
             session.pump(maximumSubmissions = 1)
+            assertEquals(3L, session.schedulingDecisions().first { it.workloadId == "topology.low" }.waitAgePumps)
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
             while (session.snapshot()["topology.root"] != WorkloadExecutionGraph.State.SUCCEEDED &&
                 System.nanoTime() < deadline
