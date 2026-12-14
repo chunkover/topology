@@ -66,6 +66,13 @@ class WorkloadExecutionSessionTest {
             assertEquals(setOf("topology.root", "topology.child"), session.metrics().keys)
             assertTrue(session.metrics().values.all { it.state == WorkloadTaskState.PUBLISHED })
             assertTrue(session.metrics().values.all { it.computeDurationNanos != null })
+            val telemetry = session.telemetry()
+            assertEquals(2L, telemetry.accepted)
+            assertEquals(2L, telemetry.succeeded)
+            assertEquals(0L, telemetry.active)
+            assertTrue(telemetry.peakActive >= 1L)
+            assertEquals(2L, telemetry.capture.count)
+            assertEquals(2L, telemetry.compute.count)
         } finally {
             session.close()
             coordinator.close()
@@ -100,10 +107,89 @@ class WorkloadExecutionSessionTest {
             assertEquals(WorkloadExecutionGraph.State.CANCELLED, session.snapshot()["topology.child"])
             assertTrue(session.diagnostics()["topology.root"]?.contains("EXECUTION_FAILED") == true)
             assertTrue(session.diagnostics()["topology.root"]?.contains("expected failure") == true)
+            val telemetry = session.telemetry()
+            assertEquals(1L, telemetry.accepted)
+            assertEquals(1L, telemetry.failed)
+            assertEquals(0L, telemetry.succeeded)
+            assertEquals(0L, telemetry.active)
             assertEquals(emptyList(), published)
         } finally {
             session.close()
             coordinator.close()
         }
     }
+    @Test
+    fun aggregateTelemetryOutlivesBoundedTaskMetricRetention() {
+        val published = mutableListOf<String>()
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), workerCount = 2, queueCapacity = 4)
+        val session = WorkloadExecutionSession(
+            coordinator,
+            listOf(
+                binding("topology.one", published = published),
+                binding("topology.two", published = published),
+                binding("topology.three", published = published),
+            ),
+            maximumRetainedTaskMetrics = 2,
+        )
+        try {
+            session.pump(maximumSubmissions = 3)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!session.isComplete() && System.nanoTime() < deadline) {
+                session.pump()
+                Thread.yield()
+            }
+            assertTrue(session.isComplete())
+            val telemetry = session.telemetry()
+            assertEquals(3L, telemetry.accepted)
+            assertEquals(3L, telemetry.succeeded)
+            assertEquals(0L, telemetry.active)
+            assertEquals(3L, telemetry.capture.count)
+            assertEquals(3L, telemetry.compute.count)
+            assertEquals(2, session.metrics().size)
+        } finally {
+            session.close()
+            coordinator.close()
+        }
+    }
+
+    @Test
+    fun saturatedAdmissionsAreCountedWithoutFailingReadyWorkloads() {
+        val started = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val published = mutableListOf<String>()
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), workerCount = 1, queueCapacity = 1)
+        val slow = WorkloadComputer<Int, Int> {
+            started.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            it + 1
+        }
+        val session = WorkloadExecutionSession(
+            coordinator,
+            listOf(
+                binding("topology.slow", computer = slow, published = published),
+                binding("topology.waiting", published = published),
+            ),
+        )
+        try {
+            session.pump(maximumSubmissions = 2)
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            assertEquals(1L, session.telemetry().accepted)
+            assertTrue(session.telemetry().saturated >= 1L)
+            assertEquals(WorkloadExecutionGraph.State.READY, session.snapshot()["topology.waiting"])
+            release.countDown()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!session.isComplete() && System.nanoTime() < deadline) {
+                session.pump(maximumSubmissions = 2)
+                Thread.yield()
+            }
+            assertTrue(session.isComplete())
+            assertEquals(2L, session.telemetry().succeeded)
+            assertEquals(0L, session.telemetry().active)
+        } finally {
+            release.countDown()
+            session.close()
+            coordinator.close()
+        }
+    }
+
 }
