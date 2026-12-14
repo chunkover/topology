@@ -103,7 +103,6 @@ public class WorkloadExecutionSession(
     private val diagnosticValues = LinkedHashMap<String, String>()
     private val telemetry = WorkloadExecutionTelemetry()
     private val workloadTelemetry = LinkedHashMap<String, WorkloadExecutionTelemetry>()
-    private val predictionAccuracy = WorkloadPredictionAccuracy()
     private val predictedComputeCosts = LinkedHashMap<String, Long>()
     private var closed = false
     private var lastSchedulingDecisions: List<WorkloadSchedulingDecision> = emptyList()
@@ -162,7 +161,7 @@ public class WorkloadExecutionSession(
             val risk = if (baseCost == Long.MAX_VALUE) {
                 WorkloadCostRiskDecision(baseCost, 0L, baseCost)
             } else {
-                costRiskPolicy.evaluate(baseCost, predictionAccuracy.estimate(id))
+                costRiskPolicy.evaluate(baseCost, costModel.predictionAccuracy(id))
             }
             val selectedCost = risk.riskAdjustedComputeCostNanos
             val waitAge = readyWaitAgePumps[id] ?: 0L
@@ -346,7 +345,7 @@ public class WorkloadExecutionSession(
     /** Immutable per-workload prediction-versus-observation diagnostics. */
     @Synchronized
     public fun predictionAccuracy(): Map<String, WorkloadPredictionAccuracyEstimate> =
-        predictionAccuracy.snapshot()
+        costModel.predictionAccuracySnapshot()
 
     /** Immutable diagnostics for adaptive compute-cost smoothing by workload. */
     @Synchronized
@@ -397,9 +396,6 @@ public class WorkloadExecutionSession(
 
     private fun recordTerminal(id: String, metrics: WorkloadTaskMetrics) {
         val predicted = predictedComputeCosts.remove(id)
-        metrics.computeDurationNanos?.let { actual ->
-            predicted?.let { predictionAccuracy.record(id, it, actual) }
-        }
         costModel.record(id, metrics, predicted)
         telemetry.recordTerminal(metrics)
         workloadTelemetry.getValue(id).recordTerminal(metrics)
