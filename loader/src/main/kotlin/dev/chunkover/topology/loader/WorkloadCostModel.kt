@@ -52,11 +52,11 @@ public class WorkloadCostModel(
                 return
             }
 
-            val divisor = minOf(sampleCount + 1, windowSize)
+            val divisor = minOf(sampleCount.toLong() + 1L, windowSize.toLong())
             // Both operands are non-negative Long values, so their difference
             // remains representable. The update stays between the two values.
             estimateNanos += (sampleNanos - estimateNanos) / divisor
-            sampleCount = minOf(sampleCount + 1, windowSize)
+            if (sampleCount < windowSize) sampleCount++
         }
 
         fun snapshot(): WorkloadCostEstimate = WorkloadCostEstimate(estimateNanos, sampleCount)
