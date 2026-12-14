@@ -15,6 +15,8 @@ public class WorkloadDescriptor(
     public val priority: Int = 0,
     /** Optional detached-compute cost hint used until measured samples exist. */
     public val estimatedComputeCostNanos: Long? = null,
+    public val estimatedMemoryBytes: Long? = null,
+    public val estimatedOwnerThreadCostNanos: Long? = null,
 ) {
     /** Defensive immutable copy: callers cannot change a registered contract through an alias. */
     public val requiredRevisionComponents: Set<ChunkRevisionComponent> =
@@ -33,6 +35,8 @@ public class WorkloadDescriptor(
         require(estimatedComputeCostNanos == null || estimatedComputeCostNanos >= 0L) {
             "estimatedComputeCostNanos must not be negative"
         }
+        require(estimatedMemoryBytes == null || estimatedMemoryBytes >= 0L)
+        require(estimatedOwnerThreadCostNanos == null || estimatedOwnerThreadCostNanos >= 0L)
         require(this.dependencies.none { dependency ->
             !dependency.matches(Regex("[a-z0-9][a-z0-9_.-]{1,127}")) || dependency == id
         }) { "dependencies must be valid workload IDs and cannot include the workload itself" }
@@ -49,7 +53,9 @@ public class WorkloadDescriptor(
             executionMode == other.executionMode &&
             dependencies == other.dependencies &&
             priority == other.priority &&
-            estimatedComputeCostNanos == other.estimatedComputeCostNanos
+            estimatedComputeCostNanos == other.estimatedComputeCostNanos &&
+            estimatedMemoryBytes == other.estimatedMemoryBytes &&
+            estimatedOwnerThreadCostNanos == other.estimatedOwnerThreadCostNanos
 
     override fun hashCode(): Int {
         var result = id.hashCode()
@@ -59,12 +65,14 @@ public class WorkloadDescriptor(
         result = 31 * result + dependencies.hashCode()
         result = 31 * result + priority.hashCode()
         result = 31 * result + estimatedComputeCostNanos.hashCode()
+        result = 31 * result + estimatedMemoryBytes.hashCode()
+        result = 31 * result + estimatedOwnerThreadCostNanos.hashCode()
         return result
     }
 
     override fun toString(): String =
         "WorkloadDescriptor(id=$id, requiredRevisionComponents=$requiredRevisionComponents, " +
-            "determinism=$determinism, executionMode=$executionMode, dependencies=$dependencies, priority=$priority, estimatedComputeCostNanos=$estimatedComputeCostNanos)"
+            "determinism=$determinism, executionMode=$executionMode, dependencies=$dependencies, priority=$priority, estimatedComputeCostNanos=$estimatedComputeCostNanos, estimatedMemoryBytes=$estimatedMemoryBytes, estimatedOwnerThreadCostNanos=$estimatedOwnerThreadCostNanos)"
 }
 
 /** Determinism guarantee requested by a workload. */
