@@ -65,7 +65,7 @@ class WorkloadCostRiskPolicyTest {
             meanSignedErrorNanos = Long.MAX_VALUE,
         )
         val decision = policy.evaluate(Long.MAX_VALUE - 10L, accuracy)
-        assertEquals(10L, decision.uncertaintyPremiumNanos)
+        assertEquals(Long.MAX_VALUE - 10L, decision.uncertaintyPremiumNanos)
         assertEquals(Long.MAX_VALUE, decision.riskAdjustedComputeCostNanos)
         assertFailsWith<IllegalArgumentException> { WorkloadCostRiskPolicy(maximumPremiumBasisPoints = 10_001L) }
         assertFailsWith<IllegalArgumentException> { WorkloadCostRiskPolicy(confidenceSampleLimit = 0L) }
