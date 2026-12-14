@@ -347,6 +347,11 @@ public class WorkloadExecutionSession(
     public fun predictionAccuracy(): Map<String, WorkloadPredictionAccuracyEstimate> =
         costModel.predictionAccuracySnapshot()
 
+    /** Immutable rolling p95/p99 detached-compute duration estimates by workload. */
+    @Synchronized
+    public fun computeTailRisk(): Map<String, WorkloadDurationTailEstimate> =
+        costModel.computeTailRiskSnapshot()
+
     /** Immutable diagnostics for adaptive compute-cost smoothing by workload. */
     @Synchronized
     public fun costAdaptation(): Map<String, WorkloadCostAdaptationSnapshot> =
