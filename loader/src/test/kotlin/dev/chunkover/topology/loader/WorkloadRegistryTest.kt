@@ -153,4 +153,71 @@ class WorkloadRegistryTest {
             )
         }
     }
+    private fun dependentDescriptor(id: String, dependencies: Set<String>) = WorkloadDescriptor(
+        id = id,
+        requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
+        determinism = WorkloadDeterminism.BITWISE,
+        dependencies = dependencies,
+    )
+
+    @Test
+    fun producesStablePrerequisiteFirstOrderRegardlessOfRegistrationOrder() {
+        val registry = WorkloadRegistry()
+        registry.register(dependentDescriptor("example.final", setOf("example.middle"))).use {
+            registry.register(dependentDescriptor("example.middle", setOf("example.base"))).use {
+                registry.register(dependentDescriptor("example.base", emptySet())).use {
+                    registry.register(dependentDescriptor("example.parallel-z", emptySet())).use {
+                        registry.register(dependentDescriptor("example.parallel-a", emptySet())).use {
+                            assertEquals(
+                                listOf(
+                                    "example.base",
+                                    "example.parallel-a",
+                                    "example.parallel-z",
+                                    "example.middle",
+                                    "example.final",
+                                ),
+                                registry.executionOrder().map { it.id },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        registry.close()
+    }
+
+    @Test
+    fun rejectsMissingDependenciesAndCyclesWithoutReturningPartialOrder() {
+        val missing = WorkloadRegistry()
+        missing.register(dependentDescriptor("example.consumer", setOf("example.provider"))).use {
+            assertFailsWith<IllegalArgumentException> { missing.executionOrder() }
+        }
+        missing.close()
+
+        val cyclic = WorkloadRegistry()
+        cyclic.register(dependentDescriptor("example.a", setOf("example.b"))).use {
+            cyclic.register(dependentDescriptor("example.b", setOf("example.a"))).use {
+                assertFailsWith<IllegalArgumentException> { cyclic.executionOrder() }
+            }
+        }
+        cyclic.close()
+    }
+
+    @Test
+    fun dependencyDeclarationsAreDefensivelyCopiedAndValidated() {
+        val dependencies = mutableSetOf("example.provider")
+        val descriptor = dependentDescriptor("example.consumer", dependencies)
+        dependencies.clear()
+        assertEquals(setOf("example.provider"), descriptor.dependencies)
+        assertFailsWith<UnsupportedOperationException> {
+            (descriptor.dependencies as MutableSet).add("example.other")
+        }
+        assertFailsWith<IllegalArgumentException> {
+            dependentDescriptor("example.self", setOf("example.self"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            dependentDescriptor("example.bad", setOf("Invalid ID"))
+        }
+    }
+
 }
