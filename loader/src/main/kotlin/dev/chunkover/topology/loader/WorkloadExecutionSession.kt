@@ -82,6 +82,8 @@ public data class WorkloadSchedulingDecision(
     public val resourceBudget: String = "NOT_EVALUATED",
     public val waitAgePumps: Long = 0L,
     public val effectivePriority: Long = priority.toLong(),
+    public val baseEstimatedComputeCostNanos: Long? = null,
+    public val predictionRiskPremiumNanos: Long = 0L,
 )
 
 public class WorkloadExecutionSession(
@@ -91,6 +93,7 @@ public class WorkloadExecutionSession(
     private val costModel: WorkloadCostModel = WorkloadCostModel(),
     private val admissionPolicy: WorkloadAdmissionPolicy = WorkloadAdmissionPolicy(),
     private val resourceBudgetPolicy: WorkloadResourceBudgetPolicy = WorkloadResourceBudgetPolicy(),
+    private val costRiskPolicy: WorkloadCostRiskPolicy = WorkloadCostRiskPolicy(),
 ) {
     private val graph = WorkloadExecutionGraph(bindings.map { it.descriptor })
     private val bindingsById: Map<String, WorkloadExecutionBinding>
@@ -155,7 +158,13 @@ public class WorkloadExecutionSession(
             val descriptor = bindingsById.getValue(id).descriptor
             val estimate = costModel.estimate(id)
             val measured = estimate?.takeIf { it.sampleCount > 0 }?.estimatedComputeCostNanos
-            val selectedCost = measured ?: descriptor.estimatedComputeCostNanos ?: baseline ?: Long.MAX_VALUE
+            val baseCost = measured ?: descriptor.estimatedComputeCostNanos ?: baseline ?: Long.MAX_VALUE
+            val risk = if (baseCost == Long.MAX_VALUE) {
+                WorkloadCostRiskDecision(baseCost, 0L, baseCost)
+            } else {
+                costRiskPolicy.evaluate(baseCost, predictionAccuracy.estimate(id))
+            }
+            val selectedCost = risk.riskAdjustedComputeCostNanos
             val waitAge = readyWaitAgePumps[id] ?: 0L
             val effectivePriority = saturatedAdd(descriptor.priority.toLong(), waitAge)
             val ownerThreadCost = estimate?.takeIf { it.captureSampleCount > 0 }
@@ -179,6 +188,8 @@ public class WorkloadExecutionSession(
                 resourceBudget = "NOT_EVALUATED",
                 waitAgePumps = waitAge,
                 effectivePriority = effectivePriority,
+                baseEstimatedComputeCostNanos = baseCost.takeUnless { it == Long.MAX_VALUE },
+                predictionRiskPremiumNanos = risk.uncertaintyPremiumNanos,
             )
         }.sortedWith(
             compareByDescending<WorkloadSchedulingDecision> { it.effectivePriority }
