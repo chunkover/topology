@@ -32,6 +32,14 @@ public sealed interface WorkloadSubmission<out R : Any> {
     public data object CLOSED : WorkloadSubmission<Nothing>
 }
 
+/** Timing snapshot for one workload task. Durations are monotonic-clock nanoseconds. */
+public data class WorkloadTaskMetrics(
+    public val state: WorkloadTaskState,
+    public val queueWaitNanos: Long?,
+    public val computeDurationNanos: Long?,
+    public val completionHandlingNanos: Long?,
+)
+
 /**
  * A handle for a single typed workload execution.
  *
@@ -43,6 +51,10 @@ public sealed interface WorkloadSubmission<out R : Any> {
 public class WorkloadTask<R : Any> internal constructor() {
     private val stateRef = AtomicReference(WorkloadTaskState.QUEUED)
     private val cancellationRequested = AtomicBoolean(false)
+    private val submittedAtNanos = System.nanoTime()
+    @Volatile private var startedAtNanos: Long = 0
+    @Volatile private var computeFinishedAtNanos: Long = 0
+    @Volatile private var completionFinishedAtNanos: Long = 0
     @Volatile
     private var failureValue: Throwable? = null
 
@@ -64,7 +76,30 @@ public class WorkloadTask<R : Any> internal constructor() {
         return true
     }
 
+    /** Returns an immutable timing snapshot; unavailable durations are null. */
+    public fun metrics(): WorkloadTaskMetrics {
+        val started = startedAtNanos
+        val computed = computeFinishedAtNanos
+        val completed = completionFinishedAtNanos
+        return WorkloadTaskMetrics(
+            state = state,
+            queueWaitNanos = if (started == 0L) null else (started - submittedAtNanos).coerceAtLeast(0),
+            computeDurationNanos = if (started == 0L || computed == 0L) null else (computed - started).coerceAtLeast(0),
+            completionHandlingNanos = if (computed == 0L || completed == 0L) null else (completed - computed).coerceAtLeast(0),
+        )
+    }
+
     internal fun isCancellationRequested(): Boolean = cancellationRequested.get()
+    internal fun markStarted() {
+        startedAtNanos = System.nanoTime()
+        transition(WorkloadTaskState.QUEUED, WorkloadTaskState.RUNNING)
+    }
+    internal fun markComputeFinished() {
+        computeFinishedAtNanos = System.nanoTime()
+    }
+    internal fun markCompletionFinished() {
+        completionFinishedAtNanos = System.nanoTime()
+    }
     internal fun transition(expect: WorkloadTaskState, update: WorkloadTaskState): Boolean =
         stateRef.compareAndSet(expect, update)
 
@@ -156,7 +191,7 @@ public class WorkloadExecutionCoordinator(
                     permits.release()
                     return@execute
                 }
-                task.transition(WorkloadTaskState.QUEUED, WorkloadTaskState.RUNNING)
+                task.markStarted()
                 try {
                     val result = definition.computer.compute(capture.value)
                     if (task.isCancellationRequested() || closed.get()) {
@@ -164,6 +199,7 @@ public class WorkloadExecutionCoordinator(
                         permits.release()
                         return@execute
                     }
+                    task.markComputeFinished()
                     task.forceState(WorkloadTaskState.COMPLETED)
                     val completion = {
                         try {
@@ -183,6 +219,7 @@ public class WorkloadExecutionCoordinator(
                                 failure.addSuppressed(callbackFailure)
                             }
                         } finally {
+                            task.markCompletionFinished()
                             permits.release()
                         }
                     }
@@ -190,6 +227,7 @@ public class WorkloadExecutionCoordinator(
                         "completion queue capacity invariant violated"
                     }
                 } catch (failure: Throwable) {
+                    task.markComputeFinished()
                     task.fail(failure)
                     if (closed.get()) {
                         permits.release()
@@ -200,6 +238,7 @@ public class WorkloadExecutionCoordinator(
                             } catch (callbackFailure: Throwable) {
                                 failure.addSuppressed(callbackFailure)
                             } finally {
+                                task.markCompletionFinished()
                                 permits.release()
                             }
                         }
