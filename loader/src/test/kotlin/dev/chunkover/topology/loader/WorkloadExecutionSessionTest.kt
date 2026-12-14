@@ -239,6 +239,44 @@ class WorkloadExecutionSessionTest {
     }
 
     @Test
+    fun readyWorkloadsAreOrderedByPriorityThenCostThenId() {
+        val published = mutableListOf<String>()
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), workerCount = 1, queueCapacity = 4)
+        val bindings = listOf(
+            binding("topology.medium", published = published).withScheduling(priority = 1, cost = 20L),
+            binding("topology.high", published = published).withScheduling(priority = 2, cost = 100L),
+            binding("topology.cheap", published = published).withScheduling(priority = 1, cost = 10L),
+            binding("topology.alpha", published = published).withScheduling(priority = 1, cost = 10L),
+        )
+        val session = WorkloadExecutionSession(coordinator, bindings)
+        try {
+            session.pump(maximumSubmissions = 1)
+            assertEquals("topology.high", session.schedulingDecisions().first().workloadId)
+            assertEquals(
+                listOf("topology.high", "topology.alpha", "topology.cheap", "topology.medium"),
+                session.schedulingDecisions().map { it.workloadId },
+            )
+            assertEquals("declared_cost_hint", session.schedulingDecisions().last().reason)
+        } finally {
+            session.close()
+            coordinator.close()
+        }
+    }
+
+    private fun WorkloadExecutionBinding.withScheduling(priority: Int, cost: Long): WorkloadExecutionBinding {
+        val original = this
+        val descriptor = WorkloadDescriptor(
+            id = original.descriptor.id,
+            requiredRevisionComponents = original.descriptor.requiredRevisionComponents,
+            determinism = original.descriptor.determinism,
+            executionMode = original.descriptor.executionMode,
+            dependencies = original.descriptor.dependencies,
+            priority = priority,
+            estimatedComputeCostNanos = cost,
+        )
+        return WorkloadExecutionBinding(descriptor, original.submit)
+    }
+    @Test
     fun zeroDurationBudgetDoesNotDrainOrSubmitWork() {
         val published = mutableListOf<String>()
         val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), workerCount = 1, queueCapacity = 2)
