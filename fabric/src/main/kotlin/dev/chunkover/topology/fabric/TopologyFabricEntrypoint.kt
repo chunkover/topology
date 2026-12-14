@@ -10,6 +10,7 @@ import dev.chunkover.topology.loader.WorkloadSubmission
 import dev.chunkover.topology.loader.WorkloadSnapshotProvider
 import dev.chunkover.topology.loader.WorkloadExecutionCoordinator
 import dev.chunkover.topology.loader.WorkloadTickBudget
+import dev.chunkover.topology.loader.AdaptiveWorkloadTickBudgetController
 import dev.chunkover.topology.loader.WorkloadDescriptor
 import dev.chunkover.topology.loader.WorkloadDeterminism
 import dev.chunkover.topology.loader.WorkloadDefinition
@@ -58,6 +59,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         ServerBlockEntityEvents.BLOCK_ENTITY_UNLOAD.register(::onBlockEntityUnload)
         ServerChunkEvents.CHUNK_UNLOAD.register(::onChunkUnload)
         ServerLifecycleEvents.SERVER_STOPPED.register(::onServerStopped)
+        ServerTickEvents.START_SERVER_TICK.register(::onServerTickStart)
         ServerTickEvents.END_SERVER_TICK.register(::onServerTick)
         CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
             dispatcher.register(
@@ -211,10 +213,15 @@ public class TopologyFabricEntrypoint : ModInitializer {
         )
     }
 
+    private fun onServerTickStart(server: MinecraftServer) {
+        val state = synchronized(states) { states[server] } ?: return
+        state.markTickStart()
+    }
+
     private fun onServerTick(server: MinecraftServer) {
         val state = synchronized(states) { states[server] } ?: return
-        runCatching { state.drainWorkloadCompletions(WorkloadTickBudget.CONSERVATIVE) }
-            .onFailure { LOGGER.log(Level.WARNING, "Failed to drain Topology workload completions", it) }
+        runCatching { state.observeTickAndDrainWorkloadCompletions() }
+            .onFailure { LOGGER.log(Level.WARNING, "Failed to observe tick pressure or drain Topology workload completions", it) }
     }
 
     private fun onServerStopped(server: MinecraftServer) {
@@ -317,6 +324,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
         private val generationSequence = AtomicLong()
         val commitProtocol = OwnerThreadCommitProtocol(Thread.currentThread())
         private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val tickBudgetController = AdaptiveWorkloadTickBudgetController()
+        private var tickStartedAtNanos: Long? = null
         private val workloadCoordinator = WorkloadExecutionCoordinator(
             ownerThread = Thread.currentThread(),
             workerCount = Math.min(workerCount, 4).coerceAtLeast(1),
@@ -414,6 +423,21 @@ public class TopologyFabricEntrypoint : ModInitializer {
                 publish = publish,
                 onFailure = onFailure,
             )
+        }
+
+        fun markTickStart() {
+            tickStartedAtNanos = System.nanoTime()
+        }
+
+        fun observeTickAndDrainWorkloadCompletions(): Int {
+            val startedAt = tickStartedAtNanos
+            tickStartedAtNanos = null
+            val budget = if (startedAt == null) {
+                tickBudgetController.currentBudget()
+            } else {
+                tickBudgetController.observeTickDuration((System.nanoTime() - startedAt).coerceAtLeast(0L))
+            }
+            return drainWorkloadCompletions(budget)
         }
 
         fun drainWorkloadCompletions(budget: WorkloadTickBudget): Int =
