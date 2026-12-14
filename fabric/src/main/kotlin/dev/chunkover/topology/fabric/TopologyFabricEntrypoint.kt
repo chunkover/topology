@@ -346,9 +346,17 @@ public class TopologyFabricEntrypoint : ModInitializer {
         fun statusSummary(): String {
             val loadedChunkCount = levels.values.sumOf { it.size }
             val loadedDimensionCount = levels.size
+            val tick = tickBudgetController.diagnostics()
+            val tickDuration = tick.lastTickDurationNanos?.let { "${it / 1_000_000.0}ms" } ?: "warming up"
+            val smoothedDuration = tick.smoothedTickDurationNanos?.let { "${it / 1_000_000.0}ms" } ?: "warming up"
+            val pressureRatio = tick.pressureRatio?.let { "${"%.2f".format(java.util.Locale.ROOT, it)}x" } ?: "unknown"
             return "Topology runtime: active; native scheduler workers=$workerCount; " +
                 "loaded dimensions=$loadedDimensionCount; tracked chunks=$loadedChunkCount; " +
-                "workload workers=${Math.min(workerCount, 4).coerceAtLeast(1)}"
+                "workload workers=${Math.min(workerCount, 4).coerceAtLeast(1)}; " +
+                "tick sample=$tickDuration; tick EWMA=$smoothedDuration; pressure=${tick.pressure}; " +
+                "pressure ratio=$pressureRatio; completion budget=${tick.budget.maxDurationNanos / 1_000}us/" +
+                "${tick.budget.maximumCompletions} callbacks; last adjustment=${tick.lastAdjustment}; " +
+                "observations=${tick.observations}; increases=${tick.increases}; decreases=${tick.decreases}"
         }
 
         fun workloadSummary(): String {
