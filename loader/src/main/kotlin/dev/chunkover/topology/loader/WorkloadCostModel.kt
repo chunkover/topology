@@ -42,6 +42,20 @@ public class WorkloadCostModel(
     public fun estimate(workloadId: String): WorkloadCostEstimate? =
         estimates[workloadId]?.snapshot()
 
+    /**
+     * Returns the lower median of known per-workload compute estimates as a
+     * conservative cold-start prior. It is only an ordering hint, never a
+     * measured sample for an unseen workload.
+     */
+    @Synchronized
+    public fun computeBaselineNanos(): Long? {
+        val values = estimates.values.mapNotNull { value ->
+            val snapshot = value.compute.snapshot()
+            snapshot.first?.takeIf { snapshot.second > 0 }
+        }.sorted()
+        return values.getOrNull((values.size - 1) / 2)
+    }
+
     /** Returns a stable, immutable snapshot ordered by workload ID. */
     @Synchronized
     public fun snapshot(): Map<String, WorkloadCostEstimate> =
