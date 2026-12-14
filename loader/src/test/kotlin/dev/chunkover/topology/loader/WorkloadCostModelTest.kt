@@ -201,6 +201,41 @@ class WorkloadCostModelTest {
         }
     }
 
+
+    @Test
+    fun predictionAccuracyIsSharedWithCostModelAcrossSessions() {
+        val sharedModel = WorkloadCostModel()
+        fun recordSessionObservation(predicted: Long, actual: Long) {
+            sharedModel.record(
+                "topology.shared",
+                WorkloadTaskMetrics(
+                    state = WorkloadTaskState.PUBLISHED,
+                    captureDurationNanos = 1L,
+                    queueWaitNanos = 50_000L,
+                    computeDurationNanos = actual,
+                    completionQueueWaitNanos = 60_000L,
+                    completionHandlingNanos = 2L,
+                ),
+                predicted,
+            )
+        }
+
+        recordSessionObservation(predicted = 1_000L, actual = 1_500L)
+        val firstSessionView = sharedModel.predictionAccuracy("topology.shared")!!
+        assertEquals(1L, firstSessionView.sampleCount)
+        recordSessionObservation(predicted = 1_500L, actual = 2_000L)
+        val nextSessionView = sharedModel.predictionAccuracy("topology.shared")!!
+        assertEquals(2L, nextSessionView.sampleCount)
+        assertEquals(500L, nextSessionView.meanAbsoluteErrorNanos)
+        assertEquals(
+            125L,
+            WorkloadCostRiskPolicy().evaluate(
+                sharedModel.estimate("topology.shared")!!.estimatedComputeCostNanos,
+                nextSessionView,
+            ).uncertaintyPremiumNanos,
+        )
+    }
+
     @Test
     fun computeBaselineUsesLowerMedianWithoutCreatingWorkloadSamples() {
         val model = WorkloadCostModel()
