@@ -171,8 +171,8 @@ class WorkloadRegistryTest {
                             assertEquals(
                                 listOf(
                                     "example.base",
-                                    "example.final",
                                     "example.middle",
+                                    "example.final",
                                     "example.parallel-a",
                                     "example.parallel-z",
                                 ),
