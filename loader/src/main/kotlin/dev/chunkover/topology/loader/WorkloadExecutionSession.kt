@@ -20,6 +20,12 @@ public class WorkloadExecutionBinding internal constructor(
             coordinator.submit(definition, context, isCurrent, publish, onFailure)
         }
     }
+
+    private fun formatFailure(stage: String, failure: Throwable): String {
+        val type = failure::class.qualifiedName ?: failure::class.simpleName ?: "Throwable"
+        val message = failure.message?.takeIf { it.isNotBlank() } ?: "no message"
+        return "$stage: $type: $message"
+    }
 }
 
 /**
@@ -36,6 +42,7 @@ public class WorkloadExecutionSession(
     private val graph = WorkloadExecutionGraph(bindings.map { it.descriptor })
     private val bindingsById: Map<String, WorkloadExecutionBinding>
     private val active = LinkedHashMap<String, WorkloadTask<*>>()
+    private val diagnosticValues = LinkedHashMap<String, String>()
     private var closed = false
 
     init {
@@ -60,7 +67,8 @@ public class WorkloadExecutionSession(
             if (submitted >= maximumSubmissions) break
             val result = try {
                 bindingsById.getValue(id).submit(coordinator)
-            } catch (_: Throwable) {
+            } catch (failure: Throwable) {
+                diagnosticValues[id] = formatFailure("SUBMISSION_FAILED", failure)
                 graph.start(id)
                 graph.fail(id)
                 submitted++
@@ -73,6 +81,7 @@ public class WorkloadExecutionSession(
                     submitted++
                 }
                 is WorkloadSubmission.Ineligible -> {
+                    diagnosticValues[id] = "INELIGIBLE: ${result.reason}"
                     graph.start(id)
                     graph.fail(id)
                 }
@@ -120,6 +129,11 @@ public class WorkloadExecutionSession(
     @Synchronized
     public fun isComplete(): Boolean = graph.isComplete()
 
+    /** Immutable per-workload failure and eligibility diagnostics. */
+    @Synchronized
+    public fun diagnostics(): Map<String, String> =
+        java.util.Collections.unmodifiableMap(LinkedHashMap(diagnosticValues))
+
     private fun reconcileCompleted() {
         val iterator = active.iterator()
         while (iterator.hasNext()) {
@@ -134,6 +148,7 @@ public class WorkloadExecutionSession(
                     iterator.remove()
                 }
                 WorkloadTaskState.FAILED -> {
+                    task.failure?.let { diagnosticValues[id] = formatFailure("EXECUTION_FAILED", it) }
                     graph.fail(id)
                     iterator.remove()
                 }
