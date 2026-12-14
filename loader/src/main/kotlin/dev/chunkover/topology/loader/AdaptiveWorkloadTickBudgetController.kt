@@ -4,13 +4,27 @@ package dev.chunkover.topology.loader
  * Deterministic, bounded controller for cooperative owner-thread workload budgets.
  *
  * Tick duration is sampled before Topology completion callbacks run, so the
- * observation represents Minecraft's tick work rather than Topology's own drain.
- * An EWMA and two thresholds provide hysteresis; each observation changes the
- * duration budget by at most one bounded step.
+ * observation represents elapsed Minecraft tick time up to END_SERVER_TICK,
+ * excluding Topology's completion drain and later END_SERVER_TICK listeners.
  */
 public class AdaptiveWorkloadTickBudgetController(
     private val config: Config = Config(),
 ) {
+    public enum class Pressure { UNKNOWN, LOW, NORMAL, HIGH }
+    public enum class Adjustment { NONE, INCREASED, DECREASED }
+
+    public data class Diagnostics(
+        public val lastTickDurationNanos: Long?,
+        public val smoothedTickDurationNanos: Long?,
+        public val pressureRatio: Double?,
+        public val pressure: Pressure,
+        public val lastAdjustment: Adjustment,
+        public val observations: Long,
+        public val increases: Long,
+        public val decreases: Long,
+        public val budget: WorkloadTickBudget,
+    )
+
     public data class Config(
         public val targetTickDurationNanos: Long = 50_000_000L,
         public val initialBudgetNanos: Long = 500_000L,
@@ -39,11 +53,19 @@ public class AdaptiveWorkloadTickBudgetController(
         }
     }
 
+    private var lastTickDurationNanos: Long? = null
     private var smoothedTickDurationNanos: Double? = null
+    private var pressure = Pressure.UNKNOWN
+    private var lastAdjustment = Adjustment.NONE
+    private var observations = 0L
+    private var increases = 0L
+    private var decreases = 0L
     private var budgetNanos: Long = config.initialBudgetNanos
 
     public fun observeTickDuration(tickDurationNanos: Long): WorkloadTickBudget {
         require(tickDurationNanos >= 0L) { "tickDurationNanos must not be negative" }
+        lastTickDurationNanos = tickDurationNanos
+        observations = incrementSaturated(observations)
         val previous = smoothedTickDurationNanos
         smoothedTickDurationNanos = if (previous == null) {
             tickDurationNanos.toDouble()
@@ -51,15 +73,30 @@ public class AdaptiveWorkloadTickBudgetController(
             previous + config.smoothingFactor * (tickDurationNanos.toDouble() - previous)
         }
 
-        val pressure = smoothedTickDurationNanos!! / config.targetTickDurationNanos.toDouble()
-        budgetNanos = when {
-            pressure >= config.highPressureThreshold ->
+        val ratio = smoothedTickDurationNanos!! / config.targetTickDurationNanos.toDouble()
+        val previousBudget = budgetNanos
+        pressure = when {
+            ratio >= config.highPressureThreshold -> Pressure.HIGH
+            ratio <= config.lowPressureThreshold -> Pressure.LOW
+            else -> Pressure.NORMAL
+        }
+        budgetNanos = when (pressure) {
+            Pressure.HIGH ->
                 (budgetNanos * (1.0 - config.decreaseStep)).toLong()
                     .coerceAtLeast(config.minimumBudgetNanos)
-            pressure <= config.lowPressureThreshold ->
+            Pressure.LOW ->
                 (budgetNanos * (1.0 + config.increaseStep)).toLong()
                     .coerceAtMost(config.maximumBudgetNanos)
-            else -> budgetNanos
+            Pressure.NORMAL, Pressure.UNKNOWN -> budgetNanos
+        }
+        lastAdjustment = when {
+            budgetNanos > previousBudget -> Adjustment.INCREASED.also {
+                increases = incrementSaturated(increases)
+            }
+            budgetNanos < previousBudget -> Adjustment.DECREASED.also {
+                decreases = incrementSaturated(decreases)
+            }
+            else -> Adjustment.NONE
         }
         return currentBudget()
     }
@@ -73,6 +110,21 @@ public class AdaptiveWorkloadTickBudgetController(
         )
     }
 
-    public fun smoothedTickDurationNanos(): Long? =
-        smoothedTickDurationNanos?.toLong()
+    public fun diagnostics(): Diagnostics {
+        val smoothed = smoothedTickDurationNanos
+        return Diagnostics(
+            lastTickDurationNanos = lastTickDurationNanos,
+            smoothedTickDurationNanos = smoothed?.toLong(),
+            pressureRatio = smoothed?.div(config.targetTickDurationNanos.toDouble()),
+            pressure = pressure,
+            lastAdjustment = lastAdjustment,
+            observations = observations,
+            increases = increases,
+            decreases = decreases,
+            budget = currentBudget(),
+        )
+    }
+
+    private fun incrementSaturated(value: Long): Long =
+        if (value == Long.MAX_VALUE) Long.MAX_VALUE else value + 1L
 }
