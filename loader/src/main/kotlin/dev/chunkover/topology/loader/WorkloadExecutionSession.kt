@@ -100,6 +100,8 @@ public class WorkloadExecutionSession(
     private val diagnosticValues = LinkedHashMap<String, String>()
     private val telemetry = WorkloadExecutionTelemetry()
     private val workloadTelemetry = LinkedHashMap<String, WorkloadExecutionTelemetry>()
+    private val predictionAccuracy = WorkloadPredictionAccuracy()
+    private val predictedComputeCosts = LinkedHashMap<String, Long>()
     private var closed = false
     private var lastSchedulingDecisions: List<WorkloadSchedulingDecision> = emptyList()
 
@@ -221,6 +223,9 @@ public class WorkloadExecutionSession(
                 is WorkloadSubmission.Accepted<*> -> {
                     graph.start(id)
                     active[id] = result.task
+                    if (decision.reason != "unknown_cost_id_fallback") {
+                        predictedComputeCosts[id] = decision.selectedCostNanos
+                    }
                     ownerCostAdmitted = resourceDecision.projectedOwnerThreadCostNanos
                     descriptor.estimatedMemoryBytes?.let { activeBytes = saturatedAdd(activeBytes, it) }
                     telemetry.recordAccepted()
@@ -327,6 +332,11 @@ public class WorkloadExecutionSession(
             taskHistory.mapValuesTo(LinkedHashMap()) { (_, task) -> task.metrics() },
         )
 
+    /** Immutable per-workload prediction-versus-observation diagnostics. */
+    @Synchronized
+    public fun predictionAccuracy(): Map<String, WorkloadPredictionAccuracyEstimate> =
+        predictionAccuracy.snapshot()
+
     /** Most recent deterministic ordering of dependency-ready admission candidates. */
     @Synchronized
     public fun schedulingDecisions(): List<WorkloadSchedulingDecision> = lastSchedulingDecisions
@@ -370,6 +380,11 @@ public class WorkloadExecutionSession(
     }
 
     private fun recordTerminal(id: String, metrics: WorkloadTaskMetrics) {
+        metrics.computeDurationNanos?.let { actual ->
+            predictedComputeCosts.remove(id)?.let { predicted ->
+                predictionAccuracy.record(id, predicted, actual)
+            }
+        } ?: predictedComputeCosts.remove(id)
         costModel.record(id, metrics)
         telemetry.recordTerminal(metrics)
         workloadTelemetry.getValue(id).recordTerminal(metrics)
