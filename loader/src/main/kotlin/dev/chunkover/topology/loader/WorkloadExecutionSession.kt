@@ -80,6 +80,8 @@ public data class WorkloadSchedulingDecision(
     public val estimatedCompletionHandlingCostNanos: Long?,
     public val estimatedOwnerThreadCostNanos: Long?,
     public val resourceBudget: String,
+    public val waitAgePumps: Long,
+    public val effectivePriority: Long,
 )
 
 public class WorkloadExecutionSession(
@@ -93,6 +95,7 @@ public class WorkloadExecutionSession(
     private val graph = WorkloadExecutionGraph(bindings.map { it.descriptor })
     private val bindingsById: Map<String, WorkloadExecutionBinding>
     private val active = LinkedHashMap<String, WorkloadTask<*>>()
+    private val readyWaitAgePumps = LinkedHashMap<String, Long>()
     private val taskHistory = LinkedHashMap<String, WorkloadTask<*>>()
     private val diagnosticValues = LinkedHashMap<String, String>()
     private val telemetry = WorkloadExecutionTelemetry()
@@ -149,7 +152,10 @@ public class WorkloadExecutionSession(
             val descriptor = bindingsById.getValue(id).descriptor
             val estimate = costModel.estimate(id)
             val measured = estimate?.takeIf { it.sampleCount > 0 }?.estimatedComputeCostNanos
-            val selectedCost = measured ?: descriptor.estimatedComputeCostNanos ?: Long.MAX_VALUE
+            val baseline = costModel.computeBaselineNanos()
+            val selectedCost = measured ?: descriptor.estimatedComputeCostNanos ?: baseline ?: Long.MAX_VALUE
+            val waitAge = readyWaitAgePumps[id] ?: 0L
+            val effectivePriority = descriptor.priority.toLong() + waitAge
             val ownerThreadCost = estimate?.takeIf { it.captureSampleCount > 0 }
                 ?.estimatedOwnerThreadCostNanos
             WorkloadSchedulingDecision(
@@ -160,6 +166,7 @@ public class WorkloadExecutionSession(
                 reason = when {
                     measured != null -> "measured_cost_model"
                     descriptor.estimatedComputeCostNanos != null -> "declared_cost_hint"
+                    baseline != null -> "cohort_median_prior"
                     else -> "unknown_cost_id_fallback"
                 },
                 coordinatorUtilization = load.utilization,
@@ -168,9 +175,11 @@ public class WorkloadExecutionSession(
                 estimatedCompletionHandlingCostNanos = estimate?.estimatedCompletionHandlingCostNanos,
                 estimatedOwnerThreadCostNanos = ownerThreadCost ?: descriptor.estimatedOwnerThreadCostNanos,
                 resourceBudget = "NOT_EVALUATED",
+                waitAgePumps = waitAge,
+                effectivePriority = effectivePriority,
             )
         }.sortedWith(
-            compareByDescending<WorkloadSchedulingDecision> { it.priority }
+            compareByDescending<WorkloadSchedulingDecision> { it.effectivePriority }
                 .thenBy { it.estimatedOwnerThreadCostNanos ?: Long.MAX_VALUE }
                 .thenBy { it.selectedCostNanos }
                 .thenBy { it.workloadId },
@@ -243,6 +252,15 @@ public class WorkloadExecutionSession(
                 }
             }
         }
+        val statesAfterPump = graph.snapshot()
+        ready.forEach { id ->
+            if (statesAfterPump[id] == WorkloadExecutionGraph.State.READY) {
+                readyWaitAgePumps[id] = incrementSaturated(readyWaitAgePumps[id] ?: 0L)
+            } else {
+                readyWaitAgePumps.remove(id)
+            }
+        }
+        readyWaitAgePumps.keys.removeAll { statesAfterPump[it] != WorkloadExecutionGraph.State.READY }
         return drained + submitted
     }
 
@@ -363,6 +381,8 @@ public class WorkloadExecutionSession(
             reconcileCompleted()
         }
     }
+
+    private fun incrementSaturated(value: Long): Long = if (value == Long.MAX_VALUE) value else value + 1L
 
     private fun saturatedAdd(left: Long, right: Long): Long =
         if (Long.MAX_VALUE - left < right) Long.MAX_VALUE else left + right
