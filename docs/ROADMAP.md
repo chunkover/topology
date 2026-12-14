@@ -52,7 +52,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add a bounded JVM-side detached workload coordinator with owner-thread capture/publication and revision revalidation.
 - [x] Connect the coordinator to Fabric END_SERVER_TICK and route the opt-in chunk-summary diagnostic through a typed workload definition and the existing scheduler-backed Rust ABI.
 - [x] Add per-server registry-backed MOD definition registration and discovery (metadata only; no provider execution).
-- [ ] Add audited MOD provider execution, lifecycle-scoped automatic scheduling, and cancellation propagation.
+- [x] Add a dependency-aware workload execution state machine: only successful prerequisites release dependents; failure, stale results, and cancellation block dependent branches while independent branches remain runnable. This is a caller-driven state model, not automatic task submission.
 - [ ] Bind registered workload descriptors to audited immutable snapshot providers, bounded native submission, cancellation propagation, and typed result publication.
 - [ ] Evaluate Rayon for isolated data-parallel kernels.
 
