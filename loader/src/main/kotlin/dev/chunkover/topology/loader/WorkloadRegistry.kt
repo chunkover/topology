@@ -11,6 +11,10 @@ public class WorkloadDescriptor(
     public val determinism: WorkloadDeterminism,
     public val executionMode: WorkloadExecutionMode = WorkloadExecutionMode.DETACHED_READ_ONLY,
     dependencies: Set<String> = emptySet(),
+    /** Higher values are admitted first among dependency-ready workloads. */
+    public val priority: Int = 0,
+    /** Optional detached-compute cost hint used until measured samples exist. */
+    public val estimatedComputeCostNanos: Long? = null,
 ) {
     /** Defensive immutable copy: callers cannot change a registered contract through an alias. */
     public val requiredRevisionComponents: Set<ChunkRevisionComponent> =
@@ -26,6 +30,9 @@ public class WorkloadDescriptor(
         require(this.requiredRevisionComponents.isNotEmpty()) {
             "a workload must declare at least one revision component"
         }
+        require(estimatedComputeCostNanos == null || estimatedComputeCostNanos >= 0L) {
+            "estimatedComputeCostNanos must not be negative"
+        }
         require(this.dependencies.none { dependency ->
             !dependency.matches(Regex("[a-z0-9][a-z0-9_.-]{1,127}")) || dependency == id
         }) { "dependencies must be valid workload IDs and cannot include the workload itself" }
@@ -40,15 +47,18 @@ public class WorkloadDescriptor(
             requiredRevisionComponents == other.requiredRevisionComponents &&
             determinism == other.determinism &&
             executionMode == other.executionMode &&
-            dependencies == other.dependencies
+            dependencies == other.dependencies &&
+            priority == other.priority &&
+            estimatedComputeCostNanos == other.estimatedComputeCostNanos
 
     override fun hashCode(): Int =
         (((id.hashCode() * 31 + requiredRevisionComponents.hashCode()) * 31 +
-            determinism.hashCode()) * 31 + executionMode.hashCode()) * 31 + dependencies.hashCode()
+            determinism.hashCode()) * 31 + executionMode.hashCode()) * 31 + dependencies.hashCode()) * 31 + priority.hashCode()) * 31 +
+            estimatedComputeCostNanos.hashCode()
 
     override fun toString(): String =
         "WorkloadDescriptor(id=$id, requiredRevisionComponents=$requiredRevisionComponents, " +
-            "determinism=$determinism, executionMode=$executionMode, dependencies=$dependencies)"
+            "determinism=$determinism, executionMode=$executionMode, dependencies=$dependencies, priority=$priority, estimatedComputeCostNanos=$estimatedComputeCostNanos)"
 }
 
 /** Determinism guarantee requested by a workload. */
