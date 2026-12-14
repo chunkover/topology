@@ -233,4 +233,46 @@ class WorkloadExecutionCoordinatorTest {
             coordinator.close()
         }
     }
+    @Test
+    fun completionDrainStopsAfterCallbackExceedsCooperativeTimeBudget() {
+        val computationsFinished = CountDownLatch(2)
+        val published = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), 2, 2)
+        try {
+            val tasks = (1..2).map { value ->
+                val result = coordinator.submit(
+                    definition(WorkloadComputer<Int, Int> {
+                        computationsFinished.countDown()
+                        value
+                    }),
+                    context = value,
+                    isCurrent = { true },
+                    publish = {
+                        Thread.sleep(20)
+                        published += it
+                    },
+                )
+                assertIs<WorkloadSubmission.Accepted<Int>>(result).task
+            }
+            assertTrue(computationsFinished.await(5, TimeUnit.SECONDS))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (tasks.any { it.state != WorkloadTaskState.COMPLETED } && System.nanoTime() < deadline) {
+                Thread.yield()
+            }
+            assertTrue(tasks.all { it.state == WorkloadTaskState.COMPLETED })
+
+            var drained = 0
+            while (drained == 0 && System.nanoTime() < deadline) {
+                drained = coordinator.drainCompletions(2, 1_000_000L)
+                Thread.yield()
+            }
+            assertEquals(1, drained)
+            assertEquals(1, published.size)
+            assertEquals(1, coordinator.drainCompletions())
+            assertEquals(2, published.size)
+        } finally {
+            coordinator.close()
+        }
+    }
+
 }
