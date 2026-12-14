@@ -76,6 +76,9 @@ public data class WorkloadSchedulingDecision(
     public val reason: String,
     public val coordinatorUtilization: Double,
     public val admission: String,
+    public val estimatedCaptureCostNanos: Long?,
+    public val estimatedCompletionHandlingCostNanos: Long?,
+    public val estimatedOwnerThreadCostNanos: Long?,
 )
 
 public class WorkloadExecutionSession(
@@ -142,8 +145,11 @@ public class WorkloadExecutionSession(
         val ready = graph.readyWorkloads()
         val ordered = ready.map { id ->
             val descriptor = bindingsById.getValue(id).descriptor
-            val measured = costModel.estimate(id)?.estimatedComputeCostNanos
+            val estimate = costModel.estimate(id)
+            val measured = estimate?.takeIf { it.sampleCount > 0 }?.estimatedComputeCostNanos
             val selectedCost = measured ?: descriptor.estimatedComputeCostNanos ?: Long.MAX_VALUE
+            val ownerThreadCost = estimate?.takeIf { it.captureSampleCount > 0 }
+                ?.estimatedOwnerThreadCostNanos
             WorkloadSchedulingDecision(
                 workloadId = id,
                 priority = descriptor.priority,
@@ -156,9 +162,13 @@ public class WorkloadExecutionSession(
                 },
                 coordinatorUtilization = load.utilization,
                 admission = admissionPolicy.decision(load),
+                estimatedCaptureCostNanos = estimate?.estimatedCaptureCostNanos,
+                estimatedCompletionHandlingCostNanos = estimate?.estimatedCompletionHandlingCostNanos,
+                estimatedOwnerThreadCostNanos = ownerThreadCost,
             )
         }.sortedWith(
             compareByDescending<WorkloadSchedulingDecision> { it.priority }
+                .thenBy { it.estimatedOwnerThreadCostNanos ?: Long.MAX_VALUE }
                 .thenBy { it.selectedCostNanos }
                 .thenBy { it.workloadId },
         )
@@ -322,7 +332,7 @@ public class WorkloadExecutionSession(
     }
 
     private fun recordTerminal(id: String, metrics: WorkloadTaskMetrics) {
-        metrics.computeDurationNanos?.let { costModel.record(id, it) }
+        costModel.record(id, metrics)
         telemetry.recordTerminal(metrics)
         workloadTelemetry.getValue(id).recordTerminal(metrics)
     }
