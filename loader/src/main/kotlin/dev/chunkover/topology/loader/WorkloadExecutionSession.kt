@@ -94,7 +94,7 @@ public class WorkloadExecutionSession(
                 WorkloadExecutionGraph.State.RUNNING,
             )
         ) return false
-        active[id]?.requestCancellation()
+        active.remove(id)?.requestCancellation()
         graph.cancel(id)
         return true
     }
