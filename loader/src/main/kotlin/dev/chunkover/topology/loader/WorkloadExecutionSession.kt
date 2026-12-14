@@ -116,14 +116,10 @@ public class WorkloadExecutionSession(
                 WorkloadExecutionGraph.State.RUNNING,
             )
         ) return false
-        val task = active.remove(id)
-        if (task != null) {
-            if (!task.requestCancellation()) {
-                active[id] = task
-                reconcileCompleted()
-                return false
-            }
-            telemetry.recordTerminal(task.metrics().copy(state = WorkloadTaskState.CANCELLED))
+        val task = active[id]
+        if (task != null && !task.requestCancellation()) {
+            reconcileCompleted()
+            return false
         }
         graph.cancel(id)
         return true
@@ -137,22 +133,10 @@ public class WorkloadExecutionSession(
         graph.cancelPending()
         active.forEach { (id, task) ->
             if (task.requestCancellation()) {
-                telemetry.recordTerminal(task.metrics().copy(state = WorkloadTaskState.CANCELLED))
                 if (graph.snapshot()[id] == WorkloadExecutionGraph.State.RUNNING) graph.cancel(id)
-            } else {
-                telemetry.recordTerminal(task.metrics())
-                when (task.state) {
-                    WorkloadTaskState.PUBLISHED -> graph.succeed(id)
-                    WorkloadTaskState.STALE -> graph.markStale(id)
-                    WorkloadTaskState.FAILED -> graph.fail(id)
-                    WorkloadTaskState.CANCELLED -> graph.cancel(id)
-                    WorkloadTaskState.QUEUED,
-                    WorkloadTaskState.RUNNING,
-                    WorkloadTaskState.COMPLETED -> Unit
-                }
             }
         }
-        active.clear()
+        reconcileCompleted()
     }
 
     @Synchronized
@@ -163,7 +147,13 @@ public class WorkloadExecutionSession(
 
     /** Immutable aggregate counters and duration summaries for this session. */
     @Synchronized
-    public fun telemetry(): WorkloadExecutionTelemetrySnapshot = telemetry.snapshot()
+    public fun telemetry(): WorkloadExecutionTelemetrySnapshot {
+        if (closed) {
+            coordinator.drainCompletions()
+            reconcileCompleted()
+        }
+        return telemetry.snapshot()
+    }
 
     /** Immutable timing snapshots for the most recently accepted workloads. */
     @Synchronized
@@ -200,7 +190,7 @@ public class WorkloadExecutionSession(
                 }
                 WorkloadTaskState.CANCELLED -> {
                     telemetry.recordTerminal(task.metrics())
-                    graph.cancel(id)
+                    if (graph.snapshot()[id] == WorkloadExecutionGraph.State.RUNNING) graph.cancel(id)
                     iterator.remove()
                 }
                 WorkloadTaskState.QUEUED,
