@@ -20,12 +20,6 @@ public class WorkloadExecutionBinding internal constructor(
             coordinator.submit(definition, context, isCurrent, publish, onFailure)
         }
     }
-
-    private fun formatFailure(stage: String, failure: Throwable): String {
-        val type = failure::class.qualifiedName ?: failure::class.simpleName ?: "Throwable"
-        val message = failure.message?.takeIf { it.isNotBlank() } ?: "no message"
-        return "$stage: $type: $message"
-    }
 }
 
 /**
@@ -161,5 +155,11 @@ public class WorkloadExecutionSession(
                 WorkloadTaskState.COMPLETED -> Unit
             }
         }
+    }
+
+    private fun formatFailure(stage: String, failure: Throwable): String {
+        val type = failure::class.qualifiedName ?: failure::class.simpleName ?: "Throwable"
+        val message = failure.message?.takeIf { it.isNotBlank() } ?: "no message"
+        return "$stage: $type: $message"
     }
 }
