@@ -155,11 +155,17 @@ public class WorkloadExecutionSession(
     /** Immutable aggregate counters and duration summaries for this session. */
     @Synchronized
     public fun telemetry(): WorkloadExecutionTelemetrySnapshot {
-        if (closed) {
-            coordinator.drainCompletions()
-            reconcileCompleted()
-        }
+        refreshClosedTelemetry()
         return telemetry.snapshot()
+    }
+
+    /** Immutable aggregate telemetry indexed by workload ID. */
+    @Synchronized
+    public fun telemetryByWorkload(): Map<String, WorkloadExecutionTelemetrySnapshot> {
+        refreshClosedTelemetry()
+        return java.util.Collections.unmodifiableMap(
+            workloadTelemetry.mapValuesTo(LinkedHashMap()) { (_, value) -> value.snapshot() },
+        )
     }
 
     /** Immutable timing snapshots for the most recently accepted workloads. */
