@@ -44,13 +44,15 @@ public class WorkloadPredictionAccuracy(
         private var meanAbsolutePercentageErrorBasisPoints: Long? = null
         private var meanSignedError = 0L
         private var maximumAbsoluteError = 0L
+        private var percentageSampleCount = 0L
 
         fun record(predicted: Long, actual: Long, windowSize: Int) {
             val predictedValue = java.math.BigInteger.valueOf(predicted)
             val actualValue = java.math.BigInteger.valueOf(actual)
             val signedError = actualValue.subtract(predictedValue)
             val absoluteError = signedError.abs().toClampedLong()
-            val divisor = minOf(sampleCount + 1L, windowSize.toLong())
+            val nextSampleCount = if (sampleCount == Long.MAX_VALUE) Long.MAX_VALUE else sampleCount + 1L
+            val divisor = minOf(nextSampleCount, windowSize.toLong())
             meanAbsoluteError = ewma(meanAbsoluteError, absoluteError, divisor)
             meanSignedError = ewmaSigned(meanSignedError, signedError, divisor)
             maximumAbsoluteError = maxOf(maximumAbsoluteError, absoluteError)
@@ -59,11 +61,18 @@ public class WorkloadPredictionAccuracy(
                     .multiply(BASIS_POINTS)
                     .divide(predictedValue)
                     .toClampedLong()
+                val nextPercentageCount = if (percentageSampleCount == Long.MAX_VALUE) {
+                    Long.MAX_VALUE
+                } else {
+                    percentageSampleCount + 1L
+                }
+                val percentageDivisor = minOf(nextPercentageCount, windowSize.toLong())
                 meanAbsolutePercentageErrorBasisPoints = meanAbsolutePercentageErrorBasisPoints
-                    ?.let { ewma(it, percentageError, divisor) }
+                    ?.let { ewma(it, percentageError, percentageDivisor) }
                     ?: percentageError
+                percentageSampleCount = nextPercentageCount
             }
-            if (sampleCount < Long.MAX_VALUE) sampleCount++
+            sampleCount = nextSampleCount
         }
 
         fun snapshot() = WorkloadPredictionAccuracyEstimate(
