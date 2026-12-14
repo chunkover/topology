@@ -9,6 +9,7 @@ import dev.chunkover.topology.loader.ChunkRevisionComponent
 import dev.chunkover.topology.loader.WorkloadSubmission
 import dev.chunkover.topology.loader.WorkloadSnapshotProvider
 import dev.chunkover.topology.loader.WorkloadExecutionCoordinator
+import dev.chunkover.topology.loader.WorkloadTickBudget
 import dev.chunkover.topology.loader.WorkloadDescriptor
 import dev.chunkover.topology.loader.WorkloadDeterminism
 import dev.chunkover.topology.loader.WorkloadDefinition
@@ -212,7 +213,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
 
     private fun onServerTick(server: MinecraftServer) {
         val state = synchronized(states) { states[server] } ?: return
-        runCatching { state.drainWorkloadCompletions() }
+        runCatching { state.drainWorkloadCompletions(WorkloadTickBudget.CONSERVATIVE) }
             .onFailure { LOGGER.log(Level.WARNING, "Failed to drain Topology workload completions", it) }
     }
 
@@ -415,7 +416,11 @@ public class TopologyFabricEntrypoint : ModInitializer {
             )
         }
 
-        fun drainWorkloadCompletions(): Int = workloadCoordinator.drainCompletions()
+        fun drainWorkloadCompletions(budget: WorkloadTickBudget): Int =
+            workloadCoordinator.drainCompletions(
+                budget.maximumCompletions,
+                budget.maxDurationNanos,
+            )
 
         override fun close() {
             if (!closed.compareAndSet(false, true)) return
