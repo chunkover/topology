@@ -238,4 +238,56 @@ class WorkloadExecutionSessionTest {
         }
     }
 
+    @Test
+    fun zeroDurationBudgetDoesNotDrainOrSubmitWork() {
+        val published = mutableListOf<String>()
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), workerCount = 1, queueCapacity = 2)
+        val session = WorkloadExecutionSession(
+            coordinator,
+            listOf(
+                binding("topology.first", published = published),
+                binding("topology.second", published = published),
+            ),
+        )
+        try {
+            assertEquals(0, session.pump(WorkloadTickBudget(0L, 2, 2)))
+            assertEquals(0L, session.telemetry().accepted)
+            assertEquals(
+                setOf(WorkloadExecutionGraph.State.READY),
+                session.snapshot().values.toSet(),
+            )
+        } finally {
+            session.close()
+            coordinator.close()
+        }
+    }
+
+    @Test
+    fun tickBudgetEnforcesSubmissionCountLimit() {
+        val published = mutableListOf<String>()
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), workerCount = 1, queueCapacity = 2)
+        val session = WorkloadExecutionSession(
+            coordinator,
+            listOf(
+                binding("topology.first", published = published),
+                binding("topology.second", published = published),
+            ),
+        )
+        try {
+            assertEquals(1, session.pump(WorkloadTickBudget(100_000_000L, 0, 1)))
+            assertEquals(1L, session.telemetry().accepted)
+            assertEquals(
+                1,
+                session.snapshot().values.count { it == WorkloadExecutionGraph.State.RUNNING },
+            )
+            assertEquals(
+                1,
+                session.snapshot().values.count { it == WorkloadExecutionGraph.State.READY },
+            )
+        } finally {
+            session.close()
+            coordinator.close()
+        }
+    }
+
 }
