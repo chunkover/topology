@@ -80,6 +80,25 @@ public class WorkloadExecutionGraph(descriptors: Collection<WorkloadDescriptor>)
     public fun snapshot(): Map<String, State> =
         java.util.Collections.unmodifiableMap(LinkedHashMap(states))
 
+    /** True when every node has reached a terminal state. An empty graph is complete. */
+    @Synchronized
+    public fun isComplete(): Boolean = states.values.all(::isTerminal)
+
+    /**
+     * Stops admission of pending work while allowing already-running work to
+     * report its outcome. This is useful during orderly session shutdown.
+     */
+    @Synchronized
+    public fun cancelPending(): List<String> {
+        val cancelled = states.filterValues { it == State.BLOCKED || it == State.READY }
+            .keys.sorted()
+        cancelled.forEach { states[it] = State.CANCELLED }
+        return cancelled
+    }
+
+    private fun isTerminal(state: State): Boolean =
+        state in setOf(State.SUCCEEDED, State.FAILED, State.STALE, State.CANCELLED)
+
     @Synchronized
     public fun start(id: String) {
         transition(id, State.READY, State.RUNNING)
