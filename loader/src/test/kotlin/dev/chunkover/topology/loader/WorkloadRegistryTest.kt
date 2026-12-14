@@ -220,4 +220,57 @@ class WorkloadRegistryTest {
         }
     }
 
+    @Test
+    fun groupsIndependentWorkloadsIntoDeterministicParallelLayers() {
+        val descriptors = listOf(
+            dependentDescriptor("example.final", setOf("example.middle")),
+            dependentDescriptor("example.middle", setOf("example.base")),
+            dependentDescriptor("example.base", emptySet()),
+            dependentDescriptor("example.parallel-z", emptySet()),
+            dependentDescriptor("example.parallel-a", emptySet()),
+        )
+
+        fun layersInOrder(registrationOrder: List<WorkloadDescriptor>): List<List<String>> {
+            val registry = WorkloadRegistry()
+            val registrations = registrationOrder.map(registry::register)
+            return try {
+                registry.executionLayers().map { layer -> layer.map { it.id } }
+            } finally {
+                registrations.forEach(AutoCloseable::close)
+                registry.close()
+            }
+        }
+
+        val expected = listOf(
+            listOf("example.base", "example.parallel-a", "example.parallel-z"),
+            listOf("example.middle"),
+            listOf("example.final"),
+        )
+        assertEquals(expected, layersInOrder(descriptors))
+        assertEquals(expected, layersInOrder(descriptors.reversed()))
+    }
+
+    @Test
+    fun executionLayersAreImmutableAndRejectInvalidGraphs() {
+        val registry = WorkloadRegistry()
+        registry.register(dependentDescriptor("example.root", emptySet())).use {
+            val layers = registry.executionLayers()
+            assertFailsWith<UnsupportedOperationException> {
+                (layers as MutableList).add(emptyList())
+            }
+            assertFailsWith<UnsupportedOperationException> {
+                (layers.first() as MutableList).clear()
+            }
+        }
+        registry.close()
+
+        val cyclic = WorkloadRegistry()
+        cyclic.register(dependentDescriptor("example.left", setOf("example.right"))).use {
+            cyclic.register(dependentDescriptor("example.right", setOf("example.left"))).use {
+                assertFailsWith<IllegalArgumentException> { cyclic.executionLayers() }
+            }
+        }
+        cyclic.close()
+    }
+
 }
