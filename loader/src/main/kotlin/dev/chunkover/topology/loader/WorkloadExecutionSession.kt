@@ -79,6 +79,7 @@ public data class WorkloadSchedulingDecision(
     public val estimatedCaptureCostNanos: Long?,
     public val estimatedCompletionHandlingCostNanos: Long?,
     public val estimatedOwnerThreadCostNanos: Long?,
+    public val resourceBudget: String,
 )
 
 public class WorkloadExecutionSession(
@@ -87,6 +88,7 @@ public class WorkloadExecutionSession(
     private val maximumRetainedTaskMetrics: Int = 256,
     private val costModel: WorkloadCostModel = WorkloadCostModel(),
     private val admissionPolicy: WorkloadAdmissionPolicy = WorkloadAdmissionPolicy(),
+    private val resourceBudgetPolicy: WorkloadResourceBudgetPolicy = WorkloadResourceBudgetPolicy(),
 ) {
     private val graph = WorkloadExecutionGraph(bindings.map { it.descriptor })
     private val bindingsById: Map<String, WorkloadExecutionBinding>
@@ -164,7 +166,8 @@ public class WorkloadExecutionSession(
                 admission = admissionPolicy.decision(load),
                 estimatedCaptureCostNanos = estimate?.estimatedCaptureCostNanos,
                 estimatedCompletionHandlingCostNanos = estimate?.estimatedCompletionHandlingCostNanos,
-                estimatedOwnerThreadCostNanos = ownerThreadCost,
+                estimatedOwnerThreadCostNanos = ownerThreadCost ?: descriptor.estimatedOwnerThreadCostNanos,
+                resourceBudget = "NOT_EVALUATED",
             )
         }.sortedWith(
             compareByDescending<WorkloadSchedulingDecision> { it.priority }
@@ -173,12 +176,27 @@ public class WorkloadExecutionSession(
                 .thenBy { it.workloadId },
         )
         lastSchedulingDecisions = java.util.Collections.unmodifiableList(ordered)
+        var ownerCostAdmitted = 0L
+        var activeBytes = 0L
+        for ((id, _) in active) {
+            activeBytes = saturatedAdd(activeBytes, bindingsById.getValue(id).descriptor.estimatedMemoryBytes ?: 0L)
+        }
         for (decision in ordered) {
             val id = decision.workloadId
             if (submitted >= admissionLimit) break
             if (timeBudgetNanos != null &&
                 System.nanoTime() - startedAtNanos >= timeBudgetNanos
             ) break
+            val descriptor = bindingsById.getValue(id).descriptor
+            val resourceDecision = resourceBudgetPolicy.evaluate(
+                descriptor, costModel.estimate(id), coordinator.loadSnapshot(), activeBytes, ownerCostAdmitted,
+            )
+            if (!resourceDecision.allowed) {
+                lastSchedulingDecisions = java.util.Collections.unmodifiableList(ordered.map {
+                    if (it.workloadId == id) it.copy(resourceBudget = resourceDecision.reason) else it
+                })
+                continue
+            }
             val result = try {
                 bindingsById.getValue(id).submit(coordinator)
             } catch (failure: Throwable) {
@@ -194,6 +212,8 @@ public class WorkloadExecutionSession(
                 is WorkloadSubmission.Accepted<*> -> {
                     graph.start(id)
                     active[id] = result.task
+                    ownerCostAdmitted = resourceDecision.projectedOwnerThreadCostNanos
+                    descriptor.estimatedMemoryBytes?.let { activeBytes = saturatedAdd(activeBytes, it) }
                     telemetry.recordAccepted()
                     workloadTelemetry.getValue(id).recordAccepted()
                     taskHistory[id] = result.task
@@ -343,6 +363,9 @@ public class WorkloadExecutionSession(
             reconcileCompleted()
         }
     }
+
+    private fun saturatedAdd(left: Long, right: Long): Long =
+        if (Long.MAX_VALUE - left < right) Long.MAX_VALUE else left + right
 
     private fun formatFailure(stage: String, failure: Throwable): String {
         val type = failure::class.qualifiedName ?: failure::class.simpleName ?: "Throwable"
