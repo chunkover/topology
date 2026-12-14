@@ -63,6 +63,9 @@ class WorkloadExecutionSessionTest {
                 setOf(WorkloadExecutionGraph.State.SUCCEEDED),
                 session.snapshot().values.toSet(),
             )
+            assertEquals(setOf("topology.root", "topology.child"), session.metrics().keys)
+            assertTrue(session.metrics().values.all { it.state == WorkloadTaskState.PUBLISHED })
+            assertTrue(session.metrics().values.all { it.computeDurationNanos != null })
         } finally {
             session.close()
             coordinator.close()
