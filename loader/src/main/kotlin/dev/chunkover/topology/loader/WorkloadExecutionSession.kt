@@ -1,0 +1,136 @@
+package dev.chunkover.topology.loader
+
+/**
+ * Type-erased session adapter created from a typed definition. The generic
+ * callbacks remain captured inside the factory; the session never casts a
+ * snapshot or result.
+ */
+public class WorkloadExecutionBinding internal constructor(
+    public val descriptor: WorkloadDescriptor,
+    internal val submit: (WorkloadExecutionCoordinator) -> WorkloadSubmission<*>,
+) {
+    public companion object {
+        public fun <C : Any, S : Any, R : Any> create(
+            definition: WorkloadDefinition<C, S, R>,
+            context: C,
+            isCurrent: (WorkloadCapture<S>) -> Boolean,
+            publish: (R) -> Unit,
+            onFailure: (Throwable) -> Unit = {},
+        ): WorkloadExecutionBinding = WorkloadExecutionBinding(definition.descriptor) { coordinator ->
+            coordinator.submit(definition, context, isCurrent, publish, onFailure)
+        }
+    }
+}
+
+/**
+ * Owner-thread driver that connects dependency readiness to the bounded
+ * coordinator. Call [pump] on the Minecraft owner thread each tick.
+ *
+ * This class deliberately accepts explicit bindings: registering a definition
+ * in WorkloadRegistry alone never opts it into execution.
+ */
+public class WorkloadExecutionSession(
+    private val coordinator: WorkloadExecutionCoordinator,
+    bindings: Collection<WorkloadExecutionBinding>,
+) {
+    private val graph = WorkloadExecutionGraph(bindings.map { it.descriptor })
+    private val bindingsById: Map<String, WorkloadExecutionBinding>
+    private val active = LinkedHashMap<String, WorkloadTask<*>>()
+    private var closed = false
+
+    init {
+        val map = LinkedHashMap<String, WorkloadExecutionBinding>()
+        bindings.forEach { binding ->
+            require(map.putIfAbsent(binding.descriptor.id, binding) == null) {
+                "duplicate workload binding: ${binding.descriptor.id}"
+            }
+        }
+        bindingsById = java.util.Collections.unmodifiableMap(map)
+    }
+
+    /** Drains owner-thread completions, reconciles outcomes, then submits ready work. */
+    @Synchronized
+    public fun pump(maximumCompletions: Int = Int.MAX_VALUE, maximumSubmissions: Int = Int.MAX_VALUE): Int {
+        check(!closed) { "workload execution session is closed" }
+        require(maximumSubmissions >= 0) { "maximumSubmissions must not be negative" }
+        val drained = coordinator.drainCompletions(maximumCompletions)
+        reconcileCompleted()
+        var submitted = 0
+        for (id in graph.readyWorkloads()) {
+            if (submitted >= maximumSubmissions) break
+            when (val result = bindingsById.getValue(id).submit(coordinator)) {
+                is WorkloadSubmission.Accepted<*> -> {
+                    graph.start(id)
+                    active[id] = result.task
+                    submitted++
+                }
+                is WorkloadSubmission.Ineligible -> {
+                    graph.start(id)
+                    graph.fail(id)
+                }
+                WorkloadSubmission.SATURATED -> break
+                WorkloadSubmission.CLOSED -> graph.cancel(id)
+            }
+        }
+        return drained + submitted
+    }
+
+    /** Requests cancellation of one active or not-yet-started workload. */
+    @Synchronized
+    public fun cancel(id: String): Boolean {
+        check(!closed) { "workload execution session is closed" }
+        val state = graph.snapshot()[id] ?: throw IllegalArgumentException("unknown workload ID: $id")
+        if (state !in setOf(
+                WorkloadExecutionGraph.State.BLOCKED,
+                WorkloadExecutionGraph.State.READY,
+                WorkloadExecutionGraph.State.RUNNING,
+            )
+        ) return false
+        active[id]?.requestCancellation()
+        graph.cancel(id)
+        return true
+    }
+
+    /** Stops new submissions and requests cancellation of already-running work. */
+    @Synchronized
+    public fun close() {
+        if (closed) return
+        closed = true
+        graph.cancelPending()
+        active.values.forEach { it.requestCancellation() }
+    }
+
+    @Synchronized
+    public fun snapshot(): Map<String, WorkloadExecutionGraph.State> = graph.snapshot()
+
+    @Synchronized
+    public fun isComplete(): Boolean = graph.isComplete()
+
+    private fun reconcileCompleted() {
+        val iterator = active.iterator()
+        while (iterator.hasNext()) {
+            val (id, task) = iterator.next()
+            when (task.state) {
+                WorkloadTaskState.PUBLISHED -> {
+                    graph.succeed(id)
+                    iterator.remove()
+                }
+                WorkloadTaskState.STALE -> {
+                    graph.markStale(id)
+                    iterator.remove()
+                }
+                WorkloadTaskState.FAILED -> {
+                    graph.fail(id)
+                    iterator.remove()
+                }
+                WorkloadTaskState.CANCELLED -> {
+                    graph.cancel(id)
+                    iterator.remove()
+                }
+                WorkloadTaskState.QUEUED,
+                WorkloadTaskState.RUNNING,
+                WorkloadTaskState.COMPLETED -> Unit
+            }
+        }
+    }
+}
