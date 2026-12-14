@@ -3,9 +3,11 @@ package dev.chunkover.topology.loader
 /**
  * Deterministic, bounded controller for cooperative owner-thread workload budgets.
  *
- * Tick duration is sampled before Topology completion callbacks run, so the
- * observation represents elapsed Minecraft tick time up to END_SERVER_TICK,
- * excluding Topology's completion drain and later END_SERVER_TICK listeners.
+ * The controller combines the elapsed Minecraft tick duration measured before
+ * the current completion drain with the previous drain's measured duration.
+ * This estimates the combined owner-thread cost without feeding the current
+ * drain into its own budget decision. Later END_SERVER_TICK listeners remain
+ * outside this measurement window.
  */
 public class AdaptiveWorkloadTickBudgetController(
     private val config: Config = Config(),
@@ -15,6 +17,8 @@ public class AdaptiveWorkloadTickBudgetController(
 
     public data class Diagnostics(
         public val lastTickDurationNanos: Long?,
+        public val lastTopologyDrainDurationNanos: Long?,
+        public val lastEffectiveTickDurationNanos: Long?,
         public val smoothedTickDurationNanos: Long?,
         public val pressureRatio: Double?,
         public val pressure: Pressure,
@@ -54,6 +58,8 @@ public class AdaptiveWorkloadTickBudgetController(
     }
 
     private var lastTickDurationNanos: Long? = null
+    private var lastTopologyDrainDurationNanos: Long? = null
+    private var lastEffectiveTickDurationNanos: Long? = null
     private var smoothedTickDurationNanos: Double? = null
     private var pressure = Pressure.UNKNOWN
     private var lastAdjustment = Adjustment.NONE
@@ -62,15 +68,30 @@ public class AdaptiveWorkloadTickBudgetController(
     private var decreases = 0L
     private var budgetNanos: Long = config.initialBudgetNanos
 
-    public fun observeTickDuration(tickDurationNanos: Long): WorkloadTickBudget {
+    public fun observeTickDuration(tickDurationNanos: Long): WorkloadTickBudget =
+        observeTickDuration(tickDurationNanos, 0L)
+
+    /**
+     * Observes pre-drain Minecraft tick time plus the previous Topology drain.
+     * The previous drain is used because the current drain has not happened yet
+     * when the budget for that drain must be selected.
+     */
+    public fun observeTickDuration(
+        tickDurationNanos: Long,
+        topologyDrainDurationNanos: Long,
+    ): WorkloadTickBudget {
         require(tickDurationNanos >= 0L) { "tickDurationNanos must not be negative" }
+        require(topologyDrainDurationNanos >= 0L) { "topologyDrainDurationNanos must not be negative" }
+        val effectiveDuration = addSaturated(tickDurationNanos, topologyDrainDurationNanos)
         lastTickDurationNanos = tickDurationNanos
+        lastTopologyDrainDurationNanos = topologyDrainDurationNanos
+        lastEffectiveTickDurationNanos = effectiveDuration
         observations = incrementSaturated(observations)
         val previous = smoothedTickDurationNanos
         smoothedTickDurationNanos = if (previous == null) {
-            tickDurationNanos.toDouble()
+            effectiveDuration.toDouble()
         } else {
-            previous + config.smoothingFactor * (tickDurationNanos.toDouble() - previous)
+            previous + config.smoothingFactor * (effectiveDuration.toDouble() - previous)
         }
 
         val ratio = smoothedTickDurationNanos!! / config.targetTickDurationNanos.toDouble()
@@ -116,6 +137,8 @@ public class AdaptiveWorkloadTickBudgetController(
         val smoothed = smoothedTickDurationNanos
         return Diagnostics(
             lastTickDurationNanos = lastTickDurationNanos,
+            lastTopologyDrainDurationNanos = lastTopologyDrainDurationNanos,
+            lastEffectiveTickDurationNanos = lastEffectiveTickDurationNanos,
             smoothedTickDurationNanos = smoothed?.toLong(),
             pressureRatio = smoothed?.div(config.targetTickDurationNanos.toDouble()),
             pressure = pressure,
@@ -129,4 +152,7 @@ public class AdaptiveWorkloadTickBudgetController(
 
     private fun incrementSaturated(value: Long): Long =
         if (value == Long.MAX_VALUE) Long.MAX_VALUE else value + 1L
+
+    private fun addSaturated(left: Long, right: Long): Long =
+        if (Long.MAX_VALUE - left < right) Long.MAX_VALUE else left + right
 }
