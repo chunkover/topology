@@ -191,7 +191,7 @@ mod tests {
         assert_eq!(first, second);
         assert_eq!(first[0].columns[0].non_air_blocks, 1);
         assert_eq!(first[1].columns[1].non_air_blocks, 1);
-        assert_eq!(first[2].columns[1].non_air_blocks, 1);
+        assert_eq!(first[2].columns[3].non_air_blocks, 1);
     }
 
     #[test]
