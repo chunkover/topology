@@ -5,10 +5,7 @@
 
 use rayon::prelude::*;
 
-use crate::{
-    ChunkColumnSummary, ChunkSnapshot, RegionLayout,
-    summarize_chunk_columns,
-};
+use crate::{ChunkColumnSummary, ChunkSnapshot, RegionLayout, summarize_chunk_columns};
 
 /// Maximum number of chunks admitted to one region snapshot.
 pub const MAX_REGION_SNAPSHOT_CHUNKS: usize = 256;
@@ -110,7 +107,7 @@ impl RegionSnapshot {
             }
         }
 
-        Ok(Self { region_x, region_z, layout, chunks })
+        Ok(Self {\n            region_x,\n            region_z,\n            layout,\n            chunks,\n        })
     }
 
     #[must_use]
@@ -185,7 +182,7 @@ mod tests {
         let first = summarize_region(&region);
         let second = summarize_region(&region);
         assert_eq!(
-            first.iter().map(|item| (item.chunk_x, item.chunk_z)).collect::<Vec<_>>(),
+            first\n                .iter()\n                .map(|item| (item.chunk_x, item.chunk_z))\n                .collect::<Vec<_>>(),
             vec![(-2, 0), (-1, 0), (-1, 1)]
         );
         assert_eq!(first, second);
@@ -203,7 +200,7 @@ mod tests {
         ));
         assert!(matches!(
             RegionSnapshot::new(
-                0, 0, layout,
+                0,\n                0,\n                layout,
                 vec![chunk(0, 0, vec![0; 8]), chunk(0, 0, vec![1; 8])]
             ),
             Err(RegionSnapshotError::DuplicateChunk { .. })
@@ -214,9 +211,7 @@ mod tests {
     fn negative_coordinates_use_euclidean_region_membership() {
         let layout = RegionLayout::new(8, 8).unwrap();
         let region = RegionSnapshot::new(
-            -1, -1, layout,
-            vec![chunk(-8, -8, vec![0; 8]), chunk(-1, -1, vec![0; 8])]
-        ).unwrap();
+            -1,\n            -1,\n            layout,\n            vec![chunk(-8, -8, vec![0; 8]), chunk(-1, -1, vec![0; 8])],\n        )\n        .unwrap();
         assert_eq!(region.chunks().len(), 2);
         assert!(matches!(
             RegionSnapshot::new(-1, -1, layout, vec![chunk(0, -1, vec![0; 8])]),
@@ -228,11 +223,7 @@ mod tests {
     fn enforces_aggregate_cell_budget() {
         let layout = RegionLayout::new(16, 16).unwrap();
         let one = ChunkSnapshot::new(16, 16, 0, 256, vec![0; 16 * 16 * 256]).unwrap();
-        let chunks = (0..2).map(|index| RegionChunkSnapshot {
-            chunk_x: index,
-            chunk_z: 0,
-            snapshot: one.clone(),
-        }).collect();
+        let chunks = (0..2)\n            .map(|index| RegionChunkSnapshot {\n                chunk_x: index,\n                chunk_z: 0,\n                snapshot: one.clone(),\n            })\n            .collect();
         assert!(matches!(
             RegionSnapshot::new(0, 0, layout, chunks),
             Err(RegionSnapshotError::TooManyCells)
