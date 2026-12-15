@@ -3,7 +3,8 @@
   "package": "dev.chunkover.topology.fabric.mixin",
   "plugin": "dev.chunkover.topology.fabric.TopologyMixinConfigPlugin",
   "mixins": [
-    "BlockEntityDirtyMarkMixin"
+    "BlockEntityDirtyMarkMixin",
+    "LevelChunkMutationTargetMixin"
   ],
   "injectors": {
     "defaultRequire": 1
