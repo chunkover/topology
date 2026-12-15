@@ -1,6 +1,6 @@
 # Region snapshot compute contract
 
-**Status:** Native bounded region snapshot aggregation and deterministic parallel chunk summaries are implemented. Fabric does not yet capture or submit region snapshots, and no gameplay workload uses this API.
+**Status:** Native bounded region snapshot aggregation, deterministic parallel chunk summaries, incremental Fabric capture, scheduler-backed FFM transfer, and owner-thread result validation are implemented. The opt-in `/topology analyze-region` diagnostic exercises this path; it is not automatic gameplay optimization.
 
 ## Purpose
 
@@ -23,24 +23,21 @@ A region is the first useful aggregation boundary above one chunk. The native AP
 
 The current operation is deliberately independent per chunk. It does not infer neighbor availability, read live world state, exchange mutable chunk ownership, or perform cross-boundary simulation. Future region algorithms must declare neighbor dependencies explicitly and define their missing-neighbor policy before implementation.
 
-## Fabric capture and revalidation adapter
+## Fabric capture, scheduling, and publication
 
-`FabricRegionSnapshotAdapter` now creates an incremental `FabricRegionCaptureSession` from chunk coordinates, region coordinates, and a region width. The caller supplies a non-loading lookup for already-loaded `LevelChunk` instances and a generation lookup on each pump. The session verifies level identity, region membership, unique coordinates, and an active positive lifecycle generation. It sorts by Z then X and copies each chunk through the existing primitive block-state adapter. The session retains only coordinates and detached arrays, never live chunk references.
+`FabricRegionSnapshotAdapter` creates an incremental `FabricRegionCaptureSession` from the already-tracked loaded chunk coordinates in one 8×8 region. It never requests or loads chunks. Each pump re-fetches at most the configured number of chunks using a non-loading lookup, checks the level and lifecycle generation, and copies primitive block-state IDs. The session retains only coordinates and detached arrays, never live `LevelChunk` references.
 
-The JVM capture is bounded to 256 chunks and 4,194,304 aggregate block-state cells. It records the world's `minY` and height. `pump` accepts both a maximum chunk count and a wall-clock allowance; it checks the time allowance between chunks, because one full chunk copy is not preemptible. The intended integration is a small per-tick chunk allowance. Its revision check must be invoked on the owner thread and re-fetches each contributing chunk using a non-loading lookup. It returns false if any chunk is unavailable, belongs to another level, has a different generation, or has different block-state IDs. This makes validation all-or-nothing across the captured region.
+The capture is bounded to 64 chunks for the current 8×8 Fabric region layout and to 4,194,304 aggregate block-state cells. It records the world's `minY` and height. The END_SERVER_TICK integration admits at most one chunk copy per tick for region capture, sharing the existing adaptive budget with other workload sessions. The wall-clock allowance is checked between chunks; one chunk copy itself is not preemptible.
 
-A GameTest exercises two loaded chunks, one-chunk-per-pump admission, deterministic ordering, successful unchanged validation, and invalidation when one contributing chunk changes.
+After capture, the typed workload computer flattens the detached snapshots and calls Java 25 FFM. ABI v5 exposes `topology_region_summarize_scheduled`, which validates the region coordinates and bounds, verifies every chunk is registered as loaded in the native dimension, links cancellation to all contributing chunk lifecycles, and runs `summarize_region` on the native scheduler. Input and output memory is owned by a confined per-call Arena and no pointer is retained.
+
+The result is not published immediately on completion. `FabricRegionValidationSession` validates one contributing chunk per owner-thread completion pass using `OwnerThreadCommitProtocol`, comparing both its load generation and exact block-state IDs. The workload coordinator supports deferred validation: a pending result is requeued for a later drain pass without releasing its admission permit, and it is never retried repeatedly within the same drain. Only after every chunk passes does the result reach the publish callback. A changed, unloaded, or replaced contributor makes the entire result stale.
+
+The opt-in `/topology analyze-region` command summarizes the currently tracked loaded chunks in the player's 8×8 region. It does not load missing chunks, scan every region on every tick, or mutate the world. GameTests cover incremental capture and stale invalidation; native ABI and Kotlin FFM tests cover multi-chunk summaries and missing native chunk rejection.
 
 ## Remaining safety boundary
 
-The adapter is a capture/validation primitive only. Its incremental pump is not yet connected to the server tick budget, a region workload, FFM transfer, or publication path. A future integration must:
-1. Select only already-loaded chunks on the server owner thread.
-2. Respect a per-tick capture budget; the aggregate cell cap is a hard memory bound, not a tick-time guarantee.
-3. Dispatch only detached immutable data.
-4. Revalidate every contributing chunk before publishing any result.
-5. Discard the entire aggregate result if any required source chunk is stale, unloaded, replaced, or changed.
-
-A region result cannot be partially published based on only the chunks that remain current. The current adapter deliberately leaves scheduling and native transfer to the next integration stage.
+This remains a read-only diagnostic workload. The region kernel computes independent chunk column summaries; it does not perform cross-chunk simulation, neighbor exchange, block entities, entities, lighting, fluids, or world mutations. The revision contract covers exact block-state IDs plus chunk load generations only.
 
 ## Non-goals and limitations
 
