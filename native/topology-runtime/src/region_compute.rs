@@ -18,6 +18,7 @@ pub enum RegionSnapshotError {
     Empty,
     TooManyChunks,
     TooManyCells,
+    InconsistentChunkShape,
     OutsideRegion { chunk_x: i32, chunk_z: i32 },
     DuplicateChunk { chunk_x: i32, chunk_z: i32 },
 }
@@ -34,6 +35,7 @@ impl std::fmt::Display for RegionSnapshotError {
                 formatter,
                 "region snapshot exceeds {MAX_REGION_SNAPSHOT_CELLS} block-state cells"
             ),
+            Self::InconsistentChunkShape => formatter.write_str(\n                "all chunks in a region snapshot must have identical dimensions and Y range",\n            ),
             Self::OutsideRegion { chunk_x, chunk_z } => write!(
                 formatter,
                 "chunk ({chunk_x}, {chunk_z}) does not belong to the requested region"
@@ -79,8 +81,23 @@ impl RegionSnapshot {
             return Err(RegionSnapshotError::TooManyChunks);
         }
 
+        let first_shape = (
+            chunks[0].snapshot.width(),
+            chunks[0].snapshot.depth(),
+            chunks[0].snapshot.min_y(),
+            chunks[0].snapshot.height(),
+        );
         let mut total_cells = 0_usize;
         for chunk in &chunks {
+            let shape = (
+                chunk.snapshot.width(),
+                chunk.snapshot.depth(),
+                chunk.snapshot.min_y(),
+                chunk.snapshot.height(),
+            );
+            if shape != first_shape {
+                return Err(RegionSnapshotError::InconsistentChunkShape);
+            }
             if layout.region_coordinates(chunk.chunk_x, chunk.chunk_z) != (region_x, region_z) {
                 return Err(RegionSnapshotError::OutsideRegion {
                     chunk_x: chunk.chunk_x,
@@ -204,6 +221,20 @@ mod tests {
                 vec![chunk(0, 0, vec![0; 8]), chunk(0, 0, vec![1; 8])]
             ),
             Err(RegionSnapshotError::DuplicateChunk { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_inconsistent_chunk_dimensions_and_vertical_ranges() {
+        let layout = RegionLayout::new(2, 2).unwrap();
+        let mismatched = RegionChunkSnapshot {
+            chunk_x: 1,
+            chunk_z: 0,
+            snapshot: ChunkSnapshot::new(2, 2, -3, 2, vec![0; 8]).unwrap(),
+        };
+        assert!(matches!(
+            RegionSnapshot::new(0, 0, layout, vec![chunk(0, 0, vec![0; 8]), mismatched]),
+            Err(RegionSnapshotError::InconsistentChunkShape)
         ));
     }
 
