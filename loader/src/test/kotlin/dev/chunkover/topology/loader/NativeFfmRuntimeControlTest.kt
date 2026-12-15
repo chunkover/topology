@@ -71,6 +71,33 @@ class NativeFfmRuntimeControlTest {
                     minY = -4,
                 ),
             )
+            native.chunkLoaded(first, "world-a", "minecraft:overworld", 4, 5)
+            native.chunkLoaded(first, "world-a", "minecraft:overworld", 5, 5)
+            assertEquals(
+                listOf(
+                    NativeRegionColumnSummary(4, 5, 0, 0, -2, 2),
+                    NativeRegionColumnSummary(4, 5, 1, 0, -3, 1),
+                    NativeRegionColumnSummary(5, 5, 0, 0, -1, 1),
+                    NativeRegionColumnSummary(5, 5, 1, 0, null, 0),
+                ),
+                native.summarizeRegionScheduled(
+                    worldId = "world-a",
+                    dimensionId = "minecraft:overworld",
+                    regionX = 0,
+                    regionZ = 0,
+                    chunkCoordinates = intArrayOf(5, 5, 4, 5),
+                    blockStateIds = intArrayOf(
+                        0, 0, 0, 0, 4, 0,
+                        1, 0, 0, 2, 3, 0,
+                    ),
+                    width = 2,
+                    depth = 1,
+                    height = 3,
+                    minY = -4,
+                ),
+            )
+            native.chunkUnloaded(first, "world-a", "minecraft:overworld", 5, 5)
+            native.chunkUnloaded(first, "world-a", "minecraft:overworld", 4, 5)
             native.chunkUnloaded(first, "world-a", "minecraft:overworld", -12, 34)
             assertFailsWith<NativeRuntimeStatusException> {
                 native.summarizeChunkScheduled(
