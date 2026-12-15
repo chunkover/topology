@@ -474,7 +474,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
                 ?.joinToString(prefix = "Execution states: ", separator = "; ") { (id, state) ->
                     "$id=$state"
                 } ?: "No MOD execution bindings"
-            return "$metadata. $execution. Pending chunk-summary sessions=${chunkSummarySessions.size}"
+            return "$metadata. $execution. Pending chunk-summary sessions=${chunkSummarySessions.size}; " +
+                "region captures=${regionCaptureSessions.size}; region summary sessions=${regionSummarySessions.size}"
         }
 
         fun submitChunkSummary(
