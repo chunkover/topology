@@ -124,15 +124,15 @@ private object BlockStateMutationHintTransformation : TopologyClassTransformatio
             "Lnet/minecraft/world/level/chunk/LevelChunk;"
         }
         val callbackDescriptor = "($chunkDescriptor)V"
-        for (returnInstruction in returns) {
-            val alreadyInjected = method.instructions.toArray().any { instruction ->
-                instruction is MethodInsnNode &&
-                    instruction.owner == "dev/chunkover/topology/fabric/TopologyBlockStateHooks" &&
-                    instruction.name == "onSetBlockState" &&
-                    instruction.desc == callbackDescriptor
-            }
-            if (alreadyInjected) continue
+        val alreadyInjected = method.instructions.toArray().any { instruction ->
+            instruction is MethodInsnNode &&
+                instruction.owner == "dev/chunkover/topology/fabric/TopologyBlockStateHooks" &&
+                instruction.name == "onSetBlockState" &&
+                instruction.desc == callbackDescriptor
+        }
+        if (alreadyInjected) return false
 
+        for (returnInstruction in returns) {
             val callback = InsnList().apply {
                 add(VarInsnNode(Opcodes.ALOAD, 0))
                 add(
