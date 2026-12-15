@@ -70,6 +70,10 @@ The Fabric adapter provides the opt-in server command `/topology analyze-chunk`.
 
 The command is deliberately manual: it does not scan chunks on load or add work to every server tick. It reports the computed non-air count and highest non-air Y. It is a correctness/integration milestone, not evidence of a performance improvement.
 
+## Native column-kernel memory access
+
+The native summary kernel processes the Y-major snapshot as contiguous X/Z planes grouped into vertical batches of 16 layers. Rayon assigns independent batches to workers; each worker scans sequential state IDs and builds a private per-column partial summary. Partials are merged in deterministic batch order, summing non-air counts and retaining the highest world-space Y for each column. This avoids the former per-column traversal that jumped by an entire plane for each successive Y value, improving spatial locality while preserving the ABI and output ordering. The partial workspace is bounded by the number of vertical batches multiplied by the number of columns. This is an implementation-level locality improvement; no speedup claim is made until measured on representative workloads.
+
 ## Lifecycle and stale results
 
 The native runtime resolves the currently loaded chunk context and captures its epoch when the task graph is admitted. The chunk's cancellation token is linked to dimension/world lifecycle cancellation. Unload advances the epoch and cancels the token; the task publishes its result only through `TaskContext::commit_if_current`. A missing chunk or stale/cancelled computation returns an ABI status instead of a successful result.
