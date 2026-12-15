@@ -19,6 +19,7 @@ import dev.chunkover.topology.loader.WorkloadCapture
 import dev.chunkover.topology.loader.WorkloadRegistry
 import dev.chunkover.topology.loader.WorkloadExecutionBinding
 import dev.chunkover.topology.loader.WorkloadExecutionSession
+import dev.chunkover.topology.loader.WorkloadValidationResult
 import dev.chunkover.topology.loader.CompositeChunkRevision
 import dev.chunkover.topology.loader.NativeFfmRuntimeControl
 import dev.chunkover.topology.loader.OwnerThreadCommitProtocol
@@ -626,33 +627,29 @@ public class TopologyFabricEntrypoint : ModInitializer {
                     )
                 },
             )
-            val binding = WorkloadExecutionBinding.create(
+            val validationSession = FabricRegionValidationSession(capture)
+            val binding = WorkloadExecutionBinding.createWithDeferredValidation(
                 definition = definition,
                 context = Unit,
-                isCurrent = { workloadCapture ->
-                    val result = commitProtocol.commitIfCurrent(
-                        revision = workloadCapture.revision,
-                        currentGeneration = { chunkGeneration(pending.dimension, first.chunkX, first.chunkZ) },
-                        currentBlockStateIds = {
-                            val current = pending.level.getChunkSource()
-                                .getChunkNow(first.chunkX, first.chunkZ)
-                            if (current == null) IntArray(0)
-                            else FabricChunkSnapshotAdapter.capture(pending.level, current)
-                        },
-                        additionalRevisionIsCurrent = {
-                            FabricRegionSnapshotAdapter.matches(
-                                pending.level,
-                                workloadCapture.value,
-                                currentChunk = { x, z ->
-                                    pending.level.getChunkSource().getChunkNow(x, z)
-                                },
-                                generationFor = { x, z ->
-                                    chunkGeneration(pending.dimension, x, z)
-                                },
-                            )
-                        },
-                    ) { Unit }
-                    result == OwnerThreadCommitResult.COMMITTED
+                validate = { workloadCapture ->
+                    validationSession.validateNext { source ->
+                        val chunkRevision = CompositeChunkRevision.of(
+                            ChunkSnapshotRevision(source.generation, source.blockStateIds),
+                        )
+                        val result = commitProtocol.commitIfCurrent(
+                            revision = chunkRevision,
+                            currentGeneration = {
+                                chunkGeneration(pending.dimension, source.chunkX, source.chunkZ)
+                            },
+                            currentBlockStateIds = {
+                                val current = pending.level.getChunkSource()
+                                    .getChunkNow(source.chunkX, source.chunkZ)
+                                if (current == null) IntArray(0)
+                                else FabricChunkSnapshotAdapter.capture(pending.level, current)
+                            },
+                        ) { Unit }
+                        result == OwnerThreadCommitResult.COMMITTED
+                    }
                 },
                 publish = pending.publish,
                 onFailure = pending.onFailure,
