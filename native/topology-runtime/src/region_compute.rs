@@ -230,7 +230,7 @@ mod tests {
                 0,
                 0,
                 layout,
-                vec![chunk(0, 0, vec![0; 8]), chunk(0, 0, vec![1; 8])]
+                vec![chunk(0, 0, vec![0; 8]), chunk(0, 0, vec![1; 8])],
             ),
             Err(RegionSnapshotError::DuplicateChunk { .. })
         ));
