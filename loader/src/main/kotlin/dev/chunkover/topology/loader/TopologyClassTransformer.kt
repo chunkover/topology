@@ -118,6 +118,35 @@ public class TopologyClassTransformer {
         return TopologyTransformationResult(originalName, writer.toByteArray(), applied)
     }
 
+    /**
+     * Applies registered transformations directly to a Mixin-owned class node.
+     *
+     * The caller retains ownership of serialization and frame computation.
+     * This is intended for loader hooks that already expose an ASM ClassNode.
+     */
+    public fun transform(classNode: ClassNode): List<String> {
+        val originalName = requireNotNull(classNode.name) { "class node has no internal name" }
+        val matching = transformations
+            .filter { it.matches(originalName) }
+            .sortedWith(compareByDescending<TopologyClassTransformation> { it.priority }.thenBy { it.id })
+        val applied = ArrayList<String>(matching.size)
+        matching.forEach { transformation ->
+            val changed = try {
+                transformation.transform(classNode)
+            } catch (failure: Throwable) {
+                throw IllegalStateException(
+                    "Topology transformation '${transformation.id}' failed for $originalName",
+                    failure,
+                )
+            }
+            check(classNode.name == originalName) {
+                "Topology transformation '${transformation.id}' changed class identity from $originalName to ${classNode.name}"
+            }
+            if (changed) applied += transformation.id
+        }
+        return java.util.Collections.unmodifiableList(applied)
+    }
+
     private fun unregister(transformation: TopologyClassTransformation) {
         transformations.remove(transformation)
     }
