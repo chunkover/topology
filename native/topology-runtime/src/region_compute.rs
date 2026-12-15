@@ -254,9 +254,15 @@ mod tests {
 
     #[test]
     fn enforces_aggregate_cell_budget() {
-        let layout = RegionLayout::new(16, 16).unwrap();
-        let one = ChunkSnapshot::new(16, 16, 0, 256, vec![0; 16 * 16 * 256]).unwrap();
-        let chunks = (0..2)\n            .map(|index| RegionChunkSnapshot {\n                chunk_x: index,\n                chunk_z: 0,\n                snapshot: one.clone(),\n            })\n            .collect();
+        let layout = RegionLayout::new(64, 64).unwrap();
+        let one = ChunkSnapshot::new(16, 16, 0, 512, vec![0; MAX_SNAPSHOT_CELLS]).unwrap();
+        let chunks = (0..33)
+            .map(|index| RegionChunkSnapshot {
+                chunk_x: index,
+                chunk_z: 0,
+                snapshot: one.clone(),
+            })
+            .collect();
         assert!(matches!(
             RegionSnapshot::new(0, 0, layout, chunks),
             Err(RegionSnapshotError::TooManyCells)
