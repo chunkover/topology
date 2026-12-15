@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::{
-    ChunkContext, DimensionContext, LifecycleError, Scheduler, SchedulerError, WorldContext,
+    CancellationToken, ChunkContext, DimensionContext, EpochDomain, LifecycleError, Scheduler, SchedulerError, WorldContext,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -215,6 +215,57 @@ impl RuntimeHost {
             .dimensions
             .insert(handle, DimensionEntry { world, context });
         Ok(handle)
+    }
+
+    /// Runs an operation with all requested loaded chunk contexts retained.
+    ///
+    /// The combined cancellation token observes dimension and every contributing
+    /// chunk lifecycle. The dimension epoch invalidates work on dimension unload;
+    /// individual chunk unloads are covered by their linked cancellation sources.
+    pub fn with_chunks_and_scheduler<T>(
+        &self,
+        runtime: RuntimeHandle,
+        dimension: u64,
+        coordinates: &[(i32, i32)],
+        operation: impl FnOnce(
+            &Scheduler,
+            &[Arc<ChunkContext>],
+            CancellationToken,
+            EpochDomain,
+        ) -> T,
+    ) -> Result<T, RuntimeHostError> {
+        if coordinates.is_empty() {
+            return Err(RuntimeHostError::UnknownChunk { x: 0, z: 0 });
+        }
+        let entry = self.entry(runtime)?;
+        let (chunks, mut cancellation, epoch) = {
+            let state = entry
+                .lifecycle
+                .lock()
+                .map_err(|_| RuntimeHostError::Poisoned)?;
+            Self::ensure_open(&state)?;
+            let dimension_entry = state
+                .dimensions
+                .get(&dimension)
+                .ok_or(RuntimeHostError::UnknownDimension(dimension))?;
+            let dimension_context = &dimension_entry.context;
+            let mut chunks = Vec::with_capacity(coordinates.len());
+            for &(x, z) in coordinates {
+                let chunk = dimension_context
+                    .get_chunk(x, z)?
+                    .ok_or(RuntimeHostError::UnknownChunk { x, z })?;
+                chunks.push(chunk);
+            }
+            (
+                chunks,
+                dimension_context.cancellation_token(),
+                dimension_context.epoch_domain(),
+            )
+        };
+        for chunk in &chunks {
+            cancellation = CancellationToken::linked(&cancellation, &chunk.cancellation_token());
+        }
+        Ok(operation(&entry.scheduler, &chunks, cancellation, epoch))
     }
 
     /// Runs an operation with the active scheduler and a retained loaded-chunk context.
