@@ -70,4 +70,41 @@ class WorkloadCostRiskPolicyTest {
         assertFailsWith<IllegalArgumentException> { WorkloadCostRiskPolicy(maximumPremiumBasisPoints = 10_001L) }
         assertFailsWith<IllegalArgumentException> { WorkloadCostRiskPolicy(confidenceSampleLimit = 0L) }
     }
+    @Test
+    fun tailRiskIsIgnoredUntilEnoughSamplesAndWhenTickPressureIsLowOrUnknown() {
+        val policy = WorkloadCostRiskPolicy(minimumTailSamples = 4)
+        val insufficient = WorkloadDurationTailEstimate(3L, 3, 5_000L, 8_000L)
+        val sufficient = WorkloadDurationTailEstimate(4L, 4, 5_000L, 8_000L)
+
+        assertEquals(0L, policy.evaluate(1_000L, null, insufficient,
+            AdaptiveWorkloadTickBudgetController.Pressure.HIGH).tailRiskPremiumNanos)
+        assertEquals(0L, policy.evaluate(1_000L, null, sufficient,
+            AdaptiveWorkloadTickBudgetController.Pressure.LOW).tailRiskPremiumNanos)
+        assertEquals(0L, policy.evaluate(1_000L, null, sufficient,
+            AdaptiveWorkloadTickBudgetController.Pressure.UNKNOWN).tailRiskPremiumNanos)
+    }
+
+    @Test
+    fun tailRiskPremiumScalesWithTickPressureAndSharesTheOverallCap() {
+        val policy = WorkloadCostRiskPolicy()
+        val tail = WorkloadDurationTailEstimate(8L, 8, 1_500L, 2_000L)
+
+        val normal = policy.evaluate(1_000L, null, tail,
+            AdaptiveWorkloadTickBudgetController.Pressure.NORMAL)
+        assertEquals(125L, normal.tailRiskPremiumNanos)
+        assertEquals(1_125L, normal.riskAdjustedComputeCostNanos)
+
+        val high = policy.evaluate(1_000L, null, tail,
+            AdaptiveWorkloadTickBudgetController.Pressure.HIGH)
+        assertEquals(250L, high.tailRiskPremiumNanos)
+        assertEquals(1_250L, high.riskAdjustedComputeCostNanos)
+
+        val accuracy = WorkloadPredictionAccuracyEstimate(4L, 2_000L, 3_000L, 2_000L, 1_000L)
+        val combined = policy.evaluate(1_000L, accuracy, tail,
+            AdaptiveWorkloadTickBudgetController.Pressure.HIGH)
+        assertEquals(250L, combined.uncertaintyPremiumNanos)
+        assertEquals(250L, combined.tailRiskPremiumNanos)
+        assertEquals(1_250L, combined.riskAdjustedComputeCostNanos)
+    }
+
 }
