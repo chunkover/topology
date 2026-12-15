@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn enforces_aggregate_cell_budget() {
         let layout = RegionLayout::new(64, 64).unwrap();
-        let one = ChunkSnapshot::new(16, 16, 0, 512, vec![0; MAX_SNAPSHOT_CELLS]).unwrap();
+        let one = ChunkSnapshot::new(16, 16, 0, 512, vec![0; crate::MAX_SNAPSHOT_CELLS]).unwrap();
         let chunks = (0..33)
             .map(|index| RegionChunkSnapshot {
                 chunk_x: index,
