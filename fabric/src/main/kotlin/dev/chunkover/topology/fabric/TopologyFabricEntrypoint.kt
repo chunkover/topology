@@ -280,7 +280,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
             val executionBindings = TopologyWorkloadExecutionEvents.createBindings(server, state.workloadRegistry) { failure ->
                 LOGGER.log(Level.WARNING, "A MOD executable workload factory failed", failure)
             }
-            state.installExecutionBindings(executionBindings)
+            runCatching { state.installExecutionBindings(executionBindings) }
+                .onFailure { LOGGER.log(Level.WARNING, "Unable to create the server workload execution session", it) }
             synchronized(states) {
                 states[server]?.let {
                     lifecycle.close()
