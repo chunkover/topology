@@ -53,13 +53,15 @@ public class WorkloadCostRiskPolicy(
             multiplyDivideSaturated(excess, pressureBasisPoints, 10_000L)
         }
         val cap = multiplyDivideSaturated(baseEstimatedComputeCostNanos, maximumPremiumBasisPoints, 10_000L)
-        val combined = addSaturated(accuracyPremium, tailPremium).coerceAtMost(cap)
+        val appliedAccuracyPremium = accuracyPremium.coerceAtMost(cap)
+        val appliedTailPremium = tailPremium.coerceAtMost(cap - appliedAccuracyPremium)
+        val combined = appliedAccuracyPremium + appliedTailPremium
         val adjusted = addSaturated(baseEstimatedComputeCostNanos, combined)
         return WorkloadCostRiskDecision(
             baseEstimatedComputeCostNanos = baseEstimatedComputeCostNanos,
             uncertaintyPremiumNanos = combined,
             riskAdjustedComputeCostNanos = adjusted,
-            tailRiskPremiumNanos = minOf(tailPremium, combined),
+            tailRiskPremiumNanos = appliedTailPremium,
         )
     }
 
