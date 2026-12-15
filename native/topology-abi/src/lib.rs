@@ -848,6 +848,79 @@ mod tests {
     }
 
     #[test]
+    fn scheduled_region_summary_requires_every_chunk_and_returns_stable_records() {
+        let runtime = topology_runtime_create(2) & HANDLE_MASK;
+        let world = topology_world_create(runtime) & HANDLE_MASK;
+        let dimension = topology_dimension_create(runtime, world) & HANDLE_MASK;
+        assert_eq!(topology_chunk_load(runtime, dimension, 0, 0), STATUS_OK);
+        assert_eq!(topology_chunk_load(runtime, dimension, 1, 0), STATUS_OK);
+
+        let coordinates = [1_i32, 0, 0, 0];
+        let input = [
+            0_u32, 0, 0, 0, 4, 0, // chunk (1, 0)
+            1, 0, 0, 2, 3, 0,     // chunk (0, 0)
+        ];
+        let mut output = [TopologyRegionColumnSummary {
+            chunk_x: 99,
+            chunk_z: 99,
+            x: 99,
+            z: 99,
+            top_y: 99,
+            has_top: 99,
+            non_air_blocks: 99,
+        }; 4];
+        assert_eq!(
+            topology_region_summarize_scheduled(
+                runtime,
+                dimension,
+                0,
+                0,
+                coordinates.as_ptr(),
+                2,
+                input.as_ptr(),
+                input.len() as u32,
+                2,
+                1,
+                3,
+                -4,
+                output.as_mut_ptr(),
+                output.len() as u32,
+            ),
+            STATUS_OK
+        );
+        assert_eq!((output[0].chunk_x, output[0].chunk_z), (0, 0));
+        assert_eq!((output[0].x, output[0].z, output[0].top_y, output[0].non_air_blocks), (0, 0, -2, 2));
+        assert_eq!((output[1].chunk_x, output[1].chunk_z), (0, 0));
+        assert_eq!((output[2].chunk_x, output[2].chunk_z), (1, 0));
+        assert_eq!((output[2].top_y, output[2].non_air_blocks), (-3, 1));
+
+        assert_eq!(topology_chunk_unload(runtime, dimension, 1, 0), STATUS_OK);
+        assert_eq!(
+            topology_region_summarize_scheduled(
+                runtime,
+                dimension,
+                0,
+                0,
+                coordinates.as_ptr(),
+                2,
+                input.as_ptr(),
+                input.len() as u32,
+                2,
+                1,
+                3,
+                -4,
+                output.as_mut_ptr(),
+                output.len() as u32,
+            ),
+            STATUS_UNKNOWN_HANDLE
+        );
+        assert_eq!(topology_chunk_unload(runtime, dimension, 0, 0), STATUS_OK);
+        assert_eq!(topology_dimension_destroy(runtime, world, dimension), STATUS_OK);
+        assert_eq!(topology_world_destroy(runtime, world), STATUS_OK);
+        assert_eq!(topology_runtime_destroy(runtime), STATUS_OK);
+    }
+
+    #[test]
     fn encodes_invalid_worker_count_without_a_handle() {
         let created = topology_runtime_create(0);
         assert_eq!((created >> 56) as i32, STATUS_INVALID_ARGUMENT);
