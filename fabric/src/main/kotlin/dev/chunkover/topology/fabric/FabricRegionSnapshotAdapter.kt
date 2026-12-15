@@ -46,6 +46,33 @@ internal data class FabricRegionCaptureProgress(
 )
 
 /**
+ * Incremental owner-thread revision validation. Each invocation validates one
+ * contributing chunk so large regions cannot monopolize a single completion
+ * callback or server tick.
+ */
+internal class FabricRegionValidationSession(
+    private val capture: FabricRegionCapture,
+) {
+    private var nextChunkIndex = 0
+
+    fun validateNext(validateChunk: (FabricRegionChunkCapture) -> Boolean): dev.chunkover.topology.loader.WorkloadValidationResult {
+        if (nextChunkIndex >= capture.chunks.size) {
+            return dev.chunkover.topology.loader.WorkloadValidationResult.CURRENT
+        }
+        val source = capture.chunks[nextChunkIndex]
+        if (!validateChunk(source)) {
+            return dev.chunkover.topology.loader.WorkloadValidationResult.STALE
+        }
+        nextChunkIndex++
+        return if (nextChunkIndex == capture.chunks.size) {
+            dev.chunkover.topology.loader.WorkloadValidationResult.CURRENT
+        } else {
+            dev.chunkover.topology.loader.WorkloadValidationResult.DEFERRED
+        }
+    }
+}
+
+/**
  * Incremental owner-thread capture. It retains coordinates and detached arrays,
  * never LevelChunk references. Call pump once per server tick with a small
  * chunk/time allowance; one individual chunk copy remains non-preemptible.
