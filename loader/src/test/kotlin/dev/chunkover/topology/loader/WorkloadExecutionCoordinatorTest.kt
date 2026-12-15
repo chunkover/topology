@@ -103,6 +103,49 @@ class WorkloadExecutionCoordinatorTest {
     }
 
     @Test
+    fun deferredValidationResumesOnlyOnTheNextOwnerDrain() {
+        val computed = CountDownLatch(1)
+        val published = mutableListOf<Int>()
+        var validationPasses = 0
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), 1, 1)
+        try {
+            val result = coordinator.submitWithDeferredValidation(
+                definition(WorkloadComputer {
+                    computed.countDown()
+                    it + 10
+                }),
+                context = 5,
+                validate = {
+                    validationPasses++
+                    if (validationPasses == 1) WorkloadValidationResult.DEFERRED
+                    else WorkloadValidationResult.CURRENT
+                },
+                publish = published::add,
+            )
+            val task = assertIs<WorkloadSubmission.Accepted<Int>>(result).task
+            assertTrue(computed.await(5, TimeUnit.SECONDS))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (task.state != WorkloadTaskState.COMPLETED && System.nanoTime() < deadline) {
+                Thread.yield()
+            }
+
+            assertEquals(1, coordinator.drainCompletions(maximum = 8))
+            assertEquals(1, validationPasses)
+            assertEquals(WorkloadTaskState.COMPLETED, task.state)
+            assertEquals(emptyList(), published)
+            assertEquals(1, coordinator.loadSnapshot().pendingCompletions)
+
+            assertEquals(1, coordinator.drainCompletions(maximum = 8))
+            assertEquals(2, validationPasses)
+            assertEquals(listOf(15), published)
+            assertEquals(WorkloadTaskState.PUBLISHED, task.state)
+            assertEquals(0, coordinator.loadSnapshot().inFlight)
+        } finally {
+            coordinator.close()
+        }
+    }
+
+    @Test
     fun computationFailuresAreDeliveredOnOwnerThread() {
         val owner = Thread.currentThread()
         val computed = CountDownLatch(1)
