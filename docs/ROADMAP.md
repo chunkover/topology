@@ -65,7 +65,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Route built-in `/topology analyze-chunk` requests through bounded one-binding execution sessions, defer snapshot capture until tick admission, and share the cooperative tick budget across MOD and diagnostic sessions.
 - [x] Rework the native block-state column summary to scan contiguous X/Z planes in parallel vertical batches, then deterministically merge per-batch summaries; add cross-batch correctness coverage.
 - [x] Add a bounded immutable native region snapshot, validating signed chunk membership, duplicate coordinates, consistent dimensions/Y ranges, deterministic ordering, and aggregate cell limits; compute independent chunk summaries concurrently.
-- [x] Add a Fabric owner-thread adapter that captures only caller-supplied already-loaded chunks, records per-chunk lifecycle generations, and atomically revalidates all contributing chunks without loading missing chunks. Native FFM scheduling and per-tick capture admission remain pending.
+- [x] Add an incremental Fabric region-capture session with per-pump chunk/time allowances; it retains only coordinates and detached arrays, re-fetches already-loaded chunks without loading, and atomically revalidates all contributors. Integration with the global server tick budget, native FFM scheduling, and publication remains pending.
 - [ ] Bind MOD-registered workload descriptors automatically to audited immutable snapshot providers, bounded native submission, cancellation propagation, and typed result publication.
 - [ ] Evaluate Rayon for isolated data-parallel kernels.
 
