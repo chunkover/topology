@@ -269,6 +269,31 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
         helper.succeed();
     }
 
+    @GameTest
+    public void levelChunkSetBlockStateMixinAdvancesObservedMutationEpoch(GameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos absolutePosition = helper.absolutePos(new BlockPos(6, 1, 6));
+        LevelChunk chunk = level.getChunkAt(absolutePosition);
+        String dimension = level.dimension().identifier().toString();
+        int chunkX = chunk.getPos().x();
+        int chunkZ = chunk.getPos().z();
+
+        Long before = TopologyFabricEntrypoint.observedBlockStateMutationEpoch(
+            level.getServer(), dimension, chunkX, chunkZ
+        );
+        helper.assertTrue(before != null,
+            "GameTest chunk must have an active block-state mutation epoch");
+
+        level.setBlockAndUpdate(absolutePosition, Blocks.STONE.defaultBlockState());
+
+        Long after = TopologyFabricEntrypoint.observedBlockStateMutationEpoch(
+            level.getServer(), dimension, chunkX, chunkZ
+        );
+        helper.assertTrue(after != null && !after.equals(before),
+            "LevelChunk#setBlockState must advance the observed mutation epoch through the ASM hook");
+        helper.succeed();
+    }
+
     private static long requireEpoch(
         GameTestHelper helper, String dimension, int chunkX, int chunkZ
     ) {
