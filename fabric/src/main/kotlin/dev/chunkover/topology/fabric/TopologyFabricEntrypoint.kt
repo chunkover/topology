@@ -80,6 +80,57 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         context.source.sendSuccess({ Component.literal(summary) }, false)
                         Command.SINGLE_SUCCESS
                     })
+                    .then(Commands.literal("analyze-region").executes { context ->
+                        val player = context.source.playerOrException
+                        val level = player.level() as ServerLevel
+                        val dimension = dimensionId(level)
+                        val chunkX = Math.floorDiv(player.blockPosition().x, 16)
+                        val chunkZ = Math.floorDiv(player.blockPosition().z, 16)
+                        val regionX = Math.floorDiv(chunkX, REGION_SIZE_CHUNKS)
+                        val regionZ = Math.floorDiv(chunkZ, REGION_SIZE_CHUNKS)
+                        val state = stateFor(context.source.server) ?: run {
+                            context.source.sendFailure(
+                                Component.literal("Topology native runtime is unavailable; configure -D$NATIVE_LIBRARY_PROPERTY=<absolute library path>"),
+                            )
+                            return@executes 0
+                        }
+                        val submission = state.submitRegionSummary(
+                            level = level,
+                            dimension = dimension,
+                            regionX = regionX,
+                            regionZ = regionZ,
+                            publish = { summaries ->
+                                val nonAirBlocks = summaries.sumOf { it.nonAirBlocks }
+                                val highestBlockY = summaries.mapNotNull { it.topNonAirY }.maxOrNull()
+                                context.source.sendSuccess(
+                                    { Component.literal("Topology processed region ($regionX, $regionZ): " +
+                                        summaries.map { it.chunkX to it.chunkZ }.distinct().size +
+                                        " chunks; " + nonAirBlocks + " non-air blocks; highest Y=" +
+                                        (highestBlockY?.toString() ?: "none")) },
+                                    false,
+                                )
+                            },
+                            onFailure = { failure ->
+                                LOGGER.log(Level.WARNING, "Topology region workload failed", failure)
+                                context.source.sendFailure(Component.literal("Topology region computation failed or became stale"))
+                            },
+                        )
+                        when (submission) {
+                            ChunkSummaryQueueResult.ACCEPTED -> context.source.sendSuccess(
+                                { Component.literal("Topology queued loaded chunks in region ($regionX, $regionZ) for incremental capture") },
+                                false,
+                            )
+                            ChunkSummaryQueueResult.SATURATED -> {
+                                context.source.sendFailure(Component.literal("Topology region capture queue is full or the region has no tracked loaded chunks"))
+                                return@executes 0
+                            }
+                            ChunkSummaryQueueResult.CLOSED -> {
+                                context.source.sendFailure(Component.literal("Topology workload runtime is shutting down"))
+                                return@executes 0
+                            }
+                        }
+                        Command.SINGLE_SUCCESS
+                    })
                     .then(Commands.literal("analyze-chunk").executes { context ->
                         val player = context.source.playerOrException
                         val level = player.level() as ServerLevel
@@ -325,6 +376,12 @@ public class TopologyFabricEntrypoint : ModInitializer {
             determinism = WorkloadDeterminism.BITWISE,
         )
         private val chunkSummaryRegistration = workloadRegistry.register(chunkSummaryDescriptor)
+        private val regionSummaryDescriptor = WorkloadDescriptor(
+            id = "topology.region-column-summary",
+            requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
+            determinism = WorkloadDeterminism.BITWISE,
+        )
+        private val regionSummaryRegistration = workloadRegistry.register(regionSummaryDescriptor)
         private val generations = ConcurrentHashMap<Triple<String, Int, Int>, Long>()
         private val generationSequence = AtomicLong()
         val commitProtocol = OwnerThreadCommitProtocol(Thread.currentThread())
@@ -342,6 +399,19 @@ public class TopologyFabricEntrypoint : ModInitializer {
 
         private var workloadSession: WorkloadExecutionSession? = null
         private val chunkSummarySessions = ArrayDeque<WorkloadExecutionSession>()
+        private data class PendingRegionCapture(
+            val level: ServerLevel,
+            val dimension: String,
+            val regionX: Int,
+            val regionZ: Int,
+            val capture: FabricRegionCaptureSession,
+            val publish: (List<dev.chunkover.topology.loader.NativeRegionColumnSummary>) -> Unit,
+            val onFailure: (Throwable) -> Unit,
+            var processedChunks: Int = 0,
+        )
+
+        private val regionCaptureSessions = ArrayDeque<PendingRegionCapture>()
+        private val regionSummarySessions = ArrayDeque<WorkloadExecutionSession>()
 
         fun installExecutionBindings(bindings: Collection<WorkloadExecutionBinding>) {
             check(Thread.currentThread() === ownerThread) {
@@ -474,6 +544,124 @@ public class TopologyFabricEntrypoint : ModInitializer {
             return ChunkSummaryQueueResult.ACCEPTED
         }
 
+        fun submitRegionSummary(
+            level: ServerLevel,
+            dimension: String,
+            regionX: Int,
+            regionZ: Int,
+            publish: (List<dev.chunkover.topology.loader.NativeRegionColumnSummary>) -> Unit,
+            onFailure: (Throwable) -> Unit = {},
+        ): ChunkSummaryQueueResult {
+            if (closed.get()) return ChunkSummaryQueueResult.CLOSED
+            check(Thread.currentThread() === ownerThread) {
+                "region summary workloads must be queued on the server owner thread"
+            }
+            if (regionCaptureSessions.size + regionSummarySessions.size >= MAX_PENDING_REGION_SUMMARY_SESSIONS) {
+                return ChunkSummaryQueueResult.SATURATED
+            }
+            val coordinates = levels[dimension]
+                .orEmpty()
+                .filter { (x, z) ->
+                    Math.floorDiv(x, REGION_SIZE_CHUNKS) == regionX &&
+                        Math.floorDiv(z, REGION_SIZE_CHUNKS) == regionZ
+                }
+            if (coordinates.isEmpty()) return ChunkSummaryQueueResult.SATURATED
+            val capture = FabricRegionSnapshotAdapter.beginCapture(
+                level,
+                coordinates,
+                REGION_SIZE_CHUNKS,
+                regionX,
+                regionZ,
+            )
+            regionCaptureSessions.addLast(
+                PendingRegionCapture(level, dimension, regionX, regionZ, capture, publish, onFailure),
+            )
+            return ChunkSummaryQueueResult.ACCEPTED
+        }
+
+        private fun installRegionSummarySession(
+            pending: PendingRegionCapture,
+            capture: FabricRegionCapture,
+        ) {
+            check(capture.chunks.isNotEmpty())
+            check(workloadRegistry.find(regionSummaryDescriptor.id) === regionSummaryDescriptor)
+            val first = capture.chunks.first()
+            val revision = CompositeChunkRevision.of(
+                ChunkSnapshotRevision(first.generation, first.blockStateIds),
+            )
+            val definition = WorkloadDefinition(
+                descriptor = regionSummaryDescriptor,
+                snapshotProvider = WorkloadSnapshotProvider<Unit, FabricRegionCapture> {
+                    WorkloadCapture(capture, revision)
+                },
+                computer = WorkloadComputer { snapshot ->
+                    check(!closed.get()) { "Topology server runtime is closing" }
+                    val coordinates = IntArray(snapshot.chunks.size * 2)
+                    val totalCells = snapshot.chunks.sumOf { it.blockStateIds.size }
+                    val blockStateIds = IntArray(totalCells)
+                    var cellOffset = 0
+                    snapshot.chunks.forEachIndexed { index, chunk ->
+                        coordinates[index * 2] = chunk.chunkX
+                        coordinates[index * 2 + 1] = chunk.chunkZ
+                        System.arraycopy(
+                            chunk.blockStateIds,
+                            0,
+                            blockStateIds,
+                            cellOffset,
+                            chunk.blockStateIds.size,
+                        )
+                        cellOffset += chunk.blockStateIds.size
+                    }
+                    compute.summarizeRegionScheduled(
+                        SERVER_WORLD_ID,
+                        pending.dimension,
+                        snapshot.regionX,
+                        snapshot.regionZ,
+                        coordinates,
+                        blockStateIds,
+                        16,
+                        16,
+                        snapshot.height,
+                        snapshot.minY,
+                    )
+                },
+            )
+            val binding = WorkloadExecutionBinding.create(
+                definition = definition,
+                context = Unit,
+                isCurrent = { workloadCapture ->
+                    val result = commitProtocol.commitIfCurrent(
+                        revision = workloadCapture.revision,
+                        currentGeneration = { chunkGeneration(pending.dimension, first.chunkX, first.chunkZ) },
+                        currentBlockStateIds = {
+                            val current = pending.level.getChunkSource()
+                                .getChunkNow(first.chunkX, first.chunkZ)
+                            if (current == null) IntArray(0)
+                            else FabricChunkSnapshotAdapter.capture(pending.level, current)
+                        },
+                        additionalRevisionIsCurrent = {
+                            FabricRegionSnapshotAdapter.matches(
+                                pending.level,
+                                workloadCapture.value,
+                                currentChunk = { x, z ->
+                                    pending.level.getChunkSource().getChunkNow(x, z)
+                                },
+                                generationFor = { x, z ->
+                                    chunkGeneration(pending.dimension, x, z)
+                                },
+                            )
+                        },
+                    ) { Unit }
+                    result == OwnerThreadCommitResult.COMMITTED
+                },
+                publish = pending.publish,
+                onFailure = pending.onFailure,
+            )
+            regionSummarySessions.addLast(
+                WorkloadExecutionSession(workloadCoordinator, listOf(binding)),
+            )
+        }
+
         fun markTickStart() {
             tickStartedAtNanos = System.nanoTime()
         }
@@ -492,17 +680,49 @@ public class TopologyFabricEntrypoint : ModInitializer {
                     topologyDrainDurationNanos = previousDrainNanos,
                 )
             }
-            val sessions = buildList {
-                workloadSession?.let { add(it) }
-                chunkSummarySessions.forEach { add(it) }
-            }
-            if (sessions.isEmpty()) return drainWorkloadCompletions(budget)
-
             val startedAtNanos = System.nanoTime()
             var remainingCompletions = budget.maximumCompletions
             var remainingSubmissions = budget.maximumSubmissions
             var operations = 0
             try {
+                for (pending in regionCaptureSessions.toList()) {
+                    val elapsed = (System.nanoTime() - startedAtNanos).coerceAtLeast(0L)
+                    val remainingNanos = (budget.maxDurationNanos - elapsed).coerceAtLeast(0L)
+                    if (remainingNanos == 0L || remainingCompletions == 0 || remainingSubmissions == 0) break
+                    val allowance = minOf(remainingSubmissions, MAX_REGION_CAPTURE_CHUNKS_PER_TICK)
+                    val progress = pending.capture.pump(
+                        pending.level,
+                        allowance,
+                        remainingNanos,
+                        currentChunk = { x, z -> pending.level.getChunkSource().getChunkNow(x, z) },
+                        generationFor = { x, z -> chunkGeneration(pending.dimension, x, z) },
+                    )
+                    val used = (progress.processedChunks - pending.processedChunks).coerceAtLeast(0)
+                    pending.processedChunks = progress.processedChunks
+                    operations += used
+                    remainingCompletions = (remainingCompletions - used).coerceAtLeast(0)
+                    remainingSubmissions = (remainingSubmissions - used).coerceAtLeast(0)
+                    when (progress.state) {
+                        FabricRegionCaptureState.CAPTURING -> Unit
+                        FabricRegionCaptureState.COMPLETE -> {
+                            regionCaptureSessions.remove(pending)
+                            runCatching {
+                                installRegionSummarySession(pending, checkNotNull(pending.capture.result()))
+                            }.onFailure(pending.onFailure)
+                        }
+                        FabricRegionCaptureState.STALE -> {
+                            regionCaptureSessions.remove(pending)
+                            runCatching { pending.onFailure(IllegalStateException("Region capture became stale")) }
+                                .onFailure { LOGGER.log(Level.WARNING, "Region capture failure callback failed", it) }
+                        }
+                    }
+                }
+
+                val sessions = buildList {
+                    workloadSession?.let { add(it) }
+                    chunkSummarySessions.forEach { add(it) }
+                    regionSummarySessions.forEach { add(it) }
+                }
                 for (session in sessions) {
                     val elapsed = (System.nanoTime() - startedAtNanos).coerceAtLeast(0L)
                     val remainingNanos = (budget.maxDurationNanos - elapsed).coerceAtLeast(0L)
@@ -519,6 +739,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
                     remainingSubmissions = (remainingSubmissions - used).coerceAtLeast(0)
                 }
                 chunkSummarySessions.removeAll { it.isComplete() }
+                regionSummarySessions.removeAll { it.isComplete() }
                 return operations
             } finally {
                 lastSessionPumpDurationNanos = (System.nanoTime() - startedAtNanos).coerceAtLeast(0L)
@@ -550,6 +771,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
             workloadSession?.close()
             chunkSummarySessions.forEach { it.close() }
             chunkSummarySessions.clear()
+            regionCaptureSessions.clear()
+            regionSummarySessions.forEach { it.close() }
+            regionSummarySessions.clear()
             workloadCoordinator.close()
             workloadRegistry.close()
             var failure: Throwable? = null
@@ -566,6 +790,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
         const val NATIVE_LIBRARY_PROPERTY = "topology.native.library"
         const val WORKER_COUNT_PROPERTY = "topology.worker-count"
         const val MAX_PENDING_CHUNK_SUMMARY_SESSIONS = 16
+        const val MAX_PENDING_REGION_SUMMARY_SESSIONS = 4
+        const val MAX_REGION_CAPTURE_CHUNKS_PER_TICK = 2
+        const val REGION_SIZE_CHUNKS = 8
 
         val LOGGER: Logger = Logger.getLogger("Topology")
 
