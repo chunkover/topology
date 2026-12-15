@@ -18,6 +18,8 @@ import dev.chunkover.topology.loader.WorkloadDefinition
 import dev.chunkover.topology.loader.WorkloadComputer
 import dev.chunkover.topology.loader.WorkloadCapture
 import dev.chunkover.topology.loader.WorkloadRegistry
+import dev.chunkover.topology.loader.WorkloadExecutionBinding
+import dev.chunkover.topology.loader.WorkloadExecutionSession
 import dev.chunkover.topology.loader.CompositeChunkRevision
 import dev.chunkover.topology.loader.NativeFfmRuntimeControl
 import dev.chunkover.topology.loader.OwnerThreadCommitProtocol
@@ -275,6 +277,10 @@ public class TopologyFabricEntrypoint : ModInitializer {
             TopologyWorkloadEvents.registerInto(state.workloadRegistry) { registrationFailure ->
                 LOGGER.log(Level.WARNING, "A MOD workload registration callback failed", registrationFailure)
             }
+            val executionBindings = TopologyWorkloadExecutionEvents.createBindings(server, state.workloadRegistry) { failure ->
+                LOGGER.log(Level.WARNING, "A MOD executable workload factory failed", failure)
+            }
+            state.installExecutionBindings(executionBindings)
             synchronized(states) {
                 states[server]?.let {
                     lifecycle.close()
@@ -324,15 +330,29 @@ public class TopologyFabricEntrypoint : ModInitializer {
         private val generations = ConcurrentHashMap<Triple<String, Int, Int>, Long>()
         private val generationSequence = AtomicLong()
         val commitProtocol = OwnerThreadCommitProtocol(Thread.currentThread())
+        val ownerThread: Thread = Thread.currentThread()
         private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
         private val tickBudgetController = AdaptiveWorkloadTickBudgetController()
         private val completionDrainTelemetry = WorkloadCompletionDrainTelemetry()
         private var tickStartedAtNanos: Long? = null
+        @Volatile private var lastSessionPumpDurationNanos: Long? = null
         private val workloadCoordinator = WorkloadExecutionCoordinator(
             ownerThread = Thread.currentThread(),
             workerCount = Math.min(workerCount, 4).coerceAtLeast(1),
             queueCapacity = 16,
         )
+
+        private var workloadSession: WorkloadExecutionSession? = null
+
+        fun installExecutionBindings(bindings: Collection<WorkloadExecutionBinding>) {
+            check(Thread.currentThread() === ownerThread) {
+                "workload bindings must be installed on the server owner thread"
+            }
+            check(workloadSession == null) { "workload execution bindings are already installed" }
+            if (bindings.isNotEmpty()) {
+                workloadSession = WorkloadExecutionSession(workloadCoordinator, bindings)
+            }
+        }
 
         fun markChunkLoaded(dimension: String, x: Int, z: Int) {
             generations[Triple(dimension, x, z)] = generationSequence.incrementAndGet()
@@ -459,7 +479,16 @@ public class TopologyFabricEntrypoint : ModInitializer {
                     topologyDrainDurationNanos = previousDrainNanos,
                 )
             }
-            return drainWorkloadCompletions(budget)
+            val session = workloadSession
+            if (session == null) return drainWorkloadCompletions(budget)
+            val startedAtNanos = System.nanoTime()
+            return try {
+                session.pump(budget, tickBudgetController.diagnostics().pressure)
+            } finally {
+                // Session pumping includes both completion publication and new
+                // admissions; keep this duration separate from completion-only telemetry.
+                lastSessionPumpDurationNanos = (System.nanoTime() - startedAtNanos).coerceAtLeast(0L)
+            }
         }
 
         fun drainWorkloadCompletions(budget: WorkloadTickBudget): Int {
@@ -484,6 +513,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             // Do not destroy the native runtime while any JVM worker may still
             // be inside an FFM downcall. A failed worker drain intentionally
             // leaves the native runtime open rather than risking use-after-close.
+            workloadSession?.close()
             workloadCoordinator.close()
             workloadRegistry.close()
             var failure: Throwable? = null
