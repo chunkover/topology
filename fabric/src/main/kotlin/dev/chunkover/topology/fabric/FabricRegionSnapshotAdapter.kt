@@ -97,7 +97,7 @@ internal class FabricRegionCaptureSession private constructor(
         maximumDurationNanos: Long,
         currentChunk: (chunkX: Int, chunkZ: Int) -> LevelChunk?,
         generationFor: (chunkX: Int, chunkZ: Int) -> Long?,
-        mutationEpochFor: (chunkX: Int, chunkZ: Int) -> Long?,
+        mutationEpochFor: (chunkX: Int, chunkZ: Int) -> Long? = generationFor,
     ): FabricRegionCaptureProgress {
         check(level.server.isSameThread) {
             "region capture sessions must be pumped on the server thread"
