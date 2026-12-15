@@ -10,6 +10,7 @@ use std::{mem, ptr, slice};
 
 use topology_runtime::{
     ChunkSnapshot, ContextTask, MAX_REGION_SNAPSHOT_CELLS, MAX_REGION_SNAPSHOT_CHUNKS,
+    MAX_SNAPSHOT_CELLS,
     RegionChunkSnapshot, RegionLayout, RegionSnapshot, RuntimeHandle, RuntimeHostError,
     TaskAccess,
     TaskGraph, process_runtime_host, summarize_chunk_columns,
@@ -597,7 +598,7 @@ pub extern "C" fn topology_region_summarize_scheduled(
             || height > u16::MAX as u32
             || min_y.checked_add(height.saturating_sub(1) as i32).is_none()
             || block_count as usize != total_cells
-            || output_capacity as usize < total_columns
+            || (output_capacity as usize) < total_columns
             || (chunk_coordinates as usize) % mem::align_of::<i32>() != 0
             || (block_state_ids as usize) % mem::align_of::<u32>() != 0
             || (output as usize) % mem::align_of::<TopologyRegionColumnSummary>() != 0
