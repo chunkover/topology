@@ -2,6 +2,7 @@ package dev.chunkover.topology.fabric
 
 import com.mojang.brigadier.Command
 import dev.chunkover.topology.loader.BlockEntityLifecycleEpochTracker
+import dev.chunkover.topology.loader.BlockStateMutationEpochTracker
 import dev.chunkover.topology.loader.BlockEntityMembershipRevision
 import dev.chunkover.topology.loader.ChunkSnapshotRevision
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
@@ -201,6 +202,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
     private fun onLevelUnload(server: MinecraftServer, level: ServerLevel) {
         val dimensionId = dimensionId(level)
         blockEntityEpochTracker(server).dimensionUnloaded(dimensionId)
+        blockStateMutationEpochTracker(server).dimensionUnloaded(dimensionId)
         val state = synchronized(states) { states[server] } ?: return
         val chunks = state.levels.remove(dimensionId) ?: return
 
@@ -224,6 +226,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
     private fun onChunkLoad(level: ServerLevel, chunk: LevelChunk, newlyGenerated: Boolean) {
         val dimensionId = dimensionId(level)
         blockEntityEpochTracker(level.server).chunkLoaded(dimensionId, chunk.pos.x, chunk.pos.z)
+        blockStateMutationEpochTracker(level.server).chunkLoaded(dimensionId, chunk.pos.x, chunk.pos.z)
         val state = synchronized(states) { states[level.server] } ?: return
         val chunks = state.levels[dimensionId] ?: return
         val coordinate = chunk.pos.x to chunk.pos.z
@@ -236,6 +239,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
     private fun onChunkUnload(level: ServerLevel, chunk: LevelChunk) {
         val dimensionId = dimensionId(level)
         blockEntityEpochTracker(level.server).chunkUnloaded(dimensionId, chunk.pos.x, chunk.pos.z)
+        blockStateMutationEpochTracker(level.server).chunkUnloaded(dimensionId, chunk.pos.x, chunk.pos.z)
         val state = synchronized(states) { states[level.server] } ?: return
         val chunks = state.levels[dimensionId] ?: return
         val coordinate = chunk.pos.x to chunk.pos.z
@@ -279,6 +283,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
     private fun onServerStopped(server: MinecraftServer) {
         synchronized(blockEntityEpochTrackers) {
             blockEntityEpochTrackers.remove(server)?.clear()
+        }
+        synchronized(blockStateMutationEpochTrackers) {
+            blockStateMutationEpochTrackers.remove(server)?.clear()
         }
         val state = synchronized(states) { states.remove(server) } ?: return
         runCatching { state.close() }
@@ -649,7 +656,13 @@ public class TopologyFabricEntrypoint : ModInitializer {
                             current.level === pending.level &&
                             current.pos.x == source.chunkX &&
                             current.pos.z == source.chunkZ &&
-                            chunkGeneration(pending.dimension, source.chunkX, source.chunkZ) == source.generation
+                            chunkGeneration(pending.dimension, source.chunkX, source.chunkZ) == source.generation &&
+                            observedBlockStateMutationEpoch(
+                                server,
+                                pending.dimension,
+                                source.chunkX,
+                                source.chunkZ,
+                            ) == source.observedMutationEpoch
                     }
                     when (staged) {
                         WorkloadValidationResult.DEFERRED -> WorkloadValidationResult.DEFERRED
@@ -839,6 +852,39 @@ public class TopologyFabricEntrypoint : ModInitializer {
          */
         private val blockEntityEpochTrackers: MutableMap<MinecraftServer, BlockEntityLifecycleEpochTracker> =
             IdentityHashMap()
+
+        private val blockStateMutationEpochTrackers: MutableMap<MinecraftServer, BlockStateMutationEpochTracker> =
+            IdentityHashMap()
+
+        private fun blockStateMutationEpochTracker(server: MinecraftServer): BlockStateMutationEpochTracker =
+            synchronized(blockStateMutationEpochTrackers) {
+                blockStateMutationEpochTrackers.getOrPut(server) { BlockStateMutationEpochTracker() }
+            }
+
+        /**
+         * Current observed LevelChunk#setBlockState mutation epoch. This is an
+         * early invalidation hint only; exact block-state comparison is still required.
+         */
+        @JvmStatic
+        public fun observedBlockStateMutationEpoch(
+            server: MinecraftServer,
+            dimension: String,
+            chunkX: Int,
+            chunkZ: Int,
+        ): Long? = synchronized(blockStateMutationEpochTrackers) {
+            blockStateMutationEpochTrackers[server]?.currentEpoch(dimension, chunkX, chunkZ)
+        }
+
+        /** Called by the allowlisted LevelChunk mutation hook. */
+        @JvmStatic
+        public fun onBlockStateMutationObserved(chunk: LevelChunk) {
+            val level = chunk.level as? ServerLevel ?: return
+            blockStateMutationEpochTracker(level.server).mutationObserved(
+                dimensionId(level),
+                chunk.pos.x,
+                chunk.pos.z,
+            )
+        }
 
         private fun blockEntityEpochTracker(server: MinecraftServer): BlockEntityLifecycleEpochTracker =
             synchronized(blockEntityEpochTrackers) {
