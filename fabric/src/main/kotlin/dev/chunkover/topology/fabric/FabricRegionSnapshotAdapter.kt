@@ -74,6 +74,9 @@ internal object FabricRegionSnapshotAdapter {
         val captured = ArrayList<FabricRegionChunkCapture>(ordered.size)
 
         for (chunk in ordered) {
+            require(chunk.level === level) {
+                "all region chunks must belong to the supplied server level"
+            }
             val chunkX = chunk.pos.x
             val chunkZ = chunk.pos.z
             require(Math.floorDiv(chunkX, regionSizeChunks) == regionX &&
@@ -124,6 +127,7 @@ internal object FabricRegionSnapshotAdapter {
 
         for (source in capture.chunks) {
             val chunk = currentChunk(source.chunkX, source.chunkZ) ?: return false
+            if (chunk.level !== level) return false
             if (chunk.pos.x != source.chunkX || chunk.pos.z != source.chunkZ) return false
             if (generationFor(source.chunkX, source.chunkZ) != source.generation) return false
             val current = FabricChunkSnapshotAdapter.capture(level, chunk)
