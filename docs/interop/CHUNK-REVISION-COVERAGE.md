@@ -66,6 +66,16 @@ Before marking a component as captured, its adapter must provide:
 
 A component is not promoted merely because a public event exists or because a small set of tests passes.
 
+## Block-state mutation-path audit (Minecraft 26.4)
+
+The 26.4 mappings expose LevelChunk#setBlockState(BlockPos, BlockState, int) as the normal loaded-chunk mutation entry point. Instrumenting this method would observe the ordinary world/chunk API path, but it is not by itself a complete block-state write barrier.
+
+The section storage is separately mutable: LevelChunk owns an array of section objects, and section-level palette mutation is a lower-level operation. Chunk construction, generation, packet replacement, deserialization, section replacement, and MOD code that retains or directly mutates section storage must be considered independently. A callback attached only to LevelChunk#setBlockState cannot prove that those paths all pass through it. A section-level callback also lacks an intrinsic, trustworthy owning ServerLevel/chunk identity unless Topology adds and validates an explicit ownership association; section objects can be replaced during chunk lifecycle operations.
+
+**Decision:** no block-state epoch is currently accepted as a replacement for exact snapshot comparison. The current region validator retains its final owner-thread exact comparison. A future epoch optimization must first establish a complete, version-pinned mutation inventory for the supported Fabric/Minecraft surface, including normal writes, bulk writes, section replacement, packet/load/generation paths, and direct section mutation. It must then prove that every changed section is associated with the correct currently loaded chunk and that lifecycle replacement cannot reuse an old epoch. Until those conditions and regression tests exist, an observed mutation counter is only an invalidation hint and cannot authorize skipping the exact comparison.
+
+This decision intentionally favors correctness over reducing the final validation cost. The current /topology analyze-region command is manual and read-only; it is not an automatic tick-path workload.
+
 ## Workload eligibility
 
 A workload descriptor must declare its complete dependency set. The current `ChunkRevisionCoverage.BLOCK_STATES_ONLY` token satisfies only `BLOCK_STATES`. A request that includes any other component returns `INSUFFICIENT_REVISION` before snapshot recapture or publication.
