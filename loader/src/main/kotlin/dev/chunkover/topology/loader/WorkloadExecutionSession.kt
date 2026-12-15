@@ -19,6 +19,20 @@ public class WorkloadExecutionBinding internal constructor(
         ): WorkloadExecutionBinding = WorkloadExecutionBinding(definition.descriptor) { coordinator ->
             coordinator.submit(definition, context, isCurrent, publish, onFailure)
         }
+
+        /**
+         * Creates a binding whose owner-thread revision validation can yield
+         * and resume on a later tick without discarding the computed result.
+         */
+        public fun <C : Any, S : Any, R : Any> createWithDeferredValidation(
+            definition: WorkloadDefinition<C, S, R>,
+            context: C,
+            validate: (WorkloadCapture<S>) -> WorkloadValidationResult,
+            publish: (R) -> Unit,
+            onFailure: (Throwable) -> Unit = {},
+        ): WorkloadExecutionBinding = WorkloadExecutionBinding(definition.descriptor) { coordinator ->
+            coordinator.submitWithDeferredValidation(definition, context, validate, publish, onFailure)
+        }
     }
 }
 
