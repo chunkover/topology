@@ -18,6 +18,13 @@ public enum class WorkloadTaskState {
     CANCELLED,
 }
 
+/** Owner-thread validation may finish now, reject the result, or request another bounded pass. */
+public enum class WorkloadValidationResult {
+    CURRENT,
+    STALE,
+    DEFERRED,
+}
+
 /** Result of attempting to submit a workload to a bounded coordinator. */
 public sealed interface WorkloadSubmission<out R : Any> {
     public data class Accepted<R : Any>(
@@ -156,6 +163,7 @@ public class WorkloadExecutionCoordinator(
 ) : AutoCloseable {
     private val executor: ThreadPoolExecutor
     private val completions: ArrayBlockingQueue<() -> Unit>
+    private val deferredCompletions = java.util.concurrent.ConcurrentLinkedQueue<() -> Unit>()
     private val admissionCapacity = queueCapacity
     private val permits = java.util.concurrent.Semaphore(queueCapacity)
     private val closed = AtomicBoolean(false)
@@ -185,7 +193,7 @@ public class WorkloadExecutionCoordinator(
             capacity = admissionCapacity,
             activeWorkers = executor.activeCount,
             queuedWorkers = executor.queue.size,
-            pendingCompletions = completions.size,
+            pendingCompletions = completions.size + deferredCompletions.size,
             availableAdmissionPermits = available,
         )
     }
@@ -199,6 +207,28 @@ public class WorkloadExecutionCoordinator(
         definition: WorkloadDefinition<C, S, R>,
         context: C,
         isCurrent: (WorkloadCapture<S>) -> Boolean,
+        publish: (R) -> Unit,
+        onFailure: (Throwable) -> Unit = {},
+    ): WorkloadSubmission<R> = submitWithDeferredValidation(
+        definition,
+        context,
+        { capture ->
+            if (isCurrent(capture)) WorkloadValidationResult.CURRENT
+            else WorkloadValidationResult.STALE
+        },
+        publish,
+        onFailure,
+    )
+
+    /**
+     * Like [submit], but permits owner-thread validation to continue over
+     * multiple drain passes. DEFERRED keeps the admission permit and requeues
+     * the completion for a later drain call rather than monopolizing one tick.
+     */
+    public fun <C : Any, S : Any, R : Any> submitWithDeferredValidation(
+        definition: WorkloadDefinition<C, S, R>,
+        context: C,
+        validate: (WorkloadCapture<S>) -> WorkloadValidationResult,
         publish: (R) -> Unit,
         onFailure: (Throwable) -> Unit = {},
     ): WorkloadSubmission<R> {
@@ -242,16 +272,23 @@ public class WorkloadExecutionCoordinator(
                         return@execute
                     }
                     task.forceState(WorkloadTaskState.COMPLETED)
-                    val completion = {
+                    lateinit var completion: () -> Unit
+                    completion = {
                         task.markCompletionStarted()
+                        var deferred = false
                         try {
                             if (task.isCancellationRequested() || closed.get()) {
                                 task.forceState(WorkloadTaskState.CANCELLED)
-                            } else if (!isCurrent(capture)) {
-                                task.forceState(WorkloadTaskState.STALE)
                             } else {
-                                publish(result)
-                                task.forceState(WorkloadTaskState.PUBLISHED)
+                                when (validate(capture)) {
+                                    WorkloadValidationResult.CURRENT -> {
+                                        publish(result)
+                                        task.forceState(WorkloadTaskState.PUBLISHED)
+                                    }
+                                    WorkloadValidationResult.STALE ->
+                                        task.forceState(WorkloadTaskState.STALE)
+                                    WorkloadValidationResult.DEFERRED -> deferred = true
+                                }
                             }
                         } catch (failure: Throwable) {
                             task.fail(failure)
@@ -262,8 +299,9 @@ public class WorkloadExecutionCoordinator(
                             }
                         } finally {
                             task.markCompletionFinished()
-                            permits.release()
+                            if (!deferred) permits.release()
                         }
+                        if (deferred) deferredCompletions.offer(completion)
                     }
                     check(completions.offer(completion)) {
                         "completion queue capacity invariant violated"
@@ -314,6 +352,16 @@ public class WorkloadExecutionCoordinator(
         require(maximum >= 0) { "maximum must not be negative" }
         require(timeBudgetNanos >= 0L) { "timeBudgetNanos must not be negative" }
         val startedAtNanos = System.nanoTime()
+        // Promote only the deferred callbacks that existed at the start of this
+        // drain. A callback that defers again is therefore never retried in the
+        // same owner tick.
+        while (true) {
+            val deferred = deferredCompletions.poll() ?: break
+            if (!completions.offer(deferred)) {
+                deferredCompletions.offer(deferred)
+                break
+            }
+        }
         var drained = 0
         while (drained < maximum && System.nanoTime() - startedAtNanos < timeBudgetNanos) {
             val completion = completions.poll() ?: break
@@ -351,7 +399,7 @@ public class WorkloadExecutionCoordinator(
         // they cannot publish after shutdown. Run them here on the owner thread
         // so every accepted task releases its outstanding-work permit.
         while (true) {
-            val completion = completions.poll() ?: break
+            val completion = completions.poll() ?: deferredCompletions.poll() ?: break
             completion()
         }
     }
