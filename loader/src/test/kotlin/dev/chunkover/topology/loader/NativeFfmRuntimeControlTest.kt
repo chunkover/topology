@@ -16,7 +16,7 @@ class NativeFfmRuntimeControlTest {
         assertTrue(Files.isRegularFile(libraryPath), "native ABI library does not exist: $libraryPath")
 
         NativeFfmRuntimeControl(libraryPath).use { native ->
-            assertEquals(4, native.abiVersion)
+            assertEquals(5, native.abiVersion)
 
 
             val summaries = native.summarizeChunk(
