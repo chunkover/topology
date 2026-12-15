@@ -15,7 +15,7 @@ use topology_runtime::{
     TaskGraph, process_runtime_host, summarize_chunk_columns,
 };
 
-pub const ABI_VERSION: u32 = 4;
+pub const ABI_VERSION: u32 = 5;
 pub const STATUS_OK: i32 = 0;
 pub const STATUS_INVALID_ARGUMENT: i32 = 1;
 pub const STATUS_UNKNOWN_HANDLE: i32 = 2;
