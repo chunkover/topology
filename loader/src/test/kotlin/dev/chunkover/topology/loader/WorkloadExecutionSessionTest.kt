@@ -487,4 +487,36 @@ class WorkloadExecutionSessionTest {
         }
     }
 
+    @Test
+    fun highTickPressureAppliesMeasuredComputeTailRiskToSchedulingOrder() {
+        val owner = Thread.currentThread()
+        val published = mutableListOf<String>()
+        val coordinator = WorkloadExecutionCoordinator(owner, workerCount = 1, queueCapacity = 2)
+        val model = WorkloadCostModel(windowSize = 8, tailWindowSize = 8)
+        repeat(4) { index -> model.record("topology.tail-sensitive", (index + 1L) * 1_000L) }
+        val session = WorkloadExecutionSession(
+            coordinator,
+            listOf(binding("topology.tail-sensitive", published = published)),
+            costModel = model,
+        )
+        try {
+            session.pump(
+                WorkloadTickBudget(
+                    maxDurationNanos = 500_000L,
+                    maximumCompletions = 1,
+                    maximumSubmissions = 0,
+                ),
+                AdaptiveWorkloadTickBudgetController.Pressure.HIGH,
+            )
+            val decision = session.schedulingDecisions().single()
+            assertEquals(625L, decision.tailRiskPremiumNanos)
+            assertEquals(3_125L, decision.selectedCostNanos)
+            assertEquals(2_500L, decision.baseEstimatedComputeCostNanos)
+            assertTrue(published.isEmpty())
+        } finally {
+            session.close()
+            coordinator.close()
+        }
+    }
+
 }
