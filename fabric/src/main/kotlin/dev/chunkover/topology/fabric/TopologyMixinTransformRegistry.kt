@@ -44,11 +44,19 @@ private object BlockEntityDirtyMarkTransformation : TopologyClassTransformation 
             it.name in setOf("setChanged", "method_11012") && it.desc == "()V"
         } ?: return false
 
+        // Loom remaps the Java bridge method descriptor along with Minecraft
+        // references. The injected descriptor must use the same namespace as
+        // the transformed target class or the JVM will fail method resolution.
+        val blockEntityDescriptor = when (classNode.name) {
+            "net/minecraft/class_2586" -> "Lnet/minecraft/class_2586;"
+            else -> "Lnet/minecraft/world/level/block/entity/BlockEntity;"
+        }
+        val callbackDescriptor = "($blockEntityDescriptor)V"
         val alreadyInjected = method.instructions.toArray().any { instruction ->
             instruction is MethodInsnNode &&
                 instruction.owner == "dev/chunkover/topology/fabric/TopologyBlockEntityHooks" &&
                 instruction.name == "onSetChanged" &&
-                instruction.desc == "(Lnet/minecraft/world/level/block/entity/BlockEntity;)V"
+                instruction.desc == callbackDescriptor
         }
         if (alreadyInjected) return false
 
@@ -59,7 +67,7 @@ private object BlockEntityDirtyMarkTransformation : TopologyClassTransformation 
                     Opcodes.INVOKESTATIC,
                     "dev/chunkover/topology/fabric/TopologyBlockEntityHooks",
                     "onSetChanged",
-                    "(Lnet/minecraft/world/level/block/entity/BlockEntity;)V",
+                    callbackDescriptor,
                     false,
                 ),
             )
