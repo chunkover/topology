@@ -36,11 +36,12 @@ private object BlockEntityDirtyMarkTransformation : TopologyClassTransformation 
     override val priority: Int = 100
 
     override fun matches(internalName: String): Boolean =
-        internalName == "net/minecraft/world/level/block/entity/BlockEntity"
+        internalName == "net/minecraft/world/level/block/entity/BlockEntity" ||
+            internalName == "net/minecraft/class_2586"
 
     override fun transform(classNode: ClassNode): Boolean {
         val method = classNode.methods.firstOrNull {
-            it.name == "setChanged" && it.desc == "()V"
+            it.name in setOf("setChanged", "method_11012") && it.desc == "()V"
         } ?: return false
 
         val alreadyInjected = method.instructions.toArray().any { instruction ->
