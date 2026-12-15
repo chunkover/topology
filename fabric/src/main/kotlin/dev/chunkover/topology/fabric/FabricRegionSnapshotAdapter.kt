@@ -46,9 +46,10 @@ internal data class FabricRegionCaptureProgress(
 )
 
 /**
- * Incremental owner-thread revision validation. Each invocation validates one
- * contributing chunk so large regions cannot monopolize a single completion
- * callback or server tick.
+ * Incremental owner-thread lifecycle preflight. Each invocation checks one
+ * contributing chunk's identity and load generation. After all preflight
+ * checks pass, the caller must perform one final exact all-chunk comparison
+ * on the owner thread before publication.
  */
 internal class FabricRegionValidationSession(
     private val capture: FabricRegionCapture,
