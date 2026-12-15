@@ -25,7 +25,7 @@ The current operation is deliberately independent per chunk. It does not infer n
 
 ## Fabric capture, scheduling, and publication
 
-`FabricRegionSnapshotAdapter` creates an incremental `FabricRegionCaptureSession` from the already-tracked loaded chunk coordinates in one 8×8 region. It never requests or loads chunks. Each pump re-fetches at most the configured number of chunks using a non-loading lookup, checks the level and lifecycle generation, and copies primitive block-state IDs. The session retains only coordinates and detached arrays, never live `LevelChunk` references.
+`FabricRegionSnapshotAdapter` creates an incremental `FabricRegionCaptureSession` from a deterministic, Z/X-sorted sample of already-tracked loaded chunk coordinates in one 8×8 region. It selects at most the number of chunks that fit the 4,194,304-cell aggregate cap for the world's current height; when more chunks are loaded, the remaining coordinates are not included in that request. It never requests or loads chunks. Each pump re-fetches at most the configured number of chunks using a non-loading lookup, checks the level and lifecycle generation, and copies primitive block-state IDs. The session retains only coordinates and detached arrays, never live `LevelChunk` references.
 
 The capture is bounded to 64 chunks for the current 8×8 Fabric region layout and to 4,194,304 aggregate block-state cells. It records the world's `minY` and height. The END_SERVER_TICK integration admits at most one chunk copy per tick for region capture, sharing the existing adaptive budget with other workload sessions. The wall-clock allowance is checked between chunks; one chunk copy itself is not preemptible.
 
