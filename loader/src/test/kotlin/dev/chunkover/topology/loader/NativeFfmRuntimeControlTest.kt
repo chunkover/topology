@@ -77,7 +77,7 @@ class NativeFfmRuntimeControlTest {
                 listOf(
                     NativeRegionColumnSummary(4, 5, 0, 0, -2, 2),
                     NativeRegionColumnSummary(4, 5, 1, 0, -3, 1),
-                    NativeRegionColumnSummary(5, 5, 0, 0, -1, 1),
+                    NativeRegionColumnSummary(5, 5, 0, 0, -2, 1),
                     NativeRegionColumnSummary(5, 5, 1, 0, null, 0),
                 ),
                 native.summarizeRegionScheduled(
