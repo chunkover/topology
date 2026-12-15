@@ -116,37 +116,75 @@ pub struct ChunkColumnSummary {
     pub non_air_blocks: u32,
 }
 
-/// Computes independent X/Z column summaries in parallel using Rayon.
+/// Number of vertical layers processed together by one Rayon task.
 ///
-/// The output is deterministic and ordered by Z, then X regardless of worker
-/// scheduling. The source snapshot is immutable for the entire computation.
+/// The snapshot is laid out as contiguous X/Z planes for each Y layer. Grouping
+/// layers keeps reads sequential instead of walking each column with a large
+/// stride through the entire allocation.
+const COLUMN_SUMMARY_BATCH_HEIGHT: usize = 16;
+
+/// Computes deterministic X/Z column summaries using cache-local vertical batches.
+///
+/// Each Rayon task scans a small group of contiguous Y planes and produces a
+/// private partial summary. Partials are merged in stable batch order; the
+/// result is always ordered by Z, then X. No worker accesses Minecraft state.
 #[must_use]
 pub fn summarize_chunk_columns(snapshot: &ChunkSnapshot) -> Vec<ChunkColumnSummary> {
     let width = usize::from(snapshot.width);
     let depth = usize::from(snapshot.depth);
-    (0..depth * width)
+    let column_count = width * depth;
+    let plane_size = column_count;
+    let batch_count = usize::from(snapshot.height).div_ceil(COLUMN_SUMMARY_BATCH_HEIGHT);
+
+    let partials: Vec<Vec<ChunkColumnSummary>> = (0..batch_count)
         .into_par_iter()
-        .map(|column| {
-            let z = column / width;
-            let x = column % width;
-            let mut top_non_air_y = None;
-            let mut non_air_blocks = 0_u32;
-            for local_y in (0..usize::from(snapshot.height)).rev() {
-                if snapshot.block_state_ids[snapshot.index(x, local_y, z)] != 0 {
-                    non_air_blocks += 1;
-                    if top_non_air_y.is_none() {
-                        top_non_air_y = Some(snapshot.min_y + local_y as i32);
+        .map(|batch| {
+            let first_y = batch * COLUMN_SUMMARY_BATCH_HEIGHT;
+            let end_y = (first_y + COLUMN_SUMMARY_BATCH_HEIGHT)
+                .min(usize::from(snapshot.height));
+            let mut columns = (0..column_count)
+                .map(|column| ChunkColumnSummary {
+                    x: (column % width) as u16,
+                    z: (column / width) as u16,
+                    top_non_air_y: None,
+                    non_air_blocks: 0,
+                })
+                .collect::<Vec<_>>();
+
+            for local_y in first_y..end_y {
+                let plane_start = local_y * plane_size;
+                let plane = &snapshot.block_state_ids[plane_start..plane_start + plane_size];
+                let world_y = snapshot.min_y + local_y as i32;
+                for (column, state_id) in plane.iter().copied().enumerate() {
+                    if state_id != 0 {
+                        let summary = &mut columns[column];
+                        summary.non_air_blocks += 1;
+                        summary.top_non_air_y = Some(world_y);
                     }
                 }
             }
-            ChunkColumnSummary {
-                x: x as u16,
-                z: z as u16,
-                top_non_air_y,
-                non_air_blocks,
-            }
+            columns
         })
-        .collect()
+        .collect();
+
+    let mut output = (0..column_count)
+        .map(|column| ChunkColumnSummary {
+            x: (column % width) as u16,
+            z: (column / width) as u16,
+            top_non_air_y: None,
+            non_air_blocks: 0,
+        })
+        .collect::<Vec<_>>();
+
+    for partial in partials {
+        for (result, batch) in output.iter_mut().zip(partial) {
+            result.non_air_blocks += batch.non_air_blocks;
+            if batch.top_non_air_y.is_some() {
+                result.top_non_air_y = batch.top_non_air_y;
+            }
+        }
+    }
+    output
 }
 
 #[cfg(test)]
