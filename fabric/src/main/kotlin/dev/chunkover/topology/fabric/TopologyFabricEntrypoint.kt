@@ -493,8 +493,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
                 )
             }
             val sessions = buildList {
-                workloadSession?.let(::add)
-                chunkSummarySessions.forEach(::add)
+                workloadSession?.let { add(it) }
+                chunkSummarySessions.forEach { add(it) }
             }
             if (sessions.isEmpty()) return drainWorkloadCompletions(budget)
 
