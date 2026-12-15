@@ -14,6 +14,7 @@ internal class FabricRegionChunkCapture(
     val chunkX: Int,
     val chunkZ: Int,
     val generation: Long,
+    val observedMutationEpoch: Long,
     internal val blockStateIds: IntArray,
 )
 
@@ -96,6 +97,7 @@ internal class FabricRegionCaptureSession private constructor(
         maximumDurationNanos: Long,
         currentChunk: (chunkX: Int, chunkZ: Int) -> LevelChunk?,
         generationFor: (chunkX: Int, chunkZ: Int) -> Long?,
+        mutationEpochFor: (chunkX: Int, chunkZ: Int) -> Long?,
     ): FabricRegionCaptureProgress {
         check(level.server.isSameThread) {
             "region capture sessions must be pumped on the server thread"
@@ -131,13 +133,22 @@ internal class FabricRegionCaptureSession private constructor(
                 break
             }
 
+            val mutationEpoch = mutationEpochFor(chunkX, chunkZ)
+            if (mutationEpoch == null || mutationEpoch <= 0L) {
+                state = FabricRegionCaptureState.STALE
+                break
+            }
             val ids = FabricChunkSnapshotAdapter.capture(level, chunk)
+            if (mutationEpochFor(chunkX, chunkZ) != mutationEpoch) {
+                state = FabricRegionCaptureState.STALE
+                break
+            }
             val expectedCells = 16L * 16L * height
             if (ids.size.toLong() != expectedCells) {
                 state = FabricRegionCaptureState.STALE
                 break
             }
-            captured += FabricRegionChunkCapture(chunkX, chunkZ, generation, ids)
+            captured += FabricRegionChunkCapture(chunkX, chunkZ, generation, mutationEpoch, ids)
             cursor++
             processedThisPump++
         }
