@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::{
-    CancellationToken, ChunkContext, DimensionContext, EpochDomain, LifecycleError, Scheduler, SchedulerError, WorldContext,
+    CancellationToken, ChunkContext, DimensionContext, EpochDomain, LifecycleError, Scheduler,
+    SchedulerError, WorldContext,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -227,12 +228,7 @@ impl RuntimeHost {
         runtime: RuntimeHandle,
         dimension: u64,
         coordinates: &[(i32, i32)],
-        operation: impl FnOnce(
-            &Scheduler,
-            &[Arc<ChunkContext>],
-            CancellationToken,
-            EpochDomain,
-        ) -> T,
+        operation: impl FnOnce(&Scheduler, &[Arc<ChunkContext>], CancellationToken, EpochDomain) -> T,
     ) -> Result<T, RuntimeHostError> {
         if coordinates.is_empty() {
             return Err(RuntimeHostError::UnknownChunk { x: 0, z: 0 });
