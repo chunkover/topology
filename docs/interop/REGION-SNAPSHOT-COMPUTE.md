@@ -25,15 +25,15 @@ The current operation is deliberately independent per chunk. It does not infer n
 
 ## Fabric capture and revalidation adapter
 
-`FabricRegionSnapshotAdapter` now implements the owner-thread capture boundary for a caller-supplied collection of already-loaded `LevelChunk` instances. It never requests chunks or causes chunk loading. The caller supplies the region coordinates, region width in chunks, and a generation lookup. The adapter verifies that all chunks belong to the supplied `ServerLevel`, are in the requested region, have unique coordinates, and have an active positive lifecycle generation. It sorts by Z then X and copies each chunk through the existing primitive block-state adapter.
+`FabricRegionSnapshotAdapter` now creates an incremental `FabricRegionCaptureSession` from chunk coordinates, region coordinates, and a region width. The caller supplies a non-loading lookup for already-loaded `LevelChunk` instances and a generation lookup on each pump. The session verifies level identity, region membership, unique coordinates, and an active positive lifecycle generation. It sorts by Z then X and copies each chunk through the existing primitive block-state adapter. The session retains only coordinates and detached arrays, never live chunk references.
 
-The JVM capture is bounded to 256 chunks and 4,194,304 aggregate block-state cells. It records the world's `minY` and height and retains no `LevelChunk` references. Its revision check must be invoked on the owner thread and re-fetches each contributing chunk using a non-loading lookup. It returns false if any chunk is unavailable, belongs to another level, has a different generation, or has different block-state IDs. This makes validation all-or-nothing across the captured region.
+The JVM capture is bounded to 256 chunks and 4,194,304 aggregate block-state cells. It records the world's `minY` and height. `pump` accepts both a maximum chunk count and a wall-clock allowance; it checks the time allowance between chunks, because one full chunk copy is not preemptible. The intended integration is a small per-tick chunk allowance. Its revision check must be invoked on the owner thread and re-fetches each contributing chunk using a non-loading lookup. It returns false if any chunk is unavailable, belongs to another level, has a different generation, or has different block-state IDs. This makes validation all-or-nothing across the captured region.
 
-A GameTest exercises two loaded chunks, deterministic ordering, successful unchanged validation, and invalidation when one contributing chunk changes.
+A GameTest exercises two loaded chunks, one-chunk-per-pump admission, deterministic ordering, successful unchanged validation, and invalidation when one contributing chunk changes.
 
 ## Remaining safety boundary
 
-The adapter is a capture/validation primitive only. It is not yet connected to a region workload, FFM transfer, or publication path. A future integration must:
+The adapter is a capture/validation primitive only. Its incremental pump is not yet connected to the server tick budget, a region workload, FFM transfer, or publication path. A future integration must:
 1. Select only already-loaded chunks on the server owner thread.
 2. Respect a per-tick capture budget; the aggregate cell cap is a hard memory bound, not a tick-time guarantee.
 3. Dispatch only detached immutable data.
