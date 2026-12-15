@@ -84,6 +84,7 @@ public data class WorkloadSchedulingDecision(
     public val effectivePriority: Long = priority.toLong(),
     public val baseEstimatedComputeCostNanos: Long? = null,
     public val predictionRiskPremiumNanos: Long = 0L,
+    public val tailRiskPremiumNanos: Long = 0L,
 )
 
 public class WorkloadExecutionSession(
@@ -122,7 +123,8 @@ public class WorkloadExecutionSession(
     /** Drains owner-thread completions, reconciles outcomes, then submits ready work. */
     @Synchronized
     public fun pump(maximumCompletions: Int = Int.MAX_VALUE, maximumSubmissions: Int = Int.MAX_VALUE): Int =
-        pumpInternal(maximumCompletions, maximumSubmissions, null)
+        pumpInternal(maximumCompletions, maximumSubmissions, null,
+            AdaptiveWorkloadTickBudgetController.Pressure.UNKNOWN)
 
     /**
      * Runs one cooperative tick-budgeted pump. The duration limit is checked
@@ -131,12 +133,21 @@ public class WorkloadExecutionSession(
      */
     @Synchronized
     public fun pump(budget: WorkloadTickBudget): Int =
-        pumpInternal(budget.maximumCompletions, budget.maximumSubmissions, budget.maxDurationNanos)
+        pumpInternal(budget.maximumCompletions, budget.maximumSubmissions, budget.maxDurationNanos,
+            AdaptiveWorkloadTickBudgetController.Pressure.UNKNOWN)
+
+    /** Applies the latest tick-pressure observation to tail-risk ordering for this pump. */
+    @Synchronized
+    public fun pump(
+        budget: WorkloadTickBudget,
+        tickPressure: AdaptiveWorkloadTickBudgetController.Pressure,
+    ): Int = pumpInternal(budget.maximumCompletions, budget.maximumSubmissions, budget.maxDurationNanos, tickPressure)
 
     private fun pumpInternal(
         maximumCompletions: Int,
         maximumSubmissions: Int,
         timeBudgetNanos: Long?,
+        tickPressure: AdaptiveWorkloadTickBudgetController.Pressure,
     ): Int {
         check(!closed) { "workload execution session is closed" }
         require(maximumCompletions >= 0) { "maximumCompletions must not be negative" }
@@ -161,7 +172,12 @@ public class WorkloadExecutionSession(
             val risk = if (baseCost == Long.MAX_VALUE) {
                 WorkloadCostRiskDecision(baseCost, 0L, baseCost)
             } else {
-                costRiskPolicy.evaluate(baseCost, costModel.predictionAccuracy(id))
+                costRiskPolicy.evaluate(
+                    baseCost,
+                    costModel.predictionAccuracy(id),
+                    costModel.computeTailRisk(id),
+                    tickPressure,
+                )
             }
             val selectedCost = risk.riskAdjustedComputeCostNanos
             val waitAge = readyWaitAgePumps[id] ?: 0L
@@ -189,6 +205,7 @@ public class WorkloadExecutionSession(
                 effectivePriority = effectivePriority,
                 baseEstimatedComputeCostNanos = baseCost.takeUnless { it == Long.MAX_VALUE },
                 predictionRiskPremiumNanos = risk.uncertaintyPremiumNanos,
+                tailRiskPremiumNanos = risk.tailRiskPremiumNanos,
             )
         }.sortedWith(
             compareByDescending<WorkloadSchedulingDecision> { it.effectivePriority }
