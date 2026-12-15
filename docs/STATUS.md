@@ -134,4 +134,14 @@ Tests cover sample qualification, LOW/UNKNOWN suppression, NORMAL/HIGH scaling, 
 
 ### Synthetic scheduling benchmark harness
 
-A separate `benchmarks` Gradle module provides a deterministic command-line experiment for comparing base-cost ordering with the pressure-aware risk policy. Run it with `./gradlew :benchmarks:run`. It reports makespan and completion p95/p99 under a fixed synthetic p99 stress-duration scenario at LOW, NORMAL, and HIGH pressure. The workload set and observations are synthetic and intentionally reproducible. This harness isolates ordering behavior; it is not a Minecraft benchmark, does not model live tick scheduling, multiple workers, capture/publication overhead, dependencies, JVM GC, or real duration distributions. Its output must not be presented as evidence of improved in-game TPS or tick p95/p99. A later benchmark should replay measured workload traces through the actual session/coordinator and report per-tick owner-thread time, detached compute, queue delay, throughput, and tick p50/p95/p99 against an unchanged baseline.
+The `:benchmarks` module replays one deterministic, seeded synthetic trace of 1,024 workloads through two ordering strategies: base estimated cost and the production `WorkloadCostRiskPolicy`. The same generated trace is reused for both strategies. It evaluates 1, 2, 4, and 8 simulated workers under LOW, NORMAL, and HIGH pressure, and reports makespan, completion p95/p99, queue-wait p95, and throughput.
+
+Run with:
+
+```sh
+./gradlew :benchmarks:run
+```
+
+This is a discrete-event scheduling simulation, not a wall-clock benchmark. It does not execute `WorkloadExecutionCoordinator` or `WorkloadExecutionSession`, and does not model snapshot capture, completion publication, tick budgets, dependency graphs, JVM scheduling/GC, Minecraft state, or real measured duration distributions. The trace's duration distribution and prediction metadata are deterministic synthetic inputs; results are useful for checking ordering behavior and trade-offs, not for claiming TPS or live-runtime improvements. Risk-aware ordering can improve some tail outcomes and worsen others; compare all worker/pressure scenarios rather than selecting only favorable cases.
+
+A subsequent benchmark should replay captured production traces through the real coordinator/session and separately measure owner-thread capture and completion costs, worker queue delay, detached compute, throughput, and per-tick p50/p95/p99. Live Minecraft 26.4 validation remains required.
