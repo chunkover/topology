@@ -227,6 +227,52 @@ mod tests {
     }
 
     #[test]
+    fn batched_summary_merges_vertical_batches_without_losing_counts_or_top_y() {
+        let width = 3_usize;
+        let depth = 2_usize;
+        let height = 33_usize;
+        let min_y = -16_i32;
+        let mut ids = Vec::with_capacity(width * depth * height);
+
+        for y in 0..height {
+            for z in 0..depth {
+                for x in 0..width {
+                    // Different columns cross the 16-layer batch boundaries,
+                    // including an empty column and a column whose top is in
+                    // the final one-layer batch.
+                    let solid = match (x, z) {
+                        (0, 0) => y == 0 || y == 16 || y == 32,
+                        (1, 0) => y % 3 == 0,
+                        (2, 0) => false,
+                        (0, 1) => y < 16,
+                        (1, 1) => y >= 16,
+                        (2, 1) => y == 15 || y == 31,
+                        _ => unreachable!(),
+                    };
+                    ids.push(if solid { 7 } else { 0 });
+                }
+            }
+        }
+
+        let snapshot =
+            ChunkSnapshot::new(width as u16, depth as u16, min_y, height as u16, ids).unwrap();
+        let summaries = summarize_chunk_columns(&snapshot);
+
+        assert_eq!(summaries.len(), width * depth);
+        assert_eq!(
+            summaries,
+            vec![
+                ChunkColumnSummary { x: 0, z: 0, top_non_air_y: Some(16), non_air_blocks: 3 },
+                ChunkColumnSummary { x: 1, z: 0, top_non_air_y: Some(14), non_air_blocks: 11 },
+                ChunkColumnSummary { x: 2, z: 0, top_non_air_y: None, non_air_blocks: 0 },
+                ChunkColumnSummary { x: 0, z: 1, top_non_air_y: Some(-1), non_air_blocks: 16 },
+                ChunkColumnSummary { x: 1, z: 1, top_non_air_y: Some(16), non_air_blocks: 17 },
+                ChunkColumnSummary { x: 2, z: 1, top_non_air_y: Some(15), non_air_blocks: 2 },
+            ]
+        );
+    }
+
+    #[test]
     fn empty_columns_have_no_surface() {
         let snapshot = ChunkSnapshot::new(2, 2, 0, 2, vec![0; 8]).unwrap();
         assert!(
