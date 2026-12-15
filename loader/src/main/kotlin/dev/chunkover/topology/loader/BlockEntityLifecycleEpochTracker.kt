@@ -3,6 +3,12 @@ package dev.chunkover.topology.loader
 /**
  * Tracks observed block-entity lifecycle and dirty-mark notifications for currently loaded chunks.
  *
+ * All operations are synchronized because the ASM-injected dirty-mark hook
+ * may be reached from a MOD callback that did not obey Minecraft's owner-thread
+ * convention. The tracker only updates scalar bookkeeping; it never reads or
+ * mutates world state, so invalidation is safe from that calling thread. Snapshot
+ * capture and publication remain owner-thread-only.
+ *
  * This is an invalidation signal only. It does not snapshot or observe mutations
  * to a block entity's internal data and must not be treated as BLOCK_ENTITIES
  * revision coverage.
