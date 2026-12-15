@@ -391,7 +391,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         fun workloadSummary(): String {
             val registered = workloadRegistry.snapshot()
             if (registered.isEmpty()) return "No Topology workloads are registered"
-            return registered.joinToString(
+            val metadata = registered.joinToString(
                 prefix = "Registered Topology workloads: ",
                 separator = "; ",
             ) { descriptor ->
@@ -401,6 +401,11 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         .sorted()
                         .joinToString(",") + "]"
             }
+            val execution = workloadSession?.snapshot()?.entries
+                ?.joinToString(prefix = "Execution states: ", separator = "; ") { (id, state) ->
+                    "$id=$state"
+                } ?: "No executable workload bindings; metadata registrations are not auto-executed"
+            return "$metadata. $execution"
         }
 
         fun submitChunkSummary(
