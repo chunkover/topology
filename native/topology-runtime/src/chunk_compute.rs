@@ -101,9 +101,6 @@ impl ChunkSnapshot {
         self.height
     }
 
-    fn index(&self, x: usize, y: usize, z: usize) -> usize {
-        (y * usize::from(self.depth) + z) * usize::from(self.width) + x
-    }
 }
 
 /// Per-column summary produced from an immutable snapshot.
