@@ -35,7 +35,9 @@ impl std::fmt::Display for RegionSnapshotError {
                 formatter,
                 "region snapshot exceeds {MAX_REGION_SNAPSHOT_CELLS} block-state cells"
             ),
-            Self::InconsistentChunkShape => formatter.write_str(\n                "all chunks in a region snapshot must have identical dimensions and Y range",\n            ),
+            Self::InconsistentChunkShape => formatter.write_str(
+                "all chunks in a region snapshot must have identical dimensions and Y range",
+            ),
             Self::OutsideRegion { chunk_x, chunk_z } => write!(
                 formatter,
                 "chunk ({chunk_x}, {chunk_z}) does not belong to the requested region"
