@@ -632,23 +632,53 @@ public class TopologyFabricEntrypoint : ModInitializer {
                 definition = definition,
                 context = Unit,
                 validate = { workloadCapture ->
-                    validationSession.validateNext { source ->
-                        val chunkRevision = CompositeChunkRevision.of(
-                            ChunkSnapshotRevision(source.generation, source.blockStateIds),
-                        )
-                        val result = commitProtocol.commitIfCurrent(
-                            revision = chunkRevision,
-                            currentGeneration = {
-                                chunkGeneration(pending.dimension, source.chunkX, source.chunkZ)
-                            },
-                            currentBlockStateIds = {
-                                val current = pending.level.getChunkSource()
-                                    .getChunkNow(source.chunkX, source.chunkZ)
-                                if (current == null) IntArray(0)
-                                else FabricChunkSnapshotAdapter.capture(pending.level, current)
-                            },
-                        ) { Unit }
-                        result == OwnerThreadCommitResult.COMMITTED
+                    val staged = validationSession.validateNext { source ->
+                        val current = pending.level.getChunkSource()
+                            .getChunkNow(source.chunkX, source.chunkZ)
+                        current != null &&
+                            current.level === pending.level &&
+                            current.pos.x == source.chunkX &&
+                            current.pos.z == source.chunkZ &&
+                            chunkGeneration(pending.dimension, source.chunkX, source.chunkZ) == source.generation
+                    }
+                    when (staged) {
+                        WorkloadValidationResult.DEFERRED -> WorkloadValidationResult.DEFERRED
+                        WorkloadValidationResult.STALE -> WorkloadValidationResult.STALE
+                        WorkloadValidationResult.CURRENT -> {
+                            // The staged pass spreads cheap lifecycle checks across ticks.
+                            // This final exact scan is the atomic owner-thread validation
+                            // that closes the window in which an earlier chunk could change
+                            // after its staged check.
+                            val result = commitProtocol.commitIfCurrent(
+                                revision = workloadCapture.revision,
+                                currentGeneration = {
+                                    chunkGeneration(pending.dimension, first.chunkX, first.chunkZ)
+                                },
+                                currentBlockStateIds = {
+                                    val current = pending.level.getChunkSource()
+                                        .getChunkNow(first.chunkX, first.chunkZ)
+                                    if (current == null) IntArray(0)
+                                    else FabricChunkSnapshotAdapter.capture(pending.level, current)
+                                },
+                                additionalRevisionIsCurrent = {
+                                    FabricRegionSnapshotAdapter.matches(
+                                        pending.level,
+                                        workloadCapture.value,
+                                        currentChunk = { x, z ->
+                                            pending.level.getChunkSource().getChunkNow(x, z)
+                                        },
+                                        generationFor = { x, z ->
+                                            chunkGeneration(pending.dimension, x, z)
+                                        },
+                                    )
+                                },
+                            ) { Unit }
+                            if (result == OwnerThreadCommitResult.COMMITTED) {
+                                WorkloadValidationResult.CURRENT
+                            } else {
+                                WorkloadValidationResult.STALE
+                            }
+                        }
                     }
                 },
                 publish = pending.publish,
