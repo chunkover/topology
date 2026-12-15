@@ -1,6 +1,6 @@
 # Chunk snapshot transfer boundary
 
-**Status:** Experimental ABI v4 bulk transfer and scheduler-backed compute are implemented. Fabric captures live chunk snapshots on the server thread, dispatches FFM from a bounded background executor, and rejects results invalidated by chunk unload/reload or any block-state ID change detected by an exact owner-thread snapshot comparison. CI passes. General world-state mutation/commit is not implemented.
+**Status:** Experimental ABI v4 chunk bulk transfer and scheduler-backed compute remain implemented; ABI v5 adds scheduler-backed multi-chunk region transfer. Fabric captures live chunk snapshots on the server thread, dispatches FFM from a bounded background executor, and rejects results invalidated by chunk unload/reload or any block-state ID change detected by an exact owner-thread snapshot comparison. CI validates the native ABI and Kotlin FFM paths. General world-state mutation/commit is not implemented. Fabric captures live chunk snapshots on the server thread, dispatches FFM from a bounded background executor, and rejects results invalidated by chunk unload/reload or any block-state ID change detected by an exact owner-thread snapshot comparison. CI passes. General world-state mutation/commit is not implemented.
 
 ## Decision
 
