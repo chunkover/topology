@@ -69,13 +69,9 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
         FabricRegionCaptureSession session = FabricRegionSnapshotAdapter.INSTANCE.beginCapture(
             level,
             List.of(
-                second.getPos().x(), first.getPos().x()
-            ).stream().map(chunkX -> new net.minecraft.world.level.ChunkPos(chunkX, first.getPos().z()))
-                .map(position -> position.x() + 0)
-                .map(chunkX -> chunkX == first.getPos().x()
-                    ? new kotlin.Pair<>(first.getPos().x(), first.getPos().z())
-                    : new kotlin.Pair<>(second.getPos().x(), second.getPos().z()))
-                .toList(),
+                new kotlin.Pair<>(second.getPos().x(), second.getPos().z()),
+                new kotlin.Pair<>(first.getPos().x(), first.getPos().z())
+            ),
             regionSize,
             Math.floorDiv(baseChunkX, regionSize),
             Math.floorDiv(baseChunkZ, regionSize)
