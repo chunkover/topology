@@ -66,17 +66,41 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
         LevelChunk first = level.getChunkAt(new BlockPos(baseChunkX * 16, level.getMinY(), baseChunkZ * 16));
         LevelChunk second = level.getChunkAt(new BlockPos((baseChunkX + 1) * 16, level.getMinY(), baseChunkZ * 16));
 
-        FabricRegionCapture capture = FabricRegionSnapshotAdapter.INSTANCE.capture(
+        FabricRegionCaptureSession session = FabricRegionSnapshotAdapter.INSTANCE.beginCapture(
             level,
-            List.of(second, first),
+            List.of(
+                second.getPos().x(), first.getPos().x()
+            ).stream().map(chunkX -> new net.minecraft.world.level.ChunkPos(chunkX, first.getPos().z()))
+                .map(position -> position.x() + 0)
+                .map(chunkX -> chunkX == first.getPos().x()
+                    ? new kotlin.Pair<>(first.getPos().x(), first.getPos().z())
+                    : new kotlin.Pair<>(second.getPos().x(), second.getPos().z()))
+                .toList(),
             regionSize,
             Math.floorDiv(baseChunkX, regionSize),
-            Math.floorDiv(baseChunkZ, regionSize),
+            Math.floorDiv(baseChunkZ, regionSize)
+        );
+        var firstProgress = session.pump(
+            level,
+            1,
+            5_000_000L,
+            (chunkX, chunkZ) -> level.getChunkSource().getChunkNow(chunkX, chunkZ),
             (chunkX, chunkZ) -> 1L
         );
-
-        helper.assertTrue(capture.getChunks().size() == 2,
-            "region capture must retain both supplied loaded chunks");
+        helper.assertTrue(firstProgress.getProcessedChunks() == 1,
+            "region capture must respect its per-pump chunk allowance");
+        var secondProgress = session.pump(
+            level,
+            1,
+            5_000_000L,
+            (chunkX, chunkZ) -> level.getChunkSource().getChunkNow(chunkX, chunkZ),
+            (chunkX, chunkZ) -> 1L
+        );
+        helper.assertTrue(secondProgress.getState() == FabricRegionCaptureState.COMPLETE,
+            "incremental capture must complete after all chunks are copied");
+        FabricRegionCapture capture = session.result();
+        helper.assertTrue(capture != null && capture.getChunks().size() == 2,
+            "completed region capture must retain both detached chunks");
         helper.assertTrue(capture.getChunks().get(0).getChunkX() == baseChunkX,
             "region capture must sort chunks by Z then X");
         helper.assertTrue(
