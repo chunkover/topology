@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 use std::{mem, ptr, slice};
 
 use topology_runtime::{
-    ChunkSnapshot, ContextTask, MAX_SNAPSHOT_CELLS, RuntimeHandle, RuntimeHostError, TaskAccess,
+    ChunkSnapshot, ContextTask, MAX_REGION_SNAPSHOT_CELLS, MAX_REGION_SNAPSHOT_CHUNKS,
+    RegionChunkSnapshot, RegionLayout, RegionSnapshot, RuntimeHandle, RuntimeHostError,
+    TaskAccess,
     TaskGraph, process_runtime_host, summarize_chunk_columns,
 };
 
@@ -26,6 +28,19 @@ const HANDLE_MASK: u64 = 0x00ff_ffff_ffff_ffff;
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TopologyColumnSummary {
+    pub x: u16,
+    pub z: u16,
+    pub top_y: i32,
+    pub has_top: u32,
+    pub non_air_blocks: u32,
+}
+
+/// Stable C layout for one column in one chunk of a region (24 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TopologyRegionColumnSummary {
+    pub chunk_x: i32,
+    pub chunk_z: i32,
     pub x: u16,
     pub z: u16,
     pub top_y: i32,
@@ -502,6 +517,228 @@ pub extern "C" fn topology_chunk_summarize_scheduled(
                     Ok(_) => match published.lock() {
                         Ok(mut slot) => slot.take().map_or(STATUS_STALE, |summaries| {
                             write_summary_records(summaries, output);
+                            STATUS_OK
+                        }),
+                        Err(_) => STATUS_INTERNAL,
+                    },
+                    Err(topology_runtime::SchedulerError::Cancelled)
+                    | Err(topology_runtime::SchedulerError::Epoch(_)) => STATUS_STALE,
+                    Err(_) => STATUS_INTERNAL,
+                }
+            },
+        );
+        result.unwrap_or_else(status_for_error)
+    })) {
+        Ok(status) => status,
+        Err(_) => STATUS_INTERNAL,
+    }
+}
+
+/// Copies and schedules one bounded region snapshot over already-loaded chunks.
+///
+/// chunk_coordinates is interleaved signed (x,z) pairs. block_state_ids
+/// contains equally-shaped chunk snapshots concatenated in that same input order.
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+#[unsafe(no_mangle)]
+pub extern "C" fn topology_region_summarize_scheduled(
+    runtime: u64,
+    dimension: u64,
+    region_x: i32,
+    region_z: i32,
+    chunk_coordinates: *const i32,
+    chunk_count: u32,
+    block_state_ids: *const u32,
+    block_count: u32,
+    width: u32,
+    depth: u32,
+    height: u32,
+    min_y: i32,
+    output: *mut TopologyRegionColumnSummary,
+    output_capacity: u32,
+) -> i32 {
+    match catch_unwind(AssertUnwindSafe(|| {
+        let runtime = match decode_runtime(runtime) {
+            Ok(value) => value,
+            Err(status) => return status,
+        };
+        if !valid_child_handle(dimension)
+            || chunk_coordinates.is_null()
+            || block_state_ids.is_null()
+            || output.is_null()
+            || chunk_count == 0
+            || chunk_count as usize > MAX_REGION_SNAPSHOT_CHUNKS
+            || width == 0
+            || depth == 0
+            || height == 0
+        {
+            return STATUS_INVALID_ARGUMENT;
+        }
+        let cells_per_chunk = match (width as usize)
+            .checked_mul(depth as usize)
+            .and_then(|area| area.checked_mul(height as usize))
+        {
+            Some(cells) if cells > 0 => cells,
+            _ => return STATUS_INVALID_ARGUMENT,
+        };
+        let total_cells = match cells_per_chunk.checked_mul(chunk_count as usize) {
+            Some(cells) if cells <= MAX_REGION_SNAPSHOT_CELLS => cells,
+            _ => return STATUS_INVALID_ARGUMENT,
+        };
+        let columns_per_chunk = match (width as usize).checked_mul(depth as usize) {
+            Some(columns) => columns,
+            None => return STATUS_INVALID_ARGUMENT,
+        };
+        let total_columns = match columns_per_chunk.checked_mul(chunk_count as usize) {
+            Some(columns) if columns <= u32::MAX as usize => columns,
+            _ => return STATUS_INVALID_ARGUMENT,
+        };
+        if width > u16::MAX as u32
+            || depth > u16::MAX as u32
+            || height > u16::MAX as u32
+            || min_y.checked_add(height.saturating_sub(1) as i32).is_none()
+            || block_count as usize != total_cells
+            || output_capacity as usize < total_columns
+            || (chunk_coordinates as usize) % mem::align_of::<i32>() != 0
+            || (block_state_ids as usize) % mem::align_of::<u32>() != 0
+            || (output as usize) % mem::align_of::<TopologyRegionColumnSummary>() != 0
+        {
+            return STATUS_INVALID_ARGUMENT;
+        }
+        let coordinate_bytes = match (chunk_count as usize)
+            .checked_mul(2)
+            .and_then(|count| count.checked_mul(mem::size_of::<i32>()))
+        {
+            Some(bytes) => bytes,
+            None => return STATUS_INVALID_ARGUMENT,
+        };
+        let input_bytes = match total_cells.checked_mul(mem::size_of::<u32>()) {
+            Some(bytes) => bytes,
+            None => return STATUS_INVALID_ARGUMENT,
+        };
+        let output_bytes = match total_columns.checked_mul(mem::size_of::<TopologyRegionColumnSummary>()) {
+            Some(bytes) => bytes,
+            None => return STATUS_INVALID_ARGUMENT,
+        };
+        let coords_start = chunk_coordinates as usize;
+        let input_start = block_state_ids as usize;
+        let output_start = output as usize;
+        let coords_end = match coords_start.checked_add(coordinate_bytes) {
+            Some(end) => end,
+            None => return STATUS_INVALID_ARGUMENT,
+        };
+        let input_end = match input_start.checked_add(input_bytes) {
+            Some(end) => end,
+            None => return STATUS_INVALID_ARGUMENT,
+        };
+        let output_end = match output_start.checked_add(output_bytes) {
+            Some(end) => end,
+            None => return STATUS_INVALID_ARGUMENT,
+        };
+        let overlaps = |a_start: usize, a_end: usize, b_start: usize, b_end: usize| {
+            a_start < b_end && b_start < a_end
+        };
+        if overlaps(coords_start, coords_end, input_start, input_end)
+            || overlaps(coords_start, coords_end, output_start, output_end)
+            || overlaps(input_start, input_end, output_start, output_end)
+        {
+            return STATUS_INVALID_ARGUMENT;
+        }
+
+        // SAFETY: pointer validity, alignment, lengths, and non-overlap are
+        // validated above; both input arrays are copied before returning.
+        let coordinates = unsafe {
+            slice::from_raw_parts(chunk_coordinates, chunk_count as usize * 2)
+        };
+        let block_ids = unsafe { slice::from_raw_parts(block_state_ids, total_cells) };
+        let mut chunk_coords = Vec::with_capacity(chunk_count as usize);
+        let mut region_chunks = Vec::with_capacity(chunk_count as usize);
+        for index in 0..chunk_count as usize {
+            let chunk_x = coordinates[index * 2];
+            let chunk_z = coordinates[index * 2 + 1];
+            chunk_coords.push((chunk_x, chunk_z));
+            let start = index * cells_per_chunk;
+            let end = start + cells_per_chunk;
+            let snapshot = match ChunkSnapshot::new(
+                width as u16,
+                depth as u16,
+                min_y,
+                height as u16,
+                block_ids[start..end].to_vec(),
+            ) {
+                Ok(snapshot) => snapshot,
+                Err(_) => return STATUS_INVALID_ARGUMENT,
+            };
+            region_chunks.push(RegionChunkSnapshot { chunk_x, chunk_z, snapshot });
+        }
+        let layout = match RegionLayout::new(8, 8) {
+            Ok(layout) => layout,
+            Err(_) => return STATUS_INTERNAL,
+        };
+        let region_snapshot = match RegionSnapshot::new(
+            region_x,
+            region_z,
+            layout,
+            region_chunks,
+        ) {
+            Ok(snapshot) => Arc::new(snapshot),
+            Err(_) => return STATUS_INVALID_ARGUMENT,
+        };
+
+        let result = process_runtime_host().with_chunks_and_scheduler(
+            runtime,
+            dimension,
+            &chunk_coords,
+            |scheduler, _chunks, cancellation, epoch| {
+                let published = Arc::new(Mutex::new(None));
+                let task_published = Arc::clone(&published);
+                let task_snapshot = Arc::clone(&region_snapshot);
+                let mut graph = TaskGraph::new();
+                let task_id = graph.add_task_with_access(TaskAccess::new());
+                let mut tasks: BTreeMap<_, ContextTask> = BTreeMap::new();
+                tasks.insert(
+                    task_id,
+                    Box::new(move |context| {
+                        if context.is_cancelled() {
+                            return;
+                        }
+                        let summaries = topology_runtime::summarize_region(&task_snapshot);
+                        let _ = context.commit_if_current(|| {
+                            if let Ok(mut slot) = task_published.lock() {
+                                *slot = Some(summaries);
+                            }
+                        });
+                    }),
+                );
+                match scheduler.execute_graph_dynamic_with_context_epoch_cancellable(
+                    &graph,
+                    tasks,
+                    cancellation,
+                    &epoch,
+                ) {
+                    Ok(_) => match published.lock() {
+                        Ok(mut slot) => slot.take().map_or(STATUS_STALE, |summaries| {
+                            let mut records = Vec::with_capacity(total_columns);
+                            for chunk in summaries {
+                                for column in chunk.columns {
+                                    records.push(TopologyRegionColumnSummary {
+                                        chunk_x: chunk.chunk_x,
+                                        chunk_z: chunk.chunk_z,
+                                        x: column.x,
+                                        z: column.z,
+                                        top_y: column.top_non_air_y.unwrap_or(0),
+                                        has_top: u32::from(column.top_non_air_y.is_some()),
+                                        non_air_blocks: column.non_air_blocks,
+                                    });
+                                }
+                            }
+                            if records.len() != total_columns {
+                                return STATUS_INTERNAL;
+                            }
+                            // SAFETY: output capacity and exclusive writable
+                            // memory were validated before task submission.
+                            unsafe {
+                                ptr::copy_nonoverlapping(records.as_ptr(), output, records.len())
+                            };
                             STATUS_OK
                         }),
                         Err(_) => STATUS_INTERNAL,
