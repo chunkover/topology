@@ -10,10 +10,8 @@ use std::{mem, ptr, slice};
 
 use topology_runtime::{
     ChunkSnapshot, ContextTask, MAX_REGION_SNAPSHOT_CELLS, MAX_REGION_SNAPSHOT_CHUNKS,
-    MAX_SNAPSHOT_CELLS,
-    RegionChunkSnapshot, RegionLayout, RegionSnapshot, RuntimeHandle, RuntimeHostError,
-    TaskAccess,
-    TaskGraph, process_runtime_host, summarize_chunk_columns,
+    MAX_SNAPSHOT_CELLS, RegionChunkSnapshot, RegionLayout, RegionSnapshot, RuntimeHandle,
+    RuntimeHostError, TaskAccess, TaskGraph, process_runtime_host, summarize_chunk_columns,
 };
 
 pub const ABI_VERSION: u32 = 5;
@@ -616,10 +614,11 @@ pub extern "C" fn topology_region_summarize_scheduled(
             Some(bytes) => bytes,
             None => return STATUS_INVALID_ARGUMENT,
         };
-        let output_bytes = match total_columns.checked_mul(mem::size_of::<TopologyRegionColumnSummary>()) {
-            Some(bytes) => bytes,
-            None => return STATUS_INVALID_ARGUMENT,
-        };
+        let output_bytes =
+            match total_columns.checked_mul(mem::size_of::<TopologyRegionColumnSummary>()) {
+                Some(bytes) => bytes,
+                None => return STATUS_INVALID_ARGUMENT,
+            };
         let coords_start = chunk_coordinates as usize;
         let input_start = block_state_ids as usize;
         let output_start = output as usize;
@@ -647,9 +646,8 @@ pub extern "C" fn topology_region_summarize_scheduled(
 
         // SAFETY: pointer validity, alignment, lengths, and non-overlap are
         // validated above; both input arrays are copied before returning.
-        let coordinates = unsafe {
-            slice::from_raw_parts(chunk_coordinates, chunk_count as usize * 2)
-        };
+        let coordinates =
+            unsafe { slice::from_raw_parts(chunk_coordinates, chunk_count as usize * 2) };
         let block_ids = unsafe { slice::from_raw_parts(block_state_ids, total_cells) };
         let mut chunk_coords = Vec::with_capacity(chunk_count as usize);
         let mut region_chunks = Vec::with_capacity(chunk_count as usize);
@@ -669,18 +667,17 @@ pub extern "C" fn topology_region_summarize_scheduled(
                 Ok(snapshot) => snapshot,
                 Err(_) => return STATUS_INVALID_ARGUMENT,
             };
-            region_chunks.push(RegionChunkSnapshot { chunk_x, chunk_z, snapshot });
+            region_chunks.push(RegionChunkSnapshot {
+                chunk_x,
+                chunk_z,
+                snapshot,
+            });
         }
         let layout = match RegionLayout::new(8, 8) {
             Ok(layout) => layout,
             Err(_) => return STATUS_INTERNAL,
         };
-        let region_snapshot = match RegionSnapshot::new(
-            region_x,
-            region_z,
-            layout,
-            region_chunks,
-        ) {
+        let region_snapshot = match RegionSnapshot::new(region_x, region_z, layout, region_chunks) {
             Ok(snapshot) => Arc::new(snapshot),
             Err(_) => return STATUS_INVALID_ARGUMENT,
         };
@@ -859,7 +856,7 @@ mod tests {
         let coordinates = [1_i32, 0, 0, 0];
         let input = [
             0_u32, 0, 0, 0, 4, 0, // chunk (1, 0)
-            1, 0, 0, 2, 3, 0,     // chunk (0, 0)
+            1, 0, 0, 2, 3, 0, // chunk (0, 0)
         ];
         let mut output = [TopologyRegionColumnSummary {
             chunk_x: 99,
@@ -890,7 +887,15 @@ mod tests {
             STATUS_OK
         );
         assert_eq!((output[0].chunk_x, output[0].chunk_z), (0, 0));
-        assert_eq!((output[0].x, output[0].z, output[0].top_y, output[0].non_air_blocks), (0, 0, -2, 2));
+        assert_eq!(
+            (
+                output[0].x,
+                output[0].z,
+                output[0].top_y,
+                output[0].non_air_blocks
+            ),
+            (0, 0, -2, 2)
+        );
         assert_eq!((output[1].chunk_x, output[1].chunk_z), (0, 0));
         assert_eq!((output[2].chunk_x, output[2].chunk_z), (1, 0));
         assert_eq!((output[2].top_y, output[2].non_air_blocks), (-2, 1));
@@ -916,7 +921,10 @@ mod tests {
             STATUS_UNKNOWN_HANDLE
         );
         assert_eq!(topology_chunk_unload(runtime, dimension, 0, 0), STATUS_OK);
-        assert_eq!(topology_dimension_destroy(runtime, world, dimension), STATUS_OK);
+        assert_eq!(
+            topology_dimension_destroy(runtime, world, dimension),
+            STATUS_OK
+        );
         assert_eq!(topology_world_destroy(runtime, world), STATUS_OK);
         assert_eq!(topology_runtime_destroy(runtime), STATUS_OK);
     }
