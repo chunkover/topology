@@ -97,6 +97,27 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
         FabricRegionCapture capture = session.result();
         helper.assertTrue(capture != null && capture.getChunks().size() == 2,
             "completed region capture must retain both detached chunks");
+
+        FabricRegionValidationSession validation = new FabricRegionValidationSession(capture);
+        int[] validatedChunks = {0};
+        helper.assertTrue(
+            validation.validateNext(source -> {
+                validatedChunks[0]++;
+                return true;
+            }) == dev.chunkover.topology.loader.WorkloadValidationResult.DEFERRED,
+            "region validation must defer after checking only one contributor"
+        );
+        helper.assertTrue(validatedChunks[0] == 1,
+            "one validation pass must inspect at most one chunk");
+        helper.assertTrue(
+            validation.validateNext(source -> {
+                validatedChunks[0]++;
+                return true;
+            }) == dev.chunkover.topology.loader.WorkloadValidationResult.CURRENT,
+            "region validation must become current only after every contributor passes"
+        );
+        helper.assertTrue(validatedChunks[0] == 2,
+            "the final validation pass must inspect the remaining contributor");
         helper.assertTrue(capture.getChunks().get(0).getChunkX() == baseChunkX,
             "region capture must sort chunks by Z then X");
         helper.assertTrue(
