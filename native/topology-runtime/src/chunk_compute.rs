@@ -137,8 +137,7 @@ pub fn summarize_chunk_columns(snapshot: &ChunkSnapshot) -> Vec<ChunkColumnSumma
         .into_par_iter()
         .map(|batch| {
             let first_y = batch * COLUMN_SUMMARY_BATCH_HEIGHT;
-            let end_y = (first_y + COLUMN_SUMMARY_BATCH_HEIGHT)
-                .min(usize::from(snapshot.height));
+            let end_y = (first_y + COLUMN_SUMMARY_BATCH_HEIGHT).min(usize::from(snapshot.height));
             let mut columns = (0..column_count)
                 .map(|column| ChunkColumnSummary {
                     x: (column % width) as u16,
