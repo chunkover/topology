@@ -23,17 +23,24 @@ A region is the first useful aggregation boundary above one chunk. The native AP
 
 The current operation is deliberately independent per chunk. It does not infer neighbor availability, read live world state, exchange mutable chunk ownership, or perform cross-boundary simulation. Future region algorithms must declare neighbor dependencies explicitly and define their missing-neighbor policy before implementation.
 
-## Safety boundary
+## Fabric capture and revalidation adapter
 
-Capture and revalidation remain JVM/Fabric responsibilities. A future Fabric adapter must:
+`FabricRegionSnapshotAdapter` now implements the owner-thread capture boundary for a caller-supplied collection of already-loaded `LevelChunk` instances. It never requests chunks or causes chunk loading. The caller supplies the region coordinates, region width in chunks, and a generation lookup. The adapter verifies that all chunks belong to the supplied `ServerLevel`, are in the requested region, have unique coordinates, and have an active positive lifecycle generation. It sorts by Z then X and copies each chunk through the existing primitive block-state adapter.
+
+The JVM capture is bounded to 256 chunks and 4,194,304 aggregate block-state cells. It records the world's `minY` and height and retains no `LevelChunk` references. Its revision check must be invoked on the owner thread and re-fetches each contributing chunk using a non-loading lookup. It returns false if any chunk is unavailable, belongs to another level, has a different generation, or has different block-state IDs. This makes validation all-or-nothing across the captured region.
+
+A GameTest exercises two loaded chunks, deterministic ordering, successful unchanged validation, and invalidation when one contributing chunk changes.
+
+## Remaining safety boundary
+
+The adapter is a capture/validation primitive only. It is not yet connected to a region workload, FFM transfer, or publication path. A future integration must:
 1. Select only already-loaded chunks on the server owner thread.
-2. Capture a bounded set of primitive block-state snapshots.
-3. Record each chunk's lifecycle generation and exact source revision.
-4. Dispatch only detached immutable data.
-5. Revalidate every contributing chunk before publishing any result.
-6. Discard the entire aggregate result if any required source chunk is stale, unloaded, replaced, or changed.
+2. Respect a per-tick capture budget; the aggregate cell cap is a hard memory bound, not a tick-time guarantee.
+3. Dispatch only detached immutable data.
+4. Revalidate every contributing chunk before publishing any result.
+5. Discard the entire aggregate result if any required source chunk is stale, unloaded, replaced, or changed.
 
-A region result cannot be partially published based on only the chunks that remain current. The first integration should remain read-only until all contributing chunk revisions can be validated together.
+A region result cannot be partially published based on only the chunks that remain current. The current adapter deliberately leaves scheduling and native transfer to the next integration stage.
 
 ## Non-goals and limitations
 
