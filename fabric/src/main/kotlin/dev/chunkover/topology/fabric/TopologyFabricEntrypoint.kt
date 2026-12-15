@@ -118,7 +118,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         )
                         when (submission) {
                             ChunkSummaryQueueResult.ACCEPTED -> context.source.sendSuccess(
-                                { Component.literal("Topology queued loaded chunks in region ($regionX, $regionZ) for incremental capture") },
+                                { Component.literal("Topology queued a bounded sample of loaded chunks in region ($regionX, $regionZ) for incremental capture") },
                                 false,
                             )
                             ChunkSummaryQueueResult.SATURATED -> {
@@ -560,12 +560,21 @@ public class TopologyFabricEntrypoint : ModInitializer {
             if (regionCaptureSessions.size + regionSummarySessions.size >= MAX_PENDING_REGION_SUMMARY_SESSIONS) {
                 return ChunkSummaryQueueResult.SATURATED
             }
+            val cellsPerChunk = 16L * 16L * level.height
+            if (cellsPerChunk <= 0L) return ChunkSummaryQueueResult.SATURATED
+            val maximumChunks = minOf(
+                REGION_SIZE_CHUNKS * REGION_SIZE_CHUNKS,
+                (FabricRegionSnapshotAdapter.MAX_REGION_CELLS / cellsPerChunk).toInt(),
+            )
+            if (maximumChunks <= 0) return ChunkSummaryQueueResult.SATURATED
             val coordinates = levels[dimension]
                 .orEmpty()
                 .filter { (x, z) ->
                     Math.floorDiv(x, REGION_SIZE_CHUNKS) == regionX &&
                         Math.floorDiv(z, REGION_SIZE_CHUNKS) == regionZ
                 }
+                .sortedWith(compareBy<Pair<Int, Int>>({ it.second }, { it.first }))
+                .take(maximumChunks)
             if (coordinates.isEmpty()) return ChunkSummaryQueueResult.SATURATED
             val capture = FabricRegionSnapshotAdapter.beginCapture(
                 level,
@@ -817,7 +826,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         const val NATIVE_LIBRARY_PROPERTY = "topology.native.library"
         const val WORKER_COUNT_PROPERTY = "topology.worker-count"
         const val MAX_PENDING_CHUNK_SUMMARY_SESSIONS = 16
-        const val MAX_PENDING_REGION_SUMMARY_SESSIONS = 4
+        const val MAX_PENDING_REGION_SUMMARY_SESSIONS = 1
         const val MAX_REGION_CAPTURE_CHUNKS_PER_TICK = 1
         const val REGION_SIZE_CHUNKS = 8
 
