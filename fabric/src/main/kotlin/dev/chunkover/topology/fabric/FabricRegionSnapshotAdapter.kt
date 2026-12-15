@@ -1,7 +1,6 @@
 package dev.chunkover.topology.fabric
 
 import net.minecraft.server.level.ServerLevel
-import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.chunk.LevelChunk
 
 /**
