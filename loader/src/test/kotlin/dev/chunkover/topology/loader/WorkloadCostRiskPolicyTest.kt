@@ -103,7 +103,7 @@ class WorkloadCostRiskPolicyTest {
         val combined = policy.evaluate(1_000L, accuracy, tail,
             AdaptiveWorkloadTickBudgetController.Pressure.HIGH)
         assertEquals(250L, combined.uncertaintyPremiumNanos)
-        assertEquals(250L, combined.tailRiskPremiumNanos)
+        assertEquals(0L, combined.tailRiskPremiumNanos)
         assertEquals(1_250L, combined.riskAdjustedComputeCostNanos)
     }
 
