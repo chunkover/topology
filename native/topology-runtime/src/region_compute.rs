@@ -6,7 +6,7 @@
 use rayon::prelude::*;
 
 use crate::{
-    ChunkColumnSummary, ChunkSnapshot, ChunkSnapshotError, RegionLayout,
+    ChunkColumnSummary, ChunkSnapshot, RegionLayout,
     summarize_chunk_columns,
 };
 
