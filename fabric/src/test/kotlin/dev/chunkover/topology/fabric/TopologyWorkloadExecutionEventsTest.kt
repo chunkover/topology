@@ -61,7 +61,7 @@ class TopologyWorkloadExecutionEventsTest {
             registry = registry,
             factories = listOf(brokenBatch, goodBatch),
             create = { factory ->
-                if (factory === brokenBatch) listOf(binding, binding) else factory.create(null, registry)
+                if (factory === brokenBatch) listOf(binding, binding) else listOf(binding)
             },
             onFailure = failures::add,
         )
@@ -107,7 +107,7 @@ class TopologyWorkloadExecutionEventsTest {
         val accepted = TopologyWorkloadExecutionEvents.collectBindings(
             registry,
             factories,
-            create = { it.create(null, registry) },
+            create = { if (it === factories.first()) listOf(invalid) else listOf(valid) },
             onFailure = failures::add,
         )
 
