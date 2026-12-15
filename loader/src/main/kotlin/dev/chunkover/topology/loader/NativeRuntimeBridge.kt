@@ -78,11 +78,11 @@ public class NativeRuntimeBridge(
         var failure: Throwable? = null
         runCatching { api.cancel(handle) }.onFailure { failure = it }
         runCatching { api.destroyRuntime(handle) }.onFailure {
-            if (failure == null) failure = it else failure?.addSuppressed(it)
+            if (failure == null) failure = it else failure.addSuppressed(it)
         }
         (api as? AutoCloseable)?.let { closeable ->
             runCatching { closeable.close() }.onFailure {
-                if (failure == null) failure = it else failure?.addSuppressed(it)
+                if (failure == null) failure = it else failure.addSuppressed(it)
             }
         }
         closed = true
