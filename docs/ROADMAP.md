@@ -37,6 +37,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add a scalar/Rayon native chunk column-summary kernel and Rust-side reference tests.
 - [x] Add experimental ABI v3 bounded bulk snapshot transfer and Java 25 FFM/Kotlin synthetic-data integration test.
 - [x] Add experimental ABI v4 scheduler-backed chunk-summary operation using the persistent native Scheduler, chunk cancellation, and epoch-checked result publication.
+- [x] Add experimental ABI v5 scheduler-backed multi-chunk region summaries, validating loaded native chunk contexts and linking cancellation to every contributing chunk lifecycle.
 
 ## Phase 3 — Scheduler, determinism, and observability foundation
 - [x] Add deterministic dependency graph, bounded Rayon execution, access sets, conflict-aware scheduling, and dynamic ready queue.
@@ -55,6 +56,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Expose per-task JVM timing snapshots for owner-thread capture, executor queue wait, detached compute, completion-queue delay, and owner-thread completion handling.
 - [x] Add session- and workload-level aggregate counters, active/peak concurrency, and duration summaries while bounding retained per-task samples.
 - [x] Add cooperative per-owner-tick limits for completion draining and workload admission, with independent count caps; apply a conservative completion-drain preset to Fabric END_SERVER_TICK and document that a single callback/capture cannot be preempted.
+- [x] Add deferred owner-thread workload validation that resumes across drain passes without retrying within the same tick; retain admission capacity until validation reaches a terminal state.
 - [x] Add deterministic EWMA/hysteresis adaptive tick-pressure control for Fabric completion draining, bounded by minimum/maximum cooperative budgets.
 - [ ] Add cross-session telemetry persistence/export, percentile histograms, and instrumentation-overhead benchmarks.
 - [x] Connect the coordinator to Fabric END_SERVER_TICK and route the opt-in chunk-summary diagnostic through a typed workload definition and the existing scheduler-backed Rust ABI.
@@ -65,6 +67,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Route built-in `/topology analyze-chunk` requests through bounded one-binding execution sessions, defer snapshot capture until tick admission, and share the cooperative tick budget across MOD and diagnostic sessions.
 - [x] Rework the native block-state column summary to scan contiguous X/Z planes in parallel vertical batches, then deterministically merge per-batch summaries; add cross-batch correctness coverage.
 - [x] Add a bounded immutable native region snapshot, validating signed chunk membership, duplicate coordinates, consistent dimensions/Y ranges, deterministic ordering, and aggregate cell limits; compute independent chunk summaries concurrently.
+- [x] Connect incremental Fabric region capture to the shared END_SERVER_TICK budget and add the opt-in `/topology analyze-region` workload. Transfer detached snapshots through ABI v5, schedule the native region kernel, and validate each contributing chunk across separate owner-thread completion passes before publication.
 - [x] Add an incremental Fabric region-capture session with per-pump chunk/time allowances; it retains only coordinates and detached arrays, re-fetches already-loaded chunks without loading, and atomically revalidates all contributors. Integration with the global server tick budget, native FFM scheduling, and publication remains pending.
 - [ ] Bind MOD-registered workload descriptors automatically to audited immutable snapshot providers, bounded native submission, cancellation propagation, and typed result publication.
 - [ ] Evaluate Rayon for isolated data-parallel kernels.
