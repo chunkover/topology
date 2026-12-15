@@ -1,6 +1,7 @@
 {
   "required": true,
   "package": "dev.chunkover.topology.fabric.mixin",
+  "plugin": "dev.chunkover.topology.fabric.TopologyMixinConfigPlugin",
   "mixins": [
     "BlockEntityDirtyMarkMixin"
   ],
