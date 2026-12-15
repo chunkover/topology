@@ -64,6 +64,7 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Add a Fabric server-scoped executable workload factory event. Factories run on the owner thread, must return bindings matching registered metadata, are isolated transactionally, and feed one finite per-server dependency session pumped under the adaptive END_SERVER_TICK budget. This is an explicit MOD integration seam, not recurring scheduling or vanilla tick parallelization.
 - [x] Route built-in `/topology analyze-chunk` requests through bounded one-binding execution sessions, defer snapshot capture until tick admission, and share the cooperative tick budget across MOD and diagnostic sessions.
 - [x] Rework the native block-state column summary to scan contiguous X/Z planes in parallel vertical batches, then deterministically merge per-batch summaries; add cross-batch correctness coverage.
+- [x] Add a bounded immutable native region snapshot, validating signed chunk membership, duplicate coordinates, deterministic ordering, and aggregate cell limits; compute independent chunk summaries concurrently. Fabric capture/revalidation integration remains pending.
 - [ ] Bind MOD-registered workload descriptors automatically to audited immutable snapshot providers, bounded native submission, cancellation propagation, and typed result publication.
 - [ ] Evaluate Rayon for isolated data-parallel kernels.
 
