@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated: 2026-12-14
+Updated: 2026-12-15
 
 ## Repository state
 
