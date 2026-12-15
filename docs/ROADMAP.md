@@ -20,7 +20,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Implement per-server MOD workload-definition registration, callback lifecycle, and `/topology workloads` diagnostics (metadata discovery only).
 - [x] Add workload dependency declarations, deterministic prerequisite-first ordering, and parallelizable execution layers; missing dependencies and cycles fail closed.
 - [x] Add a loader-independent ASM transformation registry/pipeline with deterministic priority ordering, class filters, registration lifecycle, failure context, and bytecode-level tests.
-- [x] Bridge the ASM pipeline into Fabric's Mixin `preApply` lifecycle through an early-loaded config plugin. The hook is limited to classes already targeted by the explicit Mixin configuration; no gameplay transformation is registered by default yet.
+- [x] Bridge the ASM pipeline into Fabric's Mixin `preApply` lifecycle through an early-loaded config plugin, restricted to explicitly configured Mixin targets.
+- [x] Register the first concrete allowlisted Minecraft transformation: inject a server-side `BlockEntity#setChanged` invalidation notification through ASM. The notification is conservative metadata only; it does not claim complete BlockEntity mutation coverage.
 - [ ] Launch an unmodified client and dedicated server through the development environment.
 - [ ] Build explicit compatibility-level conformance tests for the initial Fabric target.
 
