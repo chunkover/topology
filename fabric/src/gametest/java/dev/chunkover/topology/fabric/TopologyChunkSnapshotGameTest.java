@@ -109,6 +109,16 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
             "an unchanged loaded region must match its captured revisions"
         );
 
+        helper.assertTrue(
+            !FabricRegionSnapshotAdapter.INSTANCE.matches(
+                level,
+                capture,
+                (chunkX, chunkZ) -> level.getChunkSource().getChunkNow(chunkX, chunkZ),
+                (chunkX, chunkZ) -> chunkX == baseChunkX + 1 ? 2L : 1L
+            ),
+            "a new load generation in any contributing chunk must invalidate the whole region"
+        );
+
         BlockPos changedPosition = new BlockPos((baseChunkX + 1) * 16 + 1, level.getMinY() + 1, baseChunkZ * 16 + 1);
         level.setBlockAndUpdate(changedPosition, Blocks.STONE.defaultBlockState());
         helper.assertTrue(
