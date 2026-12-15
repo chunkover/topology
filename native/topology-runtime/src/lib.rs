@@ -11,6 +11,7 @@ mod lifecycle;
 mod message;
 mod metrics;
 mod region;
+mod region_compute;
 mod region_scheduler;
 mod resource;
 mod runtime_host;
@@ -32,6 +33,10 @@ pub use message::{
 };
 pub use metrics::{SchedulerMetricsSnapshot, WorkerMetricsSnapshot};
 pub use region::{RegionContext, RegionId, RegionLayout, RegionOwnershipError};
+pub use region_compute::{
+    MAX_REGION_SNAPSHOT_CELLS, MAX_REGION_SNAPSHOT_CHUNKS, RegionChunkSnapshot,
+    RegionChunkSummary, RegionSnapshot, RegionSnapshotError, summarize_region,
+};
 pub use region_scheduler::{RegionTask, RegionTaskContext, RegionTaskGraph, RegionTaskGraphError};
 pub use resource::{Resource, ResourceAccessError, TaskContext};
 pub use runtime_host::{RuntimeHandle, RuntimeHost, RuntimeHostError, process_runtime_host};
