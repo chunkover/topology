@@ -126,7 +126,12 @@ impl RegionSnapshot {
             }
         }
 
-        Ok(Self {\n            region_x,\n            region_z,\n            layout,\n            chunks,\n        })
+        Ok(Self {
+            region_x,
+            region_z,
+            layout,
+            chunks,
+        })
     }
 
     #[must_use]
@@ -201,7 +206,10 @@ mod tests {
         let first = summarize_region(&region);
         let second = summarize_region(&region);
         assert_eq!(
-            first\n                .iter()\n                .map(|item| (item.chunk_x, item.chunk_z))\n                .collect::<Vec<_>>(),
+            first
+                .iter()
+                .map(|item| (item.chunk_x, item.chunk_z))
+                .collect::<Vec<_>>(),
             vec![(-2, 0), (-1, 0), (-1, 1)]
         );
         assert_eq!(first, second);
@@ -219,7 +227,9 @@ mod tests {
         ));
         assert!(matches!(
             RegionSnapshot::new(
-                0,\n                0,\n                layout,
+                0,
+                0,
+                layout,
                 vec![chunk(0, 0, vec![0; 8]), chunk(0, 0, vec![1; 8])]
             ),
             Err(RegionSnapshotError::DuplicateChunk { .. })
@@ -244,7 +254,12 @@ mod tests {
     fn negative_coordinates_use_euclidean_region_membership() {
         let layout = RegionLayout::new(8, 8).unwrap();
         let region = RegionSnapshot::new(
-            -1,\n            -1,\n            layout,\n            vec![chunk(-8, -8, vec![0; 8]), chunk(-1, -1, vec![0; 8])],\n        )\n        .unwrap();
+            -1,
+            -1,
+            layout,
+            vec![chunk(-8, -8, vec![0; 8]), chunk(-1, -1, vec![0; 8])],
+        )
+        .unwrap();
         assert_eq!(region.chunks().len(), 2);
         assert!(matches!(
             RegionSnapshot::new(-1, -1, layout, vec![chunk(0, -1, vec![0; 8])]),
