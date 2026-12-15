@@ -2,6 +2,7 @@ package dev.chunkover.topology.fabric;
 
 import java.lang.reflect.Method;
 import java.util.Set;
+import java.util.List;
 
 import dev.chunkover.topology.loader.BlockEntityMembershipRevision;
 import dev.chunkover.topology.loader.ChunkSnapshotRevision;
@@ -53,6 +54,52 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
             "snapshot must preserve the real block-state ID at the placed stone position");
         helper.assertTrue(expectedStateId == Block.getId(Blocks.STONE.defaultBlockState()),
             "the test fixture must resolve to the vanilla stone state");
+        helper.succeed();
+    }
+
+    @GameTest
+    public void capturesAndAtomicallyRevalidatesLoadedRegionChunks(GameTestHelper helper) {
+        var level = helper.getLevel();
+        int regionSize = 8;
+        int baseChunkX = Math.floorDiv(helper.absolutePos(new BlockPos(1, 1, 1)).getX() >> 4, regionSize) * regionSize;
+        int baseChunkZ = Math.floorDiv(helper.absolutePos(new BlockPos(1, 1, 1)).getZ() >> 4, regionSize) * regionSize;
+        LevelChunk first = level.getChunkAt(new BlockPos(baseChunkX * 16, level.getMinY(), baseChunkZ * 16));
+        LevelChunk second = level.getChunkAt(new BlockPos((baseChunkX + 1) * 16, level.getMinY(), baseChunkZ * 16));
+
+        FabricRegionCapture capture = FabricRegionSnapshotAdapter.INSTANCE.capture(
+            level,
+            List.of(second, first),
+            regionSize,
+            Math.floorDiv(baseChunkX, regionSize),
+            Math.floorDiv(baseChunkZ, regionSize),
+            (chunkX, chunkZ) -> 1L
+        );
+
+        helper.assertTrue(capture.getChunks().size() == 2,
+            "region capture must retain both supplied loaded chunks");
+        helper.assertTrue(capture.getChunks().get(0).getChunkX() == baseChunkX,
+            "region capture must sort chunks by Z then X");
+        helper.assertTrue(
+            FabricRegionSnapshotAdapter.INSTANCE.matches(
+                level,
+                capture,
+                (chunkX, chunkZ) -> level.getChunkSource().getChunkNow(chunkX, chunkZ),
+                (chunkX, chunkZ) -> 1L
+            ),
+            "an unchanged loaded region must match its captured revisions"
+        );
+
+        BlockPos changedPosition = new BlockPos((baseChunkX + 1) * 16 + 1, level.getMinY() + 1, baseChunkZ * 16 + 1);
+        level.setBlockAndUpdate(changedPosition, Blocks.STONE.defaultBlockState());
+        helper.assertTrue(
+            !FabricRegionSnapshotAdapter.INSTANCE.matches(
+                level,
+                capture,
+                (chunkX, chunkZ) -> level.getChunkSource().getChunkNow(chunkX, chunkZ),
+                (chunkX, chunkZ) -> 1L
+            ),
+            "a change in any contributing chunk must invalidate the entire region capture"
+        );
         helper.succeed();
     }
 
