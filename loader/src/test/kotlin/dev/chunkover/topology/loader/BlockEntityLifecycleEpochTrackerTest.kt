@@ -78,4 +78,23 @@ class BlockEntityLifecycleEpochTrackerTest {
         assertNotEquals(first, second)
         assertEquals(second, tracker.currentEpoch("minecraft:overworld", 0, 0))
     }
+    @Test
+    fun concurrentDirtyMarksAdvanceEpochWithoutLostUpdates() {
+        val tracker = BlockEntityLifecycleEpochTracker()
+        val initial = tracker.chunkLoaded("minecraft:overworld", 1, 1)
+        val workers = 8
+        val marksPerWorker = 250
+        val threads = List(workers) {
+            Thread {
+                repeat(marksPerWorker) {
+                    tracker.dataMarkedChanged("minecraft:overworld", 1, 1)
+                }
+            }.apply { start() }
+        }
+
+        threads.forEach(Thread::join)
+
+        assertEquals(initial + workers * marksPerWorker, tracker.currentEpoch("minecraft:overworld", 1, 1))
+    }
+
 }
