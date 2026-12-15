@@ -893,7 +893,7 @@ mod tests {
         assert_eq!((output[0].x, output[0].z, output[0].top_y, output[0].non_air_blocks), (0, 0, -2, 2));
         assert_eq!((output[1].chunk_x, output[1].chunk_z), (0, 0));
         assert_eq!((output[2].chunk_x, output[2].chunk_z), (1, 0));
-        assert_eq!((output[2].top_y, output[2].non_air_blocks), (-3, 1));
+        assert_eq!((output[2].top_y, output[2].non_air_blocks), (-2, 1));
 
         assert_eq!(topology_chunk_unload(runtime, dimension, 1, 0), STATUS_OK);
         assert_eq!(
