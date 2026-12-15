@@ -45,17 +45,38 @@ public object TopologyWorkloadExecutionEvents {
         registry: WorkloadRegistry,
         onFailure: (Throwable) -> Unit,
     ): List<WorkloadExecutionBinding> {
+        return collectBindings(
+            registry = registry,
+            factories = factories.toList(),
+            create = { factory -> factory.create(server, registry) },
+            onFailure = onFailure,
+        )
+    }
+
+    internal fun collectBindings(
+        registry: WorkloadRegistry,
+        factories: Collection<TopologyWorkloadExecutionFactory>,
+        create: (TopologyWorkloadExecutionFactory) -> Collection<WorkloadExecutionBinding>,
+        onFailure: (Throwable) -> Unit,
+    ): List<WorkloadExecutionBinding> {
         val bindings = LinkedHashMap<String, WorkloadExecutionBinding>()
         factories.forEach { factory ->
             try {
-                factory.create(server, registry).forEach { binding ->
-                    val previous = bindings.putIfAbsent(binding.descriptor.id, binding)
-                    require(previous == null) {
-                        "duplicate executable workload binding: ${binding.descriptor.id}"
+                // Treat each factory as one transaction: a bad binding must not
+                // leave a partially accepted batch behind.
+                val candidate = LinkedHashMap<String, WorkloadExecutionBinding>()
+                create(factory).forEach { binding ->
+                    val id = binding.descriptor.id
+                    require(registry.find(id) == binding.descriptor) {
+                        "executable workload must have matching registered metadata: $id"
+                    }
+                    require(id !in bindings && candidate.putIfAbsent(id, binding) == null) {
+                        "duplicate executable workload binding: $id"
                     }
                 }
+                bindings.putAll(candidate)
             } catch (failure: Throwable) {
-                onFailure(failure)
+                runCatching { onFailure(failure) }
             }
         }
         return bindings.values.toList()
