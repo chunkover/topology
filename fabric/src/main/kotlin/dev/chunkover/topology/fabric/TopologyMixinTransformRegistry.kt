@@ -5,6 +5,7 @@ import dev.chunkover.topology.loader.TopologyClassTransformer
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.InsnList
+import org.objectweb.asm.tree.InsnNode
 import org.objectweb.asm.tree.MethodInsnNode
 import org.objectweb.asm.tree.VarInsnNode
 
@@ -21,6 +22,7 @@ public object TopologyMixinTransformRegistry {
 
     init {
         TRANSFORMER.register(BlockEntityDirtyMarkTransformation)
+        TRANSFORMER.register(BlockStateMutationHintTransformation)
     }
 }
 
@@ -73,6 +75,78 @@ private object BlockEntityDirtyMarkTransformation : TopologyClassTransformation 
             )
         }
         method.instructions.insert(callback)
+        return true
+    }
+}
+
+
+/**
+ * Adds an early invalidation hint after LevelChunk#setBlockState returns.
+ *
+ * This hook covers the normal chunk API only. It is deliberately not a trusted
+ * revision provider: section palette writes and other replacement/bulk paths
+ * may bypass this method, so exact block-state comparison remains mandatory.
+ */
+private object BlockStateMutationHintTransformation : TopologyClassTransformation {
+    override val id: String = "topology.fabric.block-state-mutation-hint"
+    override val priority: Int = 110
+
+    override fun matches(internalName: String): Boolean =
+        internalName == "net/minecraft/world/level/chunk/LevelChunk" ||
+            internalName == "net/minecraft/class_2818"
+
+    override fun transform(classNode: ClassNode): Boolean {
+        val intermediary = classNode.name == "net/minecraft/class_2818"
+        val methodName = if (intermediary) "method_12010" else "setBlockState"
+        val blockPosDescriptor = if (intermediary) {
+            "Lnet/minecraft/class_2338;"
+        } else {
+            "Lnet/minecraft/core/BlockPos;"
+        }
+        val blockStateDescriptor = if (intermediary) {
+            "Lnet/minecraft/class_2680;"
+        } else {
+            "Lnet/minecraft/world/level/block/state/BlockState;"
+        }
+        val descriptor = "($blockPosDescriptor$blockStateDescriptor" +
+            "I)$blockStateDescriptor"
+        val method = classNode.methods.firstOrNull {
+            it.name == methodName && it.desc == descriptor
+        } ?: return false
+
+        val returns = method.instructions.toArray().filterIsInstance<InsnNode>()
+            .filter { it.opcode == Opcodes.ARETURN }
+        if (returns.isEmpty()) return false
+
+        val chunkDescriptor = if (intermediary) {
+            "Lnet/minecraft/class_2818;"
+        } else {
+            "Lnet/minecraft/world/level/chunk/LevelChunk;"
+        }
+        val callbackDescriptor = "($chunkDescriptor)V"
+        for (returnInstruction in returns) {
+            val alreadyInjected = method.instructions.toArray().any { instruction ->
+                instruction is MethodInsnNode &&
+                    instruction.owner == "dev/chunkover/topology/fabric/TopologyBlockStateHooks" &&
+                    instruction.name == "onSetBlockState" &&
+                    instruction.desc == callbackDescriptor
+            }
+            if (alreadyInjected) continue
+
+            val callback = InsnList().apply {
+                add(VarInsnNode(Opcodes.ALOAD, 0))
+                add(
+                    MethodInsnNode(
+                        Opcodes.INVOKESTATIC,
+                        "dev/chunkover/topology/fabric/TopologyBlockStateHooks",
+                        "onSetBlockState",
+                        callbackDescriptor,
+                        false,
+                    ),
+                )
+            }
+            method.instructions.insertBefore(returnInstruction, callback)
+        }
         return true
     }
 }
