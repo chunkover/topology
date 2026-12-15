@@ -7,4 +7,4 @@ pluginManagement {
 }
 
 rootProject.name = "topology"
-include(":loader", ":fabric")
+include(":loader", ":fabric", ":benchmarks")
