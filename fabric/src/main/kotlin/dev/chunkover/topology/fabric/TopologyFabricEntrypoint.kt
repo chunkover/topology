@@ -791,7 +791,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         const val WORKER_COUNT_PROPERTY = "topology.worker-count"
         const val MAX_PENDING_CHUNK_SUMMARY_SESSIONS = 16
         const val MAX_PENDING_REGION_SUMMARY_SESSIONS = 4
-        const val MAX_REGION_CAPTURE_CHUNKS_PER_TICK = 2
+        const val MAX_REGION_CAPTURE_CHUNKS_PER_TICK = 1
         const val REGION_SIZE_CHUNKS = 8
 
         val LOGGER: Logger = Logger.getLogger("Topology")
