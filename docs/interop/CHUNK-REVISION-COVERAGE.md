@@ -76,6 +76,14 @@ The section storage is separately mutable: LevelChunk owns an array of section o
 
 This decision intentionally favors correctness over reducing the final validation cost. The current /topology analyze-region command is manual and read-only; it is not an automatic tick-path workload.
 
+## Observed block-state mutation hint (Minecraft 26.4)
+
+Topology now instruments the pinned `LevelChunk#setBlockState(BlockPos, BlockState, int)` method and advances a per-loaded-chunk observed mutation epoch after each return. The hook is registered through an explicit `LevelChunk` Mixin target and supports both named and intermediary descriptors. It is a conservative invalidation hint: it may advance on a no-op call, and it does not observe direct `LevelChunkSection` palette writes, section-array replacement, deserialization, generation paths that bypass this method, or arbitrary MOD-owned mutation paths.
+
+Region capture records the observed epoch before and after copying each chunk. A changed epoch during capture rejects that capture. Deferred owner-thread preflight compares the captured epoch and can reject known-mutated chunks before the final region scan. **An unchanged epoch never authorizes skipping exact block-state comparison.** The final all-contributor exact comparison remains mandatory and is still the authoritative `BLOCK_STATES` validation. This optimization therefore improves early stale-result rejection, not the cost of validating an unchanged result.
+
+The epoch tracker is maintained independently of native-runtime initialization, follows chunk and dimension load/unload lifetimes, and performs only synchronized scalar bookkeeping from the injected hook. It does not read Minecraft state and does not promote revision coverage.
+
 ## Workload eligibility
 
 A workload descriptor must declare its complete dependency set. The current `ChunkRevisionCoverage.BLOCK_STATES_ONLY` token satisfies only `BLOCK_STATES`. A request that includes any other component returns `INSUFFICIENT_REVISION` before snapshot recapture or publication.
