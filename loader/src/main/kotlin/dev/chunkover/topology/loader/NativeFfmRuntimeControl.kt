@@ -94,6 +94,56 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeApi, Auto
         }
     }
 
+    /**
+     * Submits a bounded collection of detached chunk snapshots as one native
+     * region workload. The native runtime verifies that every chunk is loaded
+     * and links cancellation to every contributing chunk lifecycle.
+     *
+     * The synchronous FFM downcall must run on the workload coordinator's
+     * background executor, never on the Minecraft owner thread.
+     */
+    public fun summarizeRegionScheduled(
+        worldId: String,
+        dimensionId: String,
+        regionX: Int,
+        regionZ: Int,
+        chunkCoordinates: IntArray,
+        blockStateIds: IntArray,
+        width: Int,
+        depth: Int,
+        height: Int,
+        minY: Int,
+    ): List<NativeRegionColumnSummary> {
+        val handles = synchronized(this) {
+            checkOpen()
+            val entry = dimensions.entries.singleOrNull {
+                it.key.second == worldId && it.key.third == dimensionId
+            } ?: error("native dimension is not loaded: $dimensionId")
+            entry.key.first to entry.value
+        }
+        return bindings.summarizeRegionScheduled(
+            handles.first,
+            handles.second,
+            regionX,
+            regionZ,
+            chunkCoordinates,
+            blockStateIds,
+            width,
+            depth,
+            height,
+            minY,
+        ).map {
+            NativeRegionColumnSummary(
+                chunkX = it.chunkX,
+                chunkZ = it.chunkZ,
+                x = it.x,
+                z = it.z,
+                topNonAirY = it.topNonAirY,
+                nonAirBlocks = it.nonAirBlocks,
+            )
+        }
+    }
+
     @Synchronized
     override fun createRuntime(workerCount: Int): Long {
         checkOpen()
@@ -237,6 +287,16 @@ public class NativeFfmRuntimeControl(libraryPath: Path) : NativeRuntimeApi, Auto
         const val STATUS_OK: Int = 0
     }
 }
+
+/** One native region column summary, keyed by its signed chunk coordinates. */
+public data class NativeRegionColumnSummary(
+    public val chunkX: Int,
+    public val chunkZ: Int,
+    public val x: Int,
+    public val z: Int,
+    public val topNonAirY: Int?,
+    public val nonAirBlocks: Long,
+)
 
 /** A stable ABI status returned by a native control operation. */
 public data class NativeChunkColumnSummary(
