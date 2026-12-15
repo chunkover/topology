@@ -19,7 +19,8 @@ This roadmap is directional. Milestones are gated by evidence and may be reorder
 - [x] Define typed workload definitions, snapshot-provider captures, and result-typed compute contracts with revision-coverage eligibility (interfaces only; provider affinity and snapshot immutability are not yet enforced).
 - [x] Implement per-server MOD workload-definition registration, callback lifecycle, and `/topology workloads` diagnostics (metadata discovery only).
 - [x] Add workload dependency declarations, deterministic prerequisite-first ordering, and parallelizable execution layers; missing dependencies and cycles fail closed.
-- [x] Add a loader-independent ASM transformation registry/pipeline with deterministic priority ordering, class filters, registration lifecycle, failure context, and bytecode-level tests. Fabric class-loading integration and actual Minecraft method transformations remain separate follow-up work.
+- [x] Add a loader-independent ASM transformation registry/pipeline with deterministic priority ordering, class filters, registration lifecycle, failure context, and bytecode-level tests.
+- [x] Bridge the ASM pipeline into Fabric's Mixin `preApply` lifecycle through an early-loaded config plugin. The hook is limited to classes already targeted by the explicit Mixin configuration; no gameplay transformation is registered by default yet.
 - [ ] Launch an unmodified client and dedicated server through the development environment.
 - [ ] Build explicit compatibility-level conformance tests for the initial Fabric target.
 
