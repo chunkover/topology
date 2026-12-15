@@ -100,7 +100,6 @@ impl ChunkSnapshot {
     pub const fn height(&self) -> u16 {
         self.height
     }
-
 }
 
 /// Per-column summary produced from an immutable snapshot.
@@ -258,12 +257,42 @@ mod tests {
         assert_eq!(
             summaries,
             vec![
-                ChunkColumnSummary { x: 0, z: 0, top_non_air_y: Some(16), non_air_blocks: 3 },
-                ChunkColumnSummary { x: 1, z: 0, top_non_air_y: Some(14), non_air_blocks: 11 },
-                ChunkColumnSummary { x: 2, z: 0, top_non_air_y: None, non_air_blocks: 0 },
-                ChunkColumnSummary { x: 0, z: 1, top_non_air_y: Some(-1), non_air_blocks: 16 },
-                ChunkColumnSummary { x: 1, z: 1, top_non_air_y: Some(16), non_air_blocks: 17 },
-                ChunkColumnSummary { x: 2, z: 1, top_non_air_y: Some(15), non_air_blocks: 2 },
+                ChunkColumnSummary {
+                    x: 0,
+                    z: 0,
+                    top_non_air_y: Some(16),
+                    non_air_blocks: 3,
+                },
+                ChunkColumnSummary {
+                    x: 1,
+                    z: 0,
+                    top_non_air_y: Some(14),
+                    non_air_blocks: 11,
+                },
+                ChunkColumnSummary {
+                    x: 2,
+                    z: 0,
+                    top_non_air_y: None,
+                    non_air_blocks: 0,
+                },
+                ChunkColumnSummary {
+                    x: 0,
+                    z: 1,
+                    top_non_air_y: Some(-1),
+                    non_air_blocks: 16,
+                },
+                ChunkColumnSummary {
+                    x: 1,
+                    z: 1,
+                    top_non_air_y: Some(16),
+                    non_air_blocks: 17,
+                },
+                ChunkColumnSummary {
+                    x: 2,
+                    z: 1,
+                    top_non_air_y: Some(15),
+                    non_air_blocks: 2,
+                },
             ]
         );
     }
