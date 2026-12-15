@@ -658,7 +658,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
                             current.pos.z == source.chunkZ &&
                             chunkGeneration(pending.dimension, source.chunkX, source.chunkZ) == source.generation &&
                             observedBlockStateMutationEpoch(
-                                server,
+                                pending.level.server,
                                 pending.dimension,
                                 source.chunkX,
                                 source.chunkZ,
@@ -746,6 +746,14 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         remainingNanos,
                         currentChunk = { x, z -> pending.level.getChunkSource().getChunkNow(x, z) },
                         generationFor = { x, z -> chunkGeneration(pending.dimension, x, z) },
+                        mutationEpochFor = { x, z ->
+                            observedBlockStateMutationEpoch(
+                                pending.level.server,
+                                pending.dimension,
+                                x,
+                                z,
+                            )
+                        },
                     )
                     val used = (progress.processedChunks - pending.processedChunks).coerceAtLeast(0)
                     pending.processedChunks = progress.processedChunks
