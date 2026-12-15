@@ -103,7 +103,7 @@ public class OwnerThreadCommitProtocol(
                 return OwnerThreadCommitResult.STALE
             }
 
-            operation()
+            operation().let { Unit }
             return OwnerThreadCommitResult.COMMITTED
         } finally {
             commitInProgress = false
