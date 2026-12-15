@@ -6,7 +6,6 @@ import dev.chunkover.topology.loader.BlockEntityMembershipRevision
 import dev.chunkover.topology.loader.ChunkSnapshotRevision
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import dev.chunkover.topology.loader.ChunkRevisionComponent
-import dev.chunkover.topology.loader.WorkloadSubmission
 import dev.chunkover.topology.loader.WorkloadSnapshotProvider
 import dev.chunkover.topology.loader.WorkloadExecutionCoordinator
 import dev.chunkover.topology.loader.WorkloadTickBudget
@@ -53,6 +52,8 @@ import java.util.logging.Logger
  * captures one chunk on the server thread and sends primitive data to native
  * workers; native code never receives Minecraft objects or mutates game state.
  */
+private enum class ChunkSummaryQueueResult { ACCEPTED, SATURATED, CLOSED }
+
 public class TopologyFabricEntrypoint : ModInitializer {
     override fun onInitialize() {
         ServerLevelEvents.LOAD.register(::onLevelLoad)
@@ -115,16 +116,12 @@ public class TopologyFabricEntrypoint : ModInitializer {
                             return@executes 0
                         }
                         when (submission) {
-                            is WorkloadSubmission.Accepted -> Unit
-                            is WorkloadSubmission.Ineligible -> {
-                                context.source.sendFailure(Component.literal("Topology rejected the workload because its snapshot revision is incomplete"))
-                                return@executes 0
-                            }
-                            WorkloadSubmission.SATURATED -> {
+                            ChunkSummaryQueueResult.ACCEPTED -> Unit
+                            ChunkSummaryQueueResult.SATURATED -> {
                                 context.source.sendFailure(Component.literal("Topology workload queue is full; try again shortly"))
                                 return@executes 0
                             }
-                            WorkloadSubmission.CLOSED -> {
+                            ChunkSummaryQueueResult.CLOSED -> {
                                 context.source.sendFailure(Component.literal("Topology workload runtime is shutting down"))
                                 return@executes 0
                             }
@@ -344,6 +341,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         )
 
         private var workloadSession: WorkloadExecutionSession? = null
+        private val chunkSummarySessions = ArrayDeque<WorkloadExecutionSession>()
 
         fun installExecutionBindings(bindings: Collection<WorkloadExecutionBinding>) {
             check(Thread.currentThread() === ownerThread) {
@@ -404,8 +402,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
             val execution = workloadSession?.snapshot()?.entries
                 ?.joinToString(prefix = "Execution states: ", separator = "; ") { (id, state) ->
                     "$id=$state"
-                } ?: "No executable workload bindings; metadata registrations are not auto-executed"
-            return "$metadata. $execution"
+                } ?: "No MOD execution bindings"
+            return "$metadata. $execution. Pending chunk-summary sessions=${chunkSummarySessions.size}"
         }
 
         fun submitChunkSummary(
@@ -414,10 +412,17 @@ public class TopologyFabricEntrypoint : ModInitializer {
             dimension: String,
             publish: (List<dev.chunkover.topology.loader.NativeChunkColumnSummary>) -> Unit,
             onFailure: (Throwable) -> Unit = {},
-        ): WorkloadSubmission<List<dev.chunkover.topology.loader.NativeChunkColumnSummary>> {
-            check(!closed.get()) { "Topology server runtime is closing" }
-            // Read Minecraft metadata on the owner thread. Worker computation
-            // receives only primitive dimensions and the detached IntArray.
+        ): ChunkSummaryQueueResult {
+            if (closed.get()) return ChunkSummaryQueueResult.CLOSED
+            check(Thread.currentThread() === ownerThread) {
+                "chunk summary workloads must be queued on the server owner thread"
+            }
+            if (chunkSummarySessions.size >= MAX_PENDING_CHUNK_SUMMARY_SESSIONS) {
+                return ChunkSummaryQueueResult.SATURATED
+            }
+
+            // Snapshot capture is deferred until the session is pumped at
+            // END_SERVER_TICK, so the command only creates a bounded work item.
             val snapshotMinY = level.minY
             val snapshotHeight = level.height
             val chunkX = chunk.pos.x
@@ -451,7 +456,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
                     )
                 },
             )
-            return workloadCoordinator.submit(
+            val binding = WorkloadExecutionBinding.create(
                 definition = definition,
                 context = Unit,
                 isCurrent = { capture ->
@@ -465,6 +470,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
                 publish = publish,
                 onFailure = onFailure,
             )
+            chunkSummarySessions.addLast(WorkloadExecutionSession(workloadCoordinator, listOf(binding)))
+            return ChunkSummaryQueueResult.ACCEPTED
         }
 
         fun markTickStart() {
@@ -485,14 +492,35 @@ public class TopologyFabricEntrypoint : ModInitializer {
                     topologyDrainDurationNanos = previousDrainNanos,
                 )
             }
-            val session = workloadSession
-            if (session == null) return drainWorkloadCompletions(budget)
+            val sessions = buildList {
+                workloadSession?.let(::add)
+                chunkSummarySessions.forEach(::add)
+            }
+            if (sessions.isEmpty()) return drainWorkloadCompletions(budget)
+
             val startedAtNanos = System.nanoTime()
-            return try {
-                session.pump(budget, tickBudgetController.diagnostics().pressure)
+            var remainingCompletions = budget.maximumCompletions
+            var remainingSubmissions = budget.maximumSubmissions
+            var operations = 0
+            try {
+                for (session in sessions) {
+                    val elapsed = (System.nanoTime() - startedAtNanos).coerceAtLeast(0L)
+                    val remainingNanos = (budget.maxDurationNanos - elapsed).coerceAtLeast(0L)
+                    if (remainingNanos == 0L || remainingCompletions == 0 || remainingSubmissions == 0) break
+                    val used = session.pump(
+                        WorkloadTickBudget(remainingNanos, remainingCompletions, remainingSubmissions),
+                        tickBudgetController.diagnostics().pressure,
+                    )
+                    operations += used
+                    // pump() reports completions + admissions as one count.
+                    // Subtracting from both caps is conservative and guarantees
+                    // that a collection of sessions cannot multiply the tick budget.
+                    remainingCompletions = (remainingCompletions - used).coerceAtLeast(0)
+                    remainingSubmissions = (remainingSubmissions - used).coerceAtLeast(0)
+                }
+                chunkSummarySessions.removeAll { it.isComplete() }
+                return operations
             } finally {
-                // Session pumping includes both completion publication and new
-                // admissions; keep this duration separate from completion-only telemetry.
                 lastSessionPumpDurationNanos = (System.nanoTime() - startedAtNanos).coerceAtLeast(0L)
             }
         }
@@ -520,6 +548,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
             // be inside an FFM downcall. A failed worker drain intentionally
             // leaves the native runtime open rather than risking use-after-close.
             workloadSession?.close()
+            chunkSummarySessions.forEach { it.close() }
+            chunkSummarySessions.clear()
             workloadCoordinator.close()
             workloadRegistry.close()
             var failure: Throwable? = null
@@ -535,6 +565,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         const val SERVER_WORLD_ID = "minecraft-server"
         const val NATIVE_LIBRARY_PROPERTY = "topology.native.library"
         const val WORKER_COUNT_PROPERTY = "topology.worker-count"
+        const val MAX_PENDING_CHUNK_SUMMARY_SESSIONS = 16
 
         val LOGGER: Logger = Logger.getLogger("Topology")
 
