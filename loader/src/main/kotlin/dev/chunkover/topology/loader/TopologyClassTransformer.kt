@@ -84,9 +84,7 @@ public class TopologyClassTransformer {
      */
     public fun transform(bytecode: ByteArray): TopologyTransformationResult {
         val reader = ClassReader(bytecode)
-        val classNode = ClassNode()
-        reader.accept(classNode, ClassReader.EXPAND_FRAMES)
-        val originalName = classNode.name
+        val originalName = reader.className
         val matching = transformations
             .filter { it.matches(originalName) }
             .sortedWith(compareByDescending<TopologyClassTransformation> { it.priority }.thenBy { it.id })
@@ -94,6 +92,8 @@ public class TopologyClassTransformer {
             return TopologyTransformationResult(originalName, bytecode, emptyList())
         }
 
+        val classNode = ClassNode()
+        reader.accept(classNode, ClassReader.EXPAND_FRAMES)
         val applied = ArrayList<String>(matching.size)
         matching.forEach { transformation ->
             val changed = try {
