@@ -526,7 +526,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
 
         fun enqueueAutomaticChunkSummary(level: ServerLevel, chunkX: Int, chunkZ: Int) {
             if (closed.get() || Thread.currentThread() !== ownerThread) return
-            val key = ChunkSummaryCache.Key(dimensionId(level), chunkX, chunkZ)
+            val key = ChunkSummaryCache.Key(level.dimension().identifier().toString(), chunkX, chunkZ)
             if (automaticChunkSummaryQueued.add(key)) {
                 if (automaticChunkSummaryQueue.size >= MAX_PENDING_AUTOMATIC_CHUNK_SUMMARIES) {
                     automaticChunkSummaryQueued.remove(key)
@@ -551,7 +551,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
 
         fun onBlockStateMutationObserved(level: ServerLevel, dimension: String, chunkX: Int, chunkZ: Int) {
             check(Thread.currentThread() === ownerThread)
-            automaticChunkSummaryCache.invalidate(ChunkSummaryCache.Key(dimension, chunkX, chunkZ))
+            val key = ChunkSummaryCache.Key(dimension, chunkX, chunkZ)
+            automaticChunkSummaryCache.invalidate(key)
+            if (key in automaticChunkSummaryInFlight) automaticChunkSummaryQueued.remove(key)
             enqueueAutomaticChunkSummary(level, chunkX, chunkZ)
         }
 
@@ -612,11 +614,11 @@ public class TopologyFabricEntrypoint : ModInitializer {
                             )
                         }
                         automaticChunkSummaryInFlight.remove(key)
-                        automaticChunkSummaryQueued.remove(key)
+                        if (key !in automaticChunkSummaryQueue) automaticChunkSummaryQueued.remove(key)
                     },
                     onFailure = { failure ->
                         automaticChunkSummaryInFlight.remove(key)
-                        automaticChunkSummaryQueued.remove(key)
+                        if (key !in automaticChunkSummaryQueue) automaticChunkSummaryQueued.remove(key)
                         LOGGER.log(Level.FINE, "Automatic chunk summary was not published for $key", failure)
                     },
                 )
