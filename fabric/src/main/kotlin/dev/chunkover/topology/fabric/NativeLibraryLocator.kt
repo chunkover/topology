@@ -54,6 +54,9 @@ internal object NativeLibraryLocator {
         Files.deleteIfExists(destination)
         val temporary = Files.createTempFile(cacheDirectory, "topology-native-", suffix)
         try {
+            java.util.logging.Logger.getLogger("Topology").info(
+                "Downloading the $assetName native runtime from the official Topology release (first use only)"
+            )
             download("$RELEASE_BASE/$assetName", temporary, MAX_LIBRARY_BYTES)
             check(sha256(temporary) == expectedHash) {
                 "Downloaded Topology native ABI failed SHA-256 verification"
