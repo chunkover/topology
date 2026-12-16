@@ -124,7 +124,11 @@ class TopologyWorkloadExecutionEventsTest {
             requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
             determinism = WorkloadDeterminism.BITWISE,
         )
-        val unregistered = registered.copy(id = "example.unregistered.dynamic")
+        val unregistered = WorkloadDescriptor(
+            id = "example.unregistered.dynamic",
+            requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
+            determinism = WorkloadDeterminism.BITWISE,
+        )
         val registry = WorkloadRegistry()
         registry.register(registered)
 
