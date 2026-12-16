@@ -31,7 +31,14 @@ public class WorkloadExecutionQueue(
         if (closed) return Submission.CLOSED
         if (bindings.isEmpty()) return Submission.EMPTY
         if (pending.size >= maximumPendingBatches) return Submission.SATURATED
-        pending.addLast(WorkloadExecutionSession(coordinator, bindings))
+        val session = try {
+            WorkloadExecutionSession(coordinator, bindings)
+        } catch (_: IllegalArgumentException) {
+            // Invalid duplicate IDs, missing prerequisites, or dependency cycles
+            // are rejected before the batch becomes visible to the scheduler.
+            return Submission.INVALID
+        }
+        pending.addLast(session)
         return Submission.ACCEPTED
     }
 
