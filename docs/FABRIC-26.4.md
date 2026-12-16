@@ -60,15 +60,9 @@ The optional worker count can be set with:
 
 If `topology.native.library` is absent or native initialization fails, the adapter disables native integration for that process and logs the reason. It does not prevent Minecraft from starting. The default worker count reserves one logical processor where possible.
 
-## Native build artifacts
+## Native build and release artifacts
 
-GitHub Actions builds the release ABI library on three hosted operating systems:
-
-- Ubuntu: `libtopology_abi.so`
-- Windows: `topology_abi.dll`
-- macOS: `libtopology_abi.dylib`
-
-Each library is uploaded as a workflow artifact for 14 days. These are CI artifacts, not published release assets and not bundled into the Fabric mod. The cross-platform matrix currently verifies Rust compilation and artifact existence only. Java FFM load/call integration tests still run on Linux only; Windows/macOS runtime validation and automatic library extraction are future work.
+The `Native ABI Release` workflow builds platform-specific assets and publishes them together with a `SHA256SUMS` manifest to a pinned GitHub Release. The mod downloads only the current host's asset; the platform binaries are not embedded in the Modrinth JAR. The initial release matrix covers Linux x86_64, Windows x86_64, and macOS ARM64. Additional architectures and libc variants must be added explicitly before being advertised as supported. FFM load/call integration tests currently run on Linux only; Windows/macOS runtime validation remains pending.
 
 ## What this does not do
 
