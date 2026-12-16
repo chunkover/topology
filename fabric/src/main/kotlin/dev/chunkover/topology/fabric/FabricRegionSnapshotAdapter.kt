@@ -245,6 +245,7 @@ internal object FabricRegionSnapshotAdapter {
      * IDs and load generation. Any missing, replaced, or changed chunk makes
      * the entire region result stale.
      */
+    @JvmOverloads
     fun matches(
         level: ServerLevel,
         capture: FabricRegionCapture,
