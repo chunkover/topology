@@ -26,39 +26,26 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-  native-artifacts:
-    name: Native ABI / ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            artifact: topology-native-linux-x86_64
-            library: target/release/libtopology_abi.so
-          - os: windows-latest
-            artifact: topology-native-windows-x86_64
-            library: target/release/topology_abi.dll
-          - os: macos-latest
-            artifact: topology-native-macos-arm64
-            library: target/release/libtopology_abi.dylib
-    runs-on: ${{ matrix.os }}
+  native-linux-test:
+    name: Native ABI / Linux integration test
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build release native ABI
+      - name: Build Linux native ABI for FFM integration tests
         run: cargo build --release -p topology-abi
-      - name: Upload native library
+      - name: Upload Linux native test library
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.library }}
+          name: topology-native-linux-test
+          path: target/release/libtopology_abi.so
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
 
   kotlin:
     name: Kotlin / Gradle / FFM
     runs-on: ubuntu-latest
-    needs: [native-artifacts]
+    needs: [native-linux-test]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -68,29 +55,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.8.1'
-      - name: Download all platform-native libraries
+      - name: Download Linux native test library
         uses: actions/download-artifact@v4
         with:
-          pattern: topology-native-*
-          path: fabric/build/native
-          merge-multiple: true
-      - name: Prepare Linux library for FFM integration tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p target/release
-          cp fabric/build/native/libtopology_abi.so target/release/libtopology_abi.so
+          name: topology-native-linux-test
+          path: target/release
       - name: Validate loader and Fabric 26.4 integration
         run: gradle test :fabric:compileKotlin :fabric:processResources :fabric:compileGametestJava :fabric:processGametestResources :fabric:jar
-      - name: Verify packaged native libraries and Mixin registration
+      - name: Verify platform-neutral distributable JAR
         shell: bash
         run: |
           set -euo pipefail
           artifact="$(find fabric/build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-sources.jar' | head -n 1)"
           test -n "$artifact"
-          jar tf "$artifact" | grep -Fx 'META-INF/topology/native/topology_abi.dll'
-          jar tf "$artifact" | grep -Fx 'META-INF/topology/native/libtopology_abi.so'
-          jar tf "$artifact" | grep -Fx 'META-INF/topology/native/libtopology_abi.dylib'
+          if jar tf "$artifact" | grep -q '^META-INF/topology/native/'; then
+            echo "The distributable JAR must not embed platform-specific native binaries."
+            exit 1
+          fi
           jar tf "$artifact" | grep -Fx 'topology.mixins.json'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/fabric/mixin/BlockEntityDirtyMarkMixin.class'
           unzip -p "$artifact" fabric.mod.json | grep -F 'topology.mixins.json'
@@ -98,7 +79,7 @@ jobs:
       - name: Publish distributable mod JAR as workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: topology-fabric-multiplatform
+          name: topology-fabric-platform-neutral
           path: fabric/build/libs/*.jar
           if-no-files-found: error
           retention-days: 90
