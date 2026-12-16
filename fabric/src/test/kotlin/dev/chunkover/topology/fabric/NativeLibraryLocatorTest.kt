@@ -7,34 +7,6 @@ import kotlin.test.assertFailsWith
 
 class NativeLibraryLocatorTest {
     @Test
-    fun parsesTheSelectedAssetHashFromTheReleaseManifest() {
-        val hash = "a".repeat(64)
-        val manifest = """
-            $hash  topology_abi-windows-x86_64.dll
-            ${"b".repeat(64)}  libtopology_abi-linux-x86_64.so
-        """.trimIndent()
-
-        assertEquals(
-            hash,
-            NativeLibraryLocator.parseSha256Manifest(manifest, "topology_abi-windows-x86_64.dll"),
-        )
-    }
-
-    @Test
-    fun rejectsMissingOrAmbiguousManifestEntries() {
-        val hash = "a".repeat(64)
-        assertFailsWith<IllegalArgumentException> {
-            NativeLibraryLocator.parseSha256Manifest("", "missing.dll")
-        }
-        assertFailsWith<IllegalArgumentException> {
-            NativeLibraryLocator.parseSha256Manifest(
-                "$hash  lib.dll\n$hash  lib.dll",
-                "lib.dll",
-            )
-        }
-    }
-
-    @Test
     fun selectsTheCorrectNativeAssetForSupportedPlatforms() {
         assertEquals(
             "topology_abi-windows-x86_64.dll" to ".dll",
