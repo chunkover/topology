@@ -69,6 +69,28 @@ class NativeLibraryLocatorTest {
     }
 
     @Test
+    fun buildsStandardMavenClassifierArtifactPaths() {
+        assertEquals(
+            "https://repo.example/maven/dev/chunkover/topology/topology-native/0.1.0/topology-native-0.1.0-linux-x86_64.jar",
+            NativeLibraryLocator.artifactPath(
+                "https://repo.example/maven/",
+                "dev/chunkover/topology",
+                "topology-native",
+                "0.1.0",
+                "linux-x86_64",
+            ),
+        )
+    }
+
+    @Test
+    fun parsesSha256SidecarResponsesAndRejectsInvalidValues() {
+        assertEquals("a".repeat(64), NativeLibraryLocator.parseSha256("${"a".repeat(64)}  artifact.jar"))
+        assertFailsWith<IllegalArgumentException> {
+            NativeLibraryLocator.parseSha256("not-a-checksum")
+        }
+    }
+
+    @Test
     fun honorsAnExplicitNativeLibraryOverride() {
         val override = Files.createTempFile("topology-native-test-", ".bin")
         val property = "topology.test.native.library.override"
