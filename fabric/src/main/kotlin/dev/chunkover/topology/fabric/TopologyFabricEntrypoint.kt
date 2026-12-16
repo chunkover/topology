@@ -304,7 +304,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
 
         val override = System.getProperty(NATIVE_LIBRARY_PROPERTY)
         return if (override.isNullOrBlank()) {
-            "Topology runtime: not initialized (bundled native ABI will be loaded on first server world load)"
+            "Topology runtime: not initialized (matching native ABI will be downloaded or loaded from cache on first server world load)"
         } else {
             "Topology runtime: unavailable (native initialization failed; inspect the server log)"
         }
