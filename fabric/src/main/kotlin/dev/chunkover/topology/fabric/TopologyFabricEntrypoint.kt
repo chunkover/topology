@@ -205,6 +205,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         blockEntityEpochTracker(server).dimensionUnloaded(dimensionId)
         blockStateMutationEpochTracker(server).dimensionUnloaded(dimensionId)
         val state = synchronized(states) { states[server] } ?: return
+        state.invalidateAutomaticChunkSummaries(dimensionId)
         val chunks = state.levels.remove(dimensionId) ?: return
 
         // Some shutdown paths may not deliver a separate unload callback for
@@ -234,6 +235,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         if (chunks.add(coordinate)) {
             state.lifecycle.chunkLoaded(SERVER_WORLD_ID, dimensionId, coordinate.first, coordinate.second)
             state.markChunkLoaded(dimensionId, coordinate.first, coordinate.second)
+            state.enqueueAutomaticChunkSummary(level, coordinate.first, coordinate.second)
         }
     }
 
@@ -244,6 +246,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         val state = synchronized(states) { states[level.server] } ?: return
         val chunks = state.levels[dimensionId] ?: return
         val coordinate = chunk.pos.x to chunk.pos.z
+        state.invalidateAutomaticChunkSummary(dimensionId, coordinate.first, coordinate.second)
         if (chunks.remove(coordinate)) {
             state.invalidateChunkGeneration(dimensionId, coordinate.first, coordinate.second)
             state.lifecycle.chunkUnloaded(SERVER_WORLD_ID, dimensionId, coordinate.first, coordinate.second)
@@ -395,6 +398,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         private val generationSequence = AtomicLong()
         val commitProtocol = OwnerThreadCommitProtocol(Thread.currentThread())
         val ownerThread: Thread = Thread.currentThread()
+        private val ownerServer: MinecraftServer = lifecycle.server
         private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
         private val tickBudgetController = AdaptiveWorkloadTickBudgetController()
         private val completionDrainTelemetry = WorkloadCompletionDrainTelemetry()
@@ -409,6 +413,10 @@ public class TopologyFabricEntrypoint : ModInitializer {
         private val workloadQueue = WorkloadExecutionQueue(workloadCoordinator)
         private var executionBindingsInstalled = false
         private val chunkSummarySessions = ArrayDeque<WorkloadExecutionSession>()
+        private val automaticChunkSummaryCache = ChunkSummaryCache()
+        private val automaticChunkSummaryQueue = ArrayDeque<ChunkSummaryCache.Key>()
+        private val automaticChunkSummaryQueued = HashSet<ChunkSummaryCache.Key>()
+        private val automaticChunkSummaryInFlight = HashSet<ChunkSummaryCache.Key>()
         private data class PendingRegionCapture(
             val level: ServerLevel,
             val dimension: String,
@@ -421,6 +429,12 @@ public class TopologyFabricEntrypoint : ModInitializer {
         )
 
         private val regionCaptureSessions = ArrayDeque<PendingRegionCapture>()
+
+        private fun lifecycleLevel(dimension: String): ServerLevel? =
+            ownerServer.getLevel(net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.DIMENSION,
+                net.minecraft.resources.ResourceLocation.parse(dimension),
+            ))
         private val regionSummarySessions = ArrayDeque<WorkloadExecutionSession>()
 
         fun installExecutionBindings(bindings: Collection<WorkloadExecutionBinding>) {
@@ -498,7 +512,116 @@ public class TopologyFabricEntrypoint : ModInitializer {
             val execution = if (queuedBatches == 0) "No pending MOD workload batches" else
                 "Pending MOD workload batches=$queuedBatches"
             return "$metadata. $execution. Pending chunk-summary sessions=${chunkSummarySessions.size}; " +
+                "automatic summary queue=${automaticChunkSummaryQueue.size}; cached chunk summaries=${automaticChunkSummaryCache.size()}; " +
                 "region captures=${regionCaptureSessions.size}; region summary sessions=${regionSummarySessions.size}"
+        }
+
+        fun enqueueAutomaticChunkSummary(level: ServerLevel, chunkX: Int, chunkZ: Int) {
+            if (closed.get() || Thread.currentThread() !== ownerThread) return
+            val key = ChunkSummaryCache.Key(dimensionId(level), chunkX, chunkZ)
+            if (automaticChunkSummaryQueued.add(key)) {
+                if (automaticChunkSummaryQueue.size >= MAX_PENDING_AUTOMATIC_CHUNK_SUMMARIES) {
+                    automaticChunkSummaryQueued.remove(key)
+                    return
+                }
+                automaticChunkSummaryQueue.addLast(key)
+            }
+        }
+
+        fun invalidateAutomaticChunkSummary(dimension: String, chunkX: Int, chunkZ: Int) {
+            val key = ChunkSummaryCache.Key(dimension, chunkX, chunkZ)
+            automaticChunkSummaryCache.invalidate(key)
+            automaticChunkSummaryQueued.remove(key)
+            automaticChunkSummaryQueue.remove(key)
+        }
+
+        fun invalidateAutomaticChunkSummaries(dimension: String) {
+            automaticChunkSummaryCache.invalidateDimension(dimension)
+            automaticChunkSummaryQueued.removeIf { it.dimension == dimension }
+            automaticChunkSummaryQueue.removeIf { it.dimension == dimension }
+        }
+
+        fun onBlockStateMutationObserved(level: ServerLevel, dimension: String, chunkX: Int, chunkZ: Int) {
+            check(Thread.currentThread() === ownerThread)
+            automaticChunkSummaryCache.invalidate(ChunkSummaryCache.Key(dimension, chunkX, chunkZ))
+            enqueueAutomaticChunkSummary(level, chunkX, chunkZ)
+        }
+
+        private fun pumpAutomaticChunkSummaryQueue() {
+            if (automaticChunkSummaryQueue.isEmpty() || closed.get()) return
+            val key = automaticChunkSummaryQueue.removeFirst()
+            if (!automaticChunkSummaryQueued.contains(key)) return
+            if (key in automaticChunkSummaryInFlight) {
+                automaticChunkSummaryQueue.addLast(key)
+                return
+            }
+            val level = levels[key.dimension]?.let { _ ->
+                // Resolve the live dimension from the server without loading a chunk.
+                lifecycleLevel(key.dimension)
+            } ?: run {
+                automaticChunkSummaryQueued.remove(key)
+                return
+            }
+            val chunk = level.getChunkSource().getChunkNow(key.chunkX, key.chunkZ)
+            if (chunk == null || chunkGeneration(key.dimension, key.chunkX, key.chunkZ) == null) {
+                automaticChunkSummaryQueued.remove(key)
+                return
+            }
+            val generation = checkNotNull(chunkGeneration(key.dimension, key.chunkX, key.chunkZ))
+            val mutationEpoch = observedBlockStateMutationEpoch(
+                level.server,
+                key.dimension,
+                key.chunkX,
+                key.chunkZ,
+            ) ?: run {
+                automaticChunkSummaryQueued.remove(key)
+                return
+            }
+            if (automaticChunkSummaryCache.get(key, generation, mutationEpoch) != null) {
+                automaticChunkSummaryQueued.remove(key)
+                return
+            }
+            automaticChunkSummaryInFlight.add(key)
+            val result = runCatching {
+                submitChunkSummary(
+                    level = level,
+                    chunk = chunk,
+                    dimension = key.dimension,
+                    publish = { summaries ->
+                        val currentGeneration = chunkGeneration(key.dimension, key.chunkX, key.chunkZ)
+                        val currentMutationEpoch = observedBlockStateMutationEpoch(
+                            level.server,
+                            key.dimension,
+                            key.chunkX,
+                            key.chunkZ,
+                        )
+                        if (currentGeneration != null && currentMutationEpoch != null) {
+                            automaticChunkSummaryCache.publish(
+                                key,
+                                currentGeneration,
+                                currentMutationEpoch,
+                                summaries,
+                            )
+                        }
+                        automaticChunkSummaryInFlight.remove(key)
+                        automaticChunkSummaryQueued.remove(key)
+                    },
+                    onFailure = { failure ->
+                        automaticChunkSummaryInFlight.remove(key)
+                        automaticChunkSummaryQueued.remove(key)
+                        LOGGER.log(Level.FINE, "Automatic chunk summary was not published for $key", failure)
+                    },
+                )
+            }.getOrElse {
+                automaticChunkSummaryInFlight.remove(key)
+                LOGGER.log(Level.WARNING, "Unable to schedule automatic chunk summary for $key", it)
+                ChunkSummaryQueueResult.SATURATED
+            }
+            when (result) {
+                ChunkSummaryQueueResult.ACCEPTED -> Unit
+                ChunkSummaryQueueResult.SATURATED -> automaticChunkSummaryQueue.addLast(key)
+                ChunkSummaryQueueResult.CLOSED -> automaticChunkSummaryQueued.remove(key)
+            }
         }
 
         fun submitChunkSummary(
@@ -759,6 +882,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             var remainingSubmissions = budget.maximumSubmissions
             var operations = 0
             try {
+                pumpAutomaticChunkSummaryQueue()
                 for (pending in regionCaptureSessions.toList()) {
                     val elapsed = (System.nanoTime() - startedAtNanos).coerceAtLeast(0L)
                     val remainingNanos = (budget.maxDurationNanos - elapsed).coerceAtLeast(0L)
@@ -873,6 +997,10 @@ public class TopologyFabricEntrypoint : ModInitializer {
             var failure: Throwable? = null
             runCatching { lifecycle.close() }.onFailure { failure = it }
             generations.clear()
+            automaticChunkSummaryCache.clear()
+            automaticChunkSummaryQueue.clear()
+            automaticChunkSummaryQueued.clear()
+            automaticChunkSummaryInFlight.clear()
             blockEntityLifecycleEpochs.clear()
             failure?.let { throw IllegalStateException("failed to close Topology server state", it) }
         }
@@ -884,6 +1012,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         const val NATIVE_LIBRARY_PROPERTY = "topology.native.library"
         const val WORKER_COUNT_PROPERTY = "topology.worker-count"
         const val MAX_PENDING_CHUNK_SUMMARY_SESSIONS = 16
+        const val MAX_PENDING_AUTOMATIC_CHUNK_SUMMARIES = 256
         const val MAX_PENDING_REGION_SUMMARY_SESSIONS = 1
         const val MAX_REGION_CAPTURE_CHUNKS_PER_TICK = 1
         const val REGION_SIZE_CHUNKS = 8
@@ -923,8 +1052,15 @@ public class TopologyFabricEntrypoint : ModInitializer {
         @JvmStatic
         public fun onBlockStateMutationObserved(chunk: LevelChunk) {
             val level = chunk.level as? ServerLevel ?: return
+            val dimension = level.dimension().identifier().toString()
             blockStateMutationEpochTracker(level.server).mutationObserved(
-                level.dimension().identifier().toString(),
+                dimension,
+                chunk.pos.x,
+                chunk.pos.z,
+            )
+            synchronized(states) { states[level.server] }?.onBlockStateMutationObserved(
+                level,
+                dimension,
                 chunk.pos.x,
                 chunk.pos.z,
             )
