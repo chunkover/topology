@@ -86,7 +86,7 @@ The command captures the current chunk's block-state IDs on the Minecraft server
 - It does not parallelize entity ticking, block updates, redstone, fluids, lighting, world generation, or other vanilla workloads.
 - It does not mutate the world from native workers.
 - It does not make arbitrary third-party MOD callbacks thread-safe.
-- First native initialization requires network access to the pinned official native release unless a local override is configured.
+- First native initialization requires network access to the configured Maven repository unless a local override is configured.
 - CI compilation and unit tests do not substitute for a live Minecraft server launch and in-game validation.
 - Do not use this prototype as the only copy of an important world. Test with disposable worlds and backups.
 
