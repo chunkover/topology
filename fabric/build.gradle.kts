@@ -29,7 +29,7 @@ dependencies {
     include(implementation(project(":loader"))!!)
 }
 
-// Native code is distributed as a pinned GitHub Release asset and fetched
+// Native code is published as a platform-classified Maven artifact and fetched
 // only for the current host on first use. The Modrinth JAR stays platform-neutral.
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(25)
