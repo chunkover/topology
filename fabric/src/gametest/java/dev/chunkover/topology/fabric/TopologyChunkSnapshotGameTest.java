@@ -81,6 +81,7 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
             1,
             5_000_000L,
             (chunkX, chunkZ) -> level.getChunkSource().getChunkNow(chunkX, chunkZ),
+            (chunkX, chunkZ) -> 1L,
             (chunkX, chunkZ) -> 1L
         );
         helper.assertTrue(firstProgress.getProcessedChunks() == 1,
@@ -90,6 +91,7 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
             1,
             5_000_000L,
             (chunkX, chunkZ) -> level.getChunkSource().getChunkNow(chunkX, chunkZ),
+            (chunkX, chunkZ) -> 1L,
             (chunkX, chunkZ) -> 1L
         );
         helper.assertTrue(secondProgress.getState() == FabricRegionCaptureState.COMPLETE,
