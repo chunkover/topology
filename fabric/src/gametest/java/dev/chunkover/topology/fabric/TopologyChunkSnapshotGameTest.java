@@ -127,7 +127,8 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
                 level,
                 capture,
                 (chunkX, chunkZ) -> level.getChunkSource().getChunkNow(chunkX, chunkZ),
-                (chunkX, chunkZ) -> 1L
+                (chunkX, chunkZ) -> 1L,
+                null
             ),
             "an unchanged loaded region must match its captured revisions"
         );
@@ -148,7 +149,8 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
                 level,
                 capture,
                 (chunkX, chunkZ) -> level.getChunkSource().getChunkNow(chunkX, chunkZ),
-                (chunkX, chunkZ) -> chunkX == baseChunkX + 1 ? 2L : 1L
+                (chunkX, chunkZ) -> chunkX == baseChunkX + 1 ? 2L : 1L,
+                null
             ),
             "a new load generation in any contributing chunk must invalidate the whole region"
         );
@@ -212,7 +214,8 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
                 level,
                 capture,
                 (x, z) -> level.getChunkSource().getChunkNow(x, z),
-                (x, z) -> 1L
+                (x, z) -> 1L,
+                null
             ),
             "the final exact all-chunk scan must reject a mutation to an earlier contributor after its staged check");
         helper.succeed();
