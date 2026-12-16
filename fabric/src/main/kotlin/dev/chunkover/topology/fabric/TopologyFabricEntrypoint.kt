@@ -546,8 +546,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
 
         fun invalidateAutomaticChunkSummaries(dimension: String) {
             automaticChunkSummaryCache.invalidateDimension(dimension)
-            automaticChunkSummaryQueued.removeIf { it.dimension == dimension }
-            automaticChunkSummaryQueue.removeIf { it.dimension == dimension }
+            automaticChunkSummaryQueued.removeAll { it.dimension == dimension }
+            automaticChunkSummaryQueue.removeAll { it.dimension == dimension }
         }
 
         fun onBlockStateMutationObserved(level: ServerLevel, dimension: String, chunkX: Int, chunkZ: Int) {
