@@ -44,7 +44,6 @@ import net.minecraft.world.level.chunk.LevelChunk
 import java.nio.file.Path
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -419,12 +418,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
         private val automaticChunkSummaryQueue = ArrayDeque<ChunkSummaryCache.Key>()
         private val automaticChunkSummaryQueued = HashSet<ChunkSummaryCache.Key>()
         private val automaticChunkSummaryInFlight = HashSet<ChunkSummaryCache.Key>()
-        private val offThreadMutationQueue = ConcurrentLinkedQueue<ChunkSummaryCache.Key>()
-        // Admission, dequeue, and removal must share one lock. A size-check
-        // followed by a concurrent-set insertion is not a bounded operation:
-        // simultaneous MOD callbacks could otherwise exceed the mailbox cap.
-        private val offThreadMutationLock = Any()
-        private val offThreadMutationKeys = HashSet<ChunkSummaryCache.Key>()
+        private val offThreadMutationMailbox =
+            BoundedCoalescingMailbox<ChunkSummaryCache.Key>(MAX_PENDING_OFF_THREAD_INVALIDATIONS)
         private data class PendingRegionCapture(
             val level: ServerLevel,
             val dimension: String,
@@ -550,39 +545,23 @@ public class TopologyFabricEntrypoint : ModInitializer {
             automaticChunkSummaryCache.invalidate(key)
             automaticChunkSummaryQueued.remove(key)
             automaticChunkSummaryQueue.remove(key)
-            synchronized(offThreadMutationLock) {
-                offThreadMutationKeys.remove(key)
-                offThreadMutationQueue.remove(key)
-            }
+            offThreadMutationMailbox.remove(key)
         }
 
         fun invalidateAutomaticChunkSummaries(dimension: String) {
             automaticChunkSummaryCache.invalidateDimension(dimension)
             automaticChunkSummaryQueued.removeAll { it.dimension == dimension }
             automaticChunkSummaryQueue.removeAll { it.dimension == dimension }
-            synchronized(offThreadMutationLock) {
-                offThreadMutationKeys.removeAll { it.dimension == dimension }
-                offThreadMutationQueue.removeAll { it.dimension == dimension }
-            }
+            offThreadMutationMailbox.removeIf { it.dimension == dimension }
         }
 
         fun enqueueOffThreadMutationInvalidation(dimension: String, chunkX: Int, chunkZ: Int) {
-            val key = ChunkSummaryCache.Key(dimension, chunkX, chunkZ)
-            synchronized(offThreadMutationLock) {
-                if (key in offThreadMutationKeys) return
-                if (offThreadMutationKeys.size >= MAX_PENDING_OFF_THREAD_INVALIDATIONS) return
-                offThreadMutationKeys.add(key)
-                offThreadMutationQueue.offer(key)
-            }
+            offThreadMutationMailbox.offer(ChunkSummaryCache.Key(dimension, chunkX, chunkZ))
         }
 
         private fun drainOffThreadMutationInvalidations() {
             repeat(MAX_OFF_THREAD_INVALIDATIONS_PER_TICK) {
-                val key = synchronized(offThreadMutationLock) {
-                    val next = offThreadMutationQueue.poll() ?: return
-                    offThreadMutationKeys.remove(next)
-                    next
-                }
+                val key = offThreadMutationMailbox.poll() ?: return
                 val level = lifecycleLevel(key.dimension) ?: return@repeat
                 onBlockStateMutationObserved(level, key.dimension, key.chunkX, key.chunkZ)
             }
@@ -1052,10 +1031,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             automaticChunkSummaryQueue.clear()
             automaticChunkSummaryQueued.clear()
             automaticChunkSummaryInFlight.clear()
-            synchronized(offThreadMutationLock) {
-                offThreadMutationQueue.clear()
-                offThreadMutationKeys.clear()
-            }
+            offThreadMutationMailbox.clear()
             blockEntityLifecycleEpochs.clear()
             failure?.let { throw IllegalStateException("failed to close Topology server state", it) }
         }
