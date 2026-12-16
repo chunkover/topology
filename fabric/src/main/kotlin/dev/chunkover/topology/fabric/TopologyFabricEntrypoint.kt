@@ -888,7 +888,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         public fun onBlockStateMutationObserved(chunk: LevelChunk) {
             val level = chunk.level as? ServerLevel ?: return
             blockStateMutationEpochTracker(level.server).mutationObserved(
-                dimensionId(level),
+                level.dimension().identifier().toString(),
                 chunk.pos.x,
                 chunk.pos.z,
             )
