@@ -405,7 +405,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             queueCapacity = 16,
         )
 
-        private var workloadSession: WorkloadExecutionSession? = null
+        private var workloadQueue: WorkloadExecutionQueue? = null
         private val chunkSummarySessions = ArrayDeque<WorkloadExecutionSession>()
         private data class PendingRegionCapture(
             val level: ServerLevel,
@@ -427,7 +427,11 @@ public class TopologyFabricEntrypoint : ModInitializer {
             }
             check(workloadSession == null) { "workload execution bindings are already installed" }
             if (bindings.isNotEmpty()) {
-                workloadSession = WorkloadExecutionSession(workloadCoordinator, bindings)
+                val queue = WorkloadExecutionQueue(workloadCoordinator)
+                check(queue.submit(bindings) == WorkloadExecutionQueue.Submission.ACCEPTED) {
+                    "initial workload batch could not be admitted"
+                }
+                workloadQueue = queue
             }
         }
 
@@ -477,10 +481,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         .sorted()
                         .joinToString(",") + "]"
             }
-            val execution = workloadSession?.snapshot()?.entries
-                ?.joinToString(prefix = "Execution states: ", separator = "; ") { (id, state) ->
-                    "$id=$state"
-                } ?: "No MOD execution bindings"
+            val queuedBatches = workloadQueue?.pendingBatches() ?: 0
+            val execution = if (queuedBatches == 0) "No pending MOD workload batches" else
+                "Pending MOD workload batches=$queuedBatches"
             return "$metadata. $execution. Pending chunk-summary sessions=${chunkSummarySessions.size}; " +
                 "region captures=${regionCaptureSessions.size}; region summary sessions=${regionSummarySessions.size}"
         }
@@ -784,8 +787,20 @@ public class TopologyFabricEntrypoint : ModInitializer {
                     }
                 }
 
+                workloadQueue?.let { queue ->
+                    val elapsed = (System.nanoTime() - startedAtNanos).coerceAtLeast(0L)
+                    val remainingNanos = (budget.maxDurationNanos - elapsed).coerceAtLeast(0L)
+                    if (remainingNanos > 0L && remainingCompletions > 0 && remainingSubmissions > 0) {
+                        val used = queue.pump(
+                            WorkloadTickBudget(remainingNanos, remainingCompletions, remainingSubmissions),
+                            tickBudgetController.diagnostics().pressure,
+                        )
+                        operations += used
+                        remainingCompletions = (remainingCompletions - used).coerceAtLeast(0)
+                        remainingSubmissions = (remainingSubmissions - used).coerceAtLeast(0)
+                    }
+                }
                 val sessions = buildList {
-                    workloadSession?.let { add(it) }
                     chunkSummarySessions.forEach { add(it) }
                     regionSummarySessions.forEach { add(it) }
                 }
@@ -834,7 +849,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
             // Do not destroy the native runtime while any JVM worker may still
             // be inside an FFM downcall. A failed worker drain intentionally
             // leaves the native runtime open rather than risking use-after-close.
-            workloadSession?.close()
+            workloadQueue?.close()
+            workloadQueue = null
             chunkSummarySessions.forEach { it.close() }
             chunkSummarySessions.clear()
             regionCaptureSessions.clear()
