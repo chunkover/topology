@@ -40,7 +40,7 @@ The download path:
 
 The download is logged on first use and is disclosed in the mod metadata. Users do not need Rust or Cargo. For local development, `-Dtopology.native.library=/absolute/path/to/library` overrides the download.
 
-The initial release matrix is limited to Linux x86_64, Windows x86_64, and macOS ARM64. Linux ARM64, Windows ARM64, macOS x86_64, and musl-specific Linux builds are not yet supported. Do not advertise these as supported until CI builds and runtime tests cover them.
+The release matrix covers Linux x86_64 and ARM64 (glibc), Windows x86_64, and macOS x86_64 and ARM64. Windows ARM64 and musl-based Linux are not supported. Runner architecture checks prevent publishing an asset under the wrong platform name.
 
 The `Native ABI Release` workflow builds platform assets and publishes them with `SHA256SUMS`. The pinned `native-v0.1.0` release still needs to be created before the automatic download path can work for end users.
 
