@@ -116,4 +116,44 @@ class TopologyWorkloadExecutionEventsTest {
         assertEquals(listOf(registered.id), accepted.map { it.descriptor.id })
         registry.close()
     }
+
+    @Test
+    fun dynamicBatchesRequireRegisteredUniqueDescriptors() {
+        val registered = WorkloadDescriptor(
+            id = "example.dynamic",
+            requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
+            determinism = WorkloadDeterminism.BITWISE,
+        )
+        val unregistered = registered.copy(id = "example.unregistered.dynamic")
+        val registry = WorkloadRegistry()
+        registry.register(registered)
+
+        fun binding(descriptor: WorkloadDescriptor): WorkloadExecutionBinding {
+            val definition = WorkloadDefinition(
+                descriptor = descriptor,
+                snapshotProvider = WorkloadSnapshotProvider<Unit, Int> {
+                    WorkloadCapture(1, CompositeChunkRevision.of(ChunkSnapshotRevision(1L, intArrayOf(1))))
+                },
+                computer = WorkloadComputer<Int, Int> { it },
+            )
+            return WorkloadExecutionBinding.create(
+                definition = definition,
+                context = Unit,
+                isCurrent = { true },
+                publish = {},
+            )
+        }
+
+        val valid = binding(registered)
+        val invalid = binding(unregistered)
+        try {
+            assertTrue(TopologyWorkloadExecutionEvents.validateBindings(registry, listOf(valid)))
+            assertTrue(!TopologyWorkloadExecutionEvents.validateBindings(registry, listOf(valid, valid)))
+            assertTrue(!TopologyWorkloadExecutionEvents.validateBindings(registry, listOf(invalid)))
+            assertTrue(TopologyWorkloadExecutionEvents.validateBindings(registry, emptyList()))
+        } finally {
+            registry.close()
+        }
+    }
+
 }
