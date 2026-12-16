@@ -46,9 +46,9 @@ Add this to the instance's JVM arguments:
 --enable-native-access=ALL-UNNAMED
 ```
 
-On first server-world initialization, Topology detects the OS/CPU and downloads only the matching native ABI from its pinned official GitHub Release. It verifies the asset against the release's `SHA256SUMS` manifest and caches the verified library under the instance game directory. Subsequent launches reuse the cache. Internet access is required for the first download; users do not need Cargo or a manual native-library path.
+On first server-world initialization, Topology detects the OS/CPU and resolves only the matching platform-classified Maven artifact. It verifies the downloaded artifact against its `.sha256` sidecar and extracts the native library into the instance cache. Subsequent launches reuse the verified library. Internet access is required for the first download; users do not need Cargo or a manual native-library path.
 
-The initial release matrix covers Linux x86_64 and ARM64 (glibc), Windows x86_64, and macOS x86_64 and ARM64. Windows ARM64 and musl-based Linux are not supported yet. The pinned `native-v0.1.0` release must be published before automatic downloads are available to users.
+The repository can be selected with `-Dtopology.native.repository=https://your-maven-repository/`. The default is Maven Central; the `dev.chunkover.topology:topology-native` artifact must be published there (or the configured repository) before automatic downloads are available. The initial platform matrix covers Linux x86_64 and ARM64 (glibc), Windows x86_64, and macOS x86_64 and ARM64. Windows ARM64 and musl-based Linux are not supported yet.
 
 For local native development, `-Dtopology.native.library=/absolute/path/to/library` remains available as an override.
 
