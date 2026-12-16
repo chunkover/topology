@@ -48,7 +48,7 @@ internal class ChunkSummaryCache {
     fun invalidate(key: Key): Boolean = entries.remove(key) != null
 
     fun invalidateDimension(dimension: String) {
-        entries.keys.removeIf { it.dimension == dimension }
+        entries.entries.removeAll { it.key.dimension == dimension }
     }
 
     fun clear() = entries.clear()
