@@ -693,6 +693,14 @@ public class TopologyFabricEntrypoint : ModInitializer {
                                         generationFor = { x, z ->
                                             chunkGeneration(pending.dimension, x, z)
                                         },
+                                        mutationEpochFor = { x, z ->
+                                            observedBlockStateMutationEpoch(
+                                                pending.level.server,
+                                                pending.dimension,
+                                                x,
+                                                z,
+                                            )
+                                        },
                                     )
                                 },
                             ) { Unit }
