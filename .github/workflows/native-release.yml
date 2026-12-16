@@ -1,0 +1,68 @@
+name: Native ABI Release
+
+on:
+  push:
+    tags:
+      - "native-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing native release tag to create or update
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build native ABI / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: libtopology_abi-linux-x86_64.so
+            output: target/release/libtopology_abi.so
+          - os: windows-latest
+            asset: topology_abi-windows-x86_64.dll
+            output: target/release/topology_abi.dll
+          - os: macos-latest
+            asset: libtopology_abi-macos-aarch64.dylib
+            output: target/release/libtopology_abi.dylib
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build release ABI
+        run: cargo build --release -p topology-abi
+      - name: Stage release asset
+        shell: bash
+        run: cp "${{ matrix.output }}" "${{ matrix.asset }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish native release assets
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA-256 manifest
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS
+      - name: Publish pinned native release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: Topology Native ABI ${{ inputs.tag || github.ref_name }}
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
