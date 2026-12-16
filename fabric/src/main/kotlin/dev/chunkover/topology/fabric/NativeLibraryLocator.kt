@@ -57,7 +57,7 @@ internal object NativeLibraryLocator {
         val cachedArtifact = cacheDirectory.resolve(artifactName)
 
         if (Files.isRegularFile(destination) && Files.isRegularFile(cachedArtifact) &&
-            sha256(cachedArtifact) == readExpectedChecksum(checksumUrl, cacheDirectory, artifactName) &&
+            sha256(cachedArtifact) == readExpectedChecksum(checksumUrl, cacheDirectory, artifactName, cachedArtifact) &&
             sha256(destination) == sha256Entry(cachedArtifact, assetName)
         ) {
             return destination
@@ -111,14 +111,23 @@ internal object NativeLibraryLocator {
         return hash
     }
 
-    private fun readExpectedChecksum(url: String, cacheDirectory: Path, artifactName: String): String {
+    private fun readExpectedChecksum(
+        url: String,
+        cacheDirectory: Path,
+        artifactName: String,
+        artifactToVerify: Path? = null,
+    ): String {
         val cached = cacheDirectory.resolve("$artifactName.sha256")
         if (Files.isRegularFile(cached)) {
             try {
-                return parseSha256(Files.readString(cached))
+                val expected = parseSha256(Files.readString(cached))
+                if (artifactToVerify == null || sha256(artifactToVerify) == expected) {
+                    return expected
+                }
             } catch (_: IllegalArgumentException) {
-                Files.deleteIfExists(cached)
+                // A malformed or stale cached sidecar must not poison future resolution.
             }
+            Files.deleteIfExists(cached)
         }
         val temporary = Files.createTempFile(cacheDirectory, "topology-checksum-", ".tmp")
         try {
