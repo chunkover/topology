@@ -96,9 +96,13 @@ publishing {
                     .orElse("https://repo.maven.apache.org/maven2")
                     .get(),
             )
-            credentials {
-                username = providers.gradleProperty("topologyNativeRepositoryUsername").orNull
-                password = providers.gradleProperty("topologyNativeRepositoryPassword").orNull
+            val repositoryUsername = providers.gradleProperty("topologyNativeRepositoryUsername").orNull
+            val repositoryPassword = providers.gradleProperty("topologyNativeRepositoryPassword").orNull
+            if (!repositoryUsername.isNullOrBlank() && !repositoryPassword.isNullOrBlank()) {
+                credentials {
+                    username = repositoryUsername
+                    password = repositoryPassword
+                }
             }
         }
     }
