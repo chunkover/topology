@@ -335,7 +335,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             val bridge = NativeRuntimeBridge(nativeApi, workerCount, EXPECTED_ABI_VERSION)
             val lifecycle = RuntimeLifecycle(bridge)
             lifecycle.worldLoaded(SERVER_WORLD_ID)
-            val state = ServerState(lifecycle, nativeApi, workerCount, blockEntityEpochTracker(server))
+            val state = ServerState(server, lifecycle, nativeApi, workerCount, blockEntityEpochTracker(server))
             TopologyWorkloadEvents.registerInto(state.workloadRegistry) { registrationFailure ->
                 LOGGER.log(Level.WARNING, "A MOD workload registration callback failed", registrationFailure)
             }
@@ -377,6 +377,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
     }
 
     private class ServerState(
+        private val server: MinecraftServer,
         val lifecycle: RuntimeLifecycle,
         val compute: NativeFfmRuntimeControl,
         private val workerCount: Int,
@@ -547,7 +548,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             if (closed.get() || (chunkX to chunkZ) !in levels[dimension].orEmpty()) return null
             val generation = chunkGeneration(dimension, chunkX, chunkZ) ?: return null
             val mutationEpoch = observedBlockStateMutationEpoch(
-                compute.server,
+                server,
                 dimension,
                 chunkX,
                 chunkZ,
