@@ -16,6 +16,7 @@ val nativeJar by tasks.registering(Jar::class) {
     archiveBaseName.set("topology-native")
     archiveVersion.set(project.version.toString())
     archiveClassifier.set(nativeClassifier)
+    destinationDirectory.set(layout.buildDirectory.dir("libs"))
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
 
