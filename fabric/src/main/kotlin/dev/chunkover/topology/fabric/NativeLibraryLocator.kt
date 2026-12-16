@@ -45,7 +45,7 @@ internal object NativeLibraryLocator {
             .resolve(RELEASE_TAG)
         Files.createDirectories(cacheDirectory)
         val destination = cacheDirectory.resolve(assetName)
-        val expectedHash = expectedHash(assetName)
+        val expectedHash = expectedHash(assetName, cacheDirectory)
 
         if (Files.isRegularFile(destination) && sha256(destination) == expectedHash) {
             return destination
@@ -91,14 +91,27 @@ internal object NativeLibraryLocator {
         return matches.single()
     }
 
-    private fun expectedHash(assetName: String): String {
-        val manifestPath = Files.createTempFile("topology-native-checksums-", ".txt")
-        try {
-            download("$RELEASE_BASE/SHA256SUMS", manifestPath, MAX_MANIFEST_BYTES.toLong())
-            return parseSha256Manifest(Files.readString(manifestPath), assetName)
-        } finally {
-            Files.deleteIfExists(manifestPath)
+    private fun expectedHash(assetName: String, cacheDirectory: Path): String {
+        val cachedManifest = cacheDirectory.resolve("SHA256SUMS")
+        if (!Files.isRegularFile(cachedManifest)) {
+            val temporaryManifest = Files.createTempFile(cacheDirectory, "topology-checksums-", ".tmp")
+            try {
+                download("$RELEASE_BASE/SHA256SUMS", temporaryManifest, MAX_MANIFEST_BYTES.toLong())
+                try {
+                    Files.move(
+                        temporaryManifest,
+                        cachedManifest,
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING,
+                    )
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(temporaryManifest, cachedManifest, StandardCopyOption.REPLACE_EXISTING)
+                }
+            } finally {
+                Files.deleteIfExists(temporaryManifest)
+            }
         }
+        return parseSha256Manifest(Files.readString(cachedManifest), assetName)
     }
 
     private fun download(url: String, destination: Path, maximumBytes: Long) {
