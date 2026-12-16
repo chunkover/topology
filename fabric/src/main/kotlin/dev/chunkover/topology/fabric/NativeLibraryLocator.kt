@@ -169,23 +169,32 @@ internal object NativeLibraryLocator {
         return when {
             os.contains("win") && arch in setOf("amd64", "x86_64") -> "windows-x86_64"
             os.contains("linux") && arch in setOf("amd64", "x86_64") -> "linux-x86_64"
+            os.contains("linux") && arch in setOf("aarch64", "arm64") -> "linux-aarch64"
             os.contains("mac") && arch in setOf("aarch64", "arm64") -> "macos-aarch64"
+            os.contains("mac") && arch in setOf("amd64", "x86_64") -> "macos-x86_64"
             else -> "$os-$arch"
         }
     }
 
-    private fun platformLibrary(): Pair<String, String> {
-        val os = System.getProperty("os.name").lowercase()
-        val arch = System.getProperty("os.arch").lowercase()
+    private fun platformLibrary(): Pair<String, String> =
+        assetForPlatform(System.getProperty("os.name"), System.getProperty("os.arch"))
+
+    internal fun assetForPlatform(osName: String, archName: String): Pair<String, String> {
+        val os = osName.lowercase()
+        val arch = archName.lowercase()
         return when {
             os.contains("win") && arch in setOf("amd64", "x86_64") ->
                 "topology_abi-windows-x86_64.dll" to ".dll"
             os.contains("linux") && arch in setOf("amd64", "x86_64") ->
                 "libtopology_abi-linux-x86_64.so" to ".so"
+            os.contains("linux") && arch in setOf("aarch64", "arm64") ->
+                "libtopology_abi-linux-aarch64.so" to ".so"
             os.contains("mac") && arch in setOf("aarch64", "arm64") ->
                 "libtopology_abi-macos-aarch64.dylib" to ".dylib"
+            os.contains("mac") && arch in setOf("amd64", "x86_64") ->
+                "libtopology_abi-macos-x86_64.dylib" to ".dylib"
             else -> throw IllegalStateException(
-                "Topology native ABI does not support this platform yet: $os/$arch"
+                "Topology native ABI does not support this platform yet: $osName/$archName"
             )
         }
     }
