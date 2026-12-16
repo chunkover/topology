@@ -67,6 +67,35 @@ tasks.processResources {
     dependsOn(buildLocalNativeAbi)
 }
 
+val verifyBundledNativeAbi by tasks.registering {
+    group = "verification"
+    description = "Ensures the distributable JAR contains the native ABI for the current host."
+    dependsOn(tasks.processResources)
+    doLast {
+        val os = System.getProperty("os.name").lowercase()
+        val arch = System.getProperty("os.arch").lowercase()
+        val fileName = when {
+            os.contains("win") && arch in setOf("amd64", "x86_64") -> "topology_abi.dll"
+            os.contains("linux") && arch in setOf("amd64", "x86_64") -> "libtopology_abi.so"
+            os.contains("mac") && arch in setOf("aarch64", "arm64") -> "libtopology_abi.dylib"
+            else -> throw GradleException("No bundled native ABI target for $os/$arch")
+        }
+        val packagedLibrary = layout.buildDirectory
+            .file("resources/main/META-INF/topology/native/$fileName")
+            .get()
+            .asFile
+        check(packagedLibrary.isFile && packagedLibrary.length() > 0L) {
+            "Missing bundled native ABI: $packagedLibrary. " +
+                "Download the CI native artifacts into fabric/build/native, " +
+                "or build locally with -Ptopology.buildNative=true."
+        }
+    }
+}
+
+tasks.named("jar") {
+    dependsOn(verifyBundledNativeAbi)
+}
+
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(25)
 }
