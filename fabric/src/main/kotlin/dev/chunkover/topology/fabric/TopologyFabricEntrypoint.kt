@@ -41,7 +41,6 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.entity.BlockEntity
 import net.minecraft.world.level.chunk.LevelChunk
-import java.nio.file.Path
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -303,9 +302,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
             return state.statusSummary()
         }
 
-        val library = System.getProperty(NATIVE_LIBRARY_PROPERTY)
-        return if (library.isNullOrBlank()) {
-            "Topology runtime: disabled (set -D$NATIVE_LIBRARY_PROPERTY=<absolute library path> and restart the server)"
+        val override = System.getProperty(NATIVE_LIBRARY_PROPERTY)
+        return if (override.isNullOrBlank()) {
+            "Topology runtime: not initialized (bundled native ABI will be loaded on first server world load)"
         } else {
             "Topology runtime: unavailable (native initialization failed; inspect the server log)"
         }
@@ -317,19 +316,11 @@ public class TopologyFabricEntrypoint : ModInitializer {
             if (nativeUnavailable) return null
         }
 
-        val library = System.getProperty(NATIVE_LIBRARY_PROPERTY)
-        if (library.isNullOrBlank()) {
-            synchronized(states) { nativeUnavailable = true }
-            LOGGER.warning(
-                "Topology native runtime is disabled: set -D$NATIVE_LIBRARY_PROPERTY=<absolute library path>"
-            )
-            return null
-        }
-
         var api: NativeFfmRuntimeControl? = null
         return try {
             val workerCount = configuredWorkerCount()
-            val nativeApi = NativeFfmRuntimeControl(Path.of(library))
+            val nativeLibrary = NativeLibraryLocator.resolve(NATIVE_LIBRARY_PROPERTY)
+            val nativeApi = NativeFfmRuntimeControl(nativeLibrary)
             api = nativeApi
             val bridge = NativeRuntimeBridge(nativeApi, workerCount, EXPECTED_ABI_VERSION)
             val lifecycle = RuntimeLifecycle(bridge)
