@@ -43,7 +43,7 @@ See [Product principles](docs/PRODUCT-PRINCIPLES.md) for the normative definitio
 
 - Java 25 (JDK), including FFM native access enabled at runtime for the current classpath-based loader: `--enable-native-access=ALL-UNNAMED`.
 - Gradle 9.8.1 or newer within the supported Kotlin Gradle Plugin compatibility range (CI currently validates with Gradle 9.8.1 and Kotlin 2.5.0).
-- Rust stable toolchain with Cargo.
+- Rust stable toolchain with Cargo (native development only; not required by mod users).
 
 ## Initial implementation boundary
 
