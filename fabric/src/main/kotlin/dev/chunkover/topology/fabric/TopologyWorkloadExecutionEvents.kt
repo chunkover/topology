@@ -33,6 +33,20 @@ public fun interface TopologyWorkloadExecutionFactory {
 public object TopologyWorkloadExecutionEvents {
     private val factories = CopyOnWriteArrayList<TopologyWorkloadExecutionFactory>()
 
+    /**
+     * Submits a new finite batch from a server-thread game event.
+     *
+     * Unlike registration factories, this method may be called repeatedly as
+     * gameplay events occur. The batch is admitted to the server's bounded
+     * queue and executed under the shared tick budget.
+     */
+    @JvmStatic
+    public fun submit(
+        server: MinecraftServer,
+        bindings: Collection<WorkloadExecutionBinding>,
+    ): dev.chunkover.topology.loader.WorkloadExecutionQueue.Submission =
+        TopologyFabricEntrypoint.submitWorkloadBatch(server, bindings)
+
     /** Registers a factory for future server runtime initializations. */
     @JvmStatic
     public fun register(factory: TopologyWorkloadExecutionFactory): AutoCloseable {
