@@ -67,6 +67,22 @@ public object TopologyWorkloadExecutionEvents {
         )
     }
 
+    /**
+     * Validates a dynamic batch before it enters the runtime queue.
+     * Every descriptor must be registered exactly as supplied, and a batch
+     * may contain at most one binding for each workload ID.
+     */
+    internal fun validateBindings(
+        registry: WorkloadRegistry,
+        bindings: Collection<WorkloadExecutionBinding>,
+    ): Boolean {
+        val seen = HashSet<String>()
+        return bindings.all { binding ->
+            val id = binding.descriptor.id
+            registry.find(id) == binding.descriptor && seen.add(id)
+        }
+    }
+
     internal fun collectBindings(
         registry: WorkloadRegistry,
         factories: Collection<TopologyWorkloadExecutionFactory>,
