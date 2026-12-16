@@ -157,6 +157,57 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
     }
 
     @GameTest
+    public void finalRegionValidationRejectsMutationAfterStagedPreflight(GameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos anchor = helper.absolutePos(new BlockPos(1, 1, 1));
+        int baseChunkX = Math.floorDiv(anchor.getX() >> 4, 8) * 8;
+        int baseChunkZ = Math.floorDiv(anchor.getZ() >> 4, 8) * 8;
+        LevelChunk first = level.getChunkAt(new BlockPos(baseChunkX * 16, level.getMinY(), baseChunkZ * 16));
+        LevelChunk second = level.getChunkAt(new BlockPos((baseChunkX + 1) * 16, level.getMinY(), baseChunkZ * 16));
+        FabricRegionCaptureSession session = FabricRegionSnapshotAdapter.INSTANCE.beginCapture(
+            level,
+            List.of(
+                new kotlin.Pair<>(first.getPos().x(), first.getPos().z()),
+                new kotlin.Pair<>(second.getPos().x(), second.getPos().z())
+            ),
+            8,
+            Math.floorDiv(baseChunkX, 8),
+            Math.floorDiv(baseChunkZ, 8)
+        );
+        var progress = session.pump(
+            level,
+            2,
+            10_000_000L,
+            (x, z) -> level.getChunkSource().getChunkNow(x, z),
+            (x, z) -> 1L,
+            (x, z) -> 1L
+        );
+        helper.assertTrue(progress.getState() == FabricRegionCaptureState.COMPLETE,
+            "the fixture region must be captured before staged validation");
+
+        FabricRegionCapture capture = session.result();
+        helper.assertTrue(capture != null, "completed capture must be available");
+        FabricRegionValidationSession validation = new FabricRegionValidationSession(capture);
+        helper.assertTrue(
+            validation.validateNext(source -> true) == dev.chunkover.topology.loader.WorkloadValidationResult.DEFERRED,
+            "the first contributor must pass staged validation");
+        BlockPos changed = new BlockPos(baseChunkX * 16 + 2, level.getMinY() + 1, baseChunkZ * 16 + 2);
+        level.setBlockAndUpdate(changed, Blocks.STONE.defaultBlockState());
+        helper.assertTrue(
+            validation.validateNext(source -> true) == dev.chunkover.topology.loader.WorkloadValidationResult.CURRENT,
+            "the remaining contributor may pass its own staged check");
+        helper.assertTrue(
+            !FabricRegionSnapshotAdapter.INSTANCE.matches(
+                level,
+                capture,
+                (x, z) -> level.getChunkSource().getChunkNow(x, z),
+                (x, z) -> 1L
+            ),
+            "the final exact all-chunk scan must reject a mutation to an earlier contributor after its staged check");
+        helper.succeed();
+    }
+
+    @GameTest
     public void detectsRealBlockEntityMembershipChanges(GameTestHelper helper) {
         BlockPos localChest = new BlockPos(2, 1, 2);
         helper.setBlock(localChest, Blocks.CHEST);
