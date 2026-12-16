@@ -44,7 +44,6 @@ import net.minecraft.world.level.chunk.LevelChunk
 import java.nio.file.Path
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -424,7 +423,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         // A rejected mailbox entry means its exact key cannot be delivered. The
         // cache is only an optimization, so saturation conservatively drops all
         // cached summaries on the owner thread before the next queue pump.
-        private val offThreadMutationOverflow = AtomicBoolean(false)
+        private val offThreadMutationOverflow = OverflowRecoverySignal()
         private data class PendingRegionCapture(
             val level: ServerLevel,
             val dimension: String,
@@ -565,12 +564,12 @@ public class TopologyFabricEntrypoint : ModInitializer {
                 // Do not mutate owner-thread cache/queue structures from a MOD
                 // callback. A single atomic signal is sufficient because one
                 // overflow invalidates the entire advisory cache.
-                offThreadMutationOverflow.set(true)
+                offThreadMutationOverflow.recordOverflow()
             }
         }
 
         private fun drainOffThreadMutationInvalidations() {
-            if (offThreadMutationOverflow.getAndSet(false)) {
+            if (offThreadMutationOverflow.consume()) {
                 automaticChunkSummaryCache.clear()
             }
             repeat(MAX_OFF_THREAD_INVALIDATIONS_PER_TICK) {
@@ -1045,7 +1044,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             automaticChunkSummaryQueued.clear()
             automaticChunkSummaryInFlight.clear()
             offThreadMutationMailbox.clear()
-            offThreadMutationOverflow.set(false)
+            offThreadMutationOverflow.clear()
             blockEntityLifecycleEpochs.clear()
             failure?.let { throw IllegalStateException("failed to close Topology server state", it) }
         }
