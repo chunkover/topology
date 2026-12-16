@@ -12,7 +12,7 @@ class ChunkSummaryCacheTest {
     fun entriesAreScopedToChunkGenerationAndMutationEpoch() {
         val cache = ChunkSummaryCache()
         val key = ChunkSummaryCache.Key("minecraft:overworld", -2, 7)
-        val summaries = listOf(NativeChunkColumnSummary(0, 0, 0, null))
+        val summaries = listOf(NativeChunkColumnSummary(0, 0, null, 0L))
 
         cache.publish(key, generation = 4, mutationEpoch = 9, summaries)
         assertEquals(summaries, cache.get(key, generation = 4, mutationEpoch = 9)?.summaries)
@@ -26,7 +26,7 @@ class ChunkSummaryCacheTest {
         val cache = ChunkSummaryCache()
         val first = ChunkSummaryCache.Key("minecraft:overworld", 0, 0)
         val second = ChunkSummaryCache.Key("minecraft:the_nether", 0, 0)
-        val summaries = listOf(NativeChunkColumnSummary(0, 0, 0, null))
+        val summaries = listOf(NativeChunkColumnSummary(0, 0, null, 0L))
 
         cache.publish(first, 1, 1, summaries)
         cache.publish(second, 1, 1, summaries)
