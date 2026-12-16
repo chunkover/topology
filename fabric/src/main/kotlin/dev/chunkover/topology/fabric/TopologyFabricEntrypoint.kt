@@ -1070,12 +1070,18 @@ public class TopologyFabricEntrypoint : ModInitializer {
                 chunk.pos.x,
                 chunk.pos.z,
             )
-            synchronized(states) { states[level.server] }?.onBlockStateMutationObserved(
-                level,
-                dimension,
-                chunk.pos.x,
-                chunk.pos.z,
-            )
+            val state = synchronized(states) { states[level.server] } ?: return
+            // The ASM hook may observe generation or MOD activity outside the
+            // server thread. The epoch tracker is thread-safe; cache/queue
+            // mutation is deliberately confined to the owner thread.
+            if (Thread.currentThread() === state.ownerThread) {
+                state.onBlockStateMutationObserved(
+                    level,
+                    dimension,
+                    chunk.pos.x,
+                    chunk.pos.z,
+                )
+            }
         }
 
         private fun blockEntityEpochTracker(server: MinecraftServer): BlockEntityLifecycleEpochTracker =
