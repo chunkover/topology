@@ -41,9 +41,9 @@ class BlockStateMutationEpochTrackerTest {
         tracker.dimensionUnloaded("overworld")
 
         assertNull(tracker.currentEpoch("overworld", 0, 0))
-        assertEquals(
-            tracker.currentEpoch("the_nether", 0, 0),
-            tracker.mutationObserved("the_nether", 0, 0),
-        )
+        val beforeMutation = tracker.currentEpoch("the_nether", 0, 0)
+        val afterMutation = tracker.mutationObserved("the_nether", 0, 0)
+        assertNotEquals(beforeMutation, afterMutation)
+        assertEquals(afterMutation, tracker.currentEpoch("the_nether", 0, 0))
     }
 }
