@@ -433,8 +433,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
 
         fun registerLevel(level: ServerLevel) {
             check(Thread.currentThread() === ownerThread)
-            liveLevels[dimensionId(level)] = level
-            levels[dimensionId(level)] = linkedSetOf()
+            val dimension = level.dimension().identifier().toString()
+            liveLevels[dimension] = level
+            levels[dimension] = linkedSetOf()
         }
 
         fun unregisterLevel(dimension: String) {
