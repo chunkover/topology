@@ -20,6 +20,7 @@ import dev.chunkover.topology.loader.WorkloadCapture
 import dev.chunkover.topology.loader.WorkloadRegistry
 import dev.chunkover.topology.loader.WorkloadExecutionBinding
 import dev.chunkover.topology.loader.WorkloadExecutionSession
+import dev.chunkover.topology.loader.WorkloadExecutionQueue
 import dev.chunkover.topology.loader.WorkloadValidationResult
 import dev.chunkover.topology.loader.CompositeChunkRevision
 import dev.chunkover.topology.loader.NativeFfmRuntimeControl
