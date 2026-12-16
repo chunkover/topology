@@ -294,6 +294,38 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
         helper.succeed();
     }
 
+    @GameTest
+    public void rejectsRegionCaptureWhenObservedEpochChangesDuringCopy(GameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos position = helper.absolutePos(new BlockPos(7, 1, 7));
+        LevelChunk chunk = level.getChunkAt(position);
+        int chunkX = chunk.getPos().x();
+        int chunkZ = chunk.getPos().z();
+        FabricRegionCaptureSession session = FabricRegionSnapshotAdapter.INSTANCE.beginCapture(
+            level,
+            List.of(new kotlin.Pair<>(chunkX, chunkZ)),
+            8,
+            Math.floorDiv(chunkX, 8),
+            Math.floorDiv(chunkZ, 8)
+        );
+        int[] epochReads = {0};
+        var progress = session.pump(
+            level,
+            1,
+            5_000_000L,
+            (x, z) -> level.getChunkSource().getChunkNow(x, z),
+            (x, z) -> 1L,
+            (x, z) -> ++epochReads[0] == 1 ? 10L : 11L
+        );
+        helper.assertTrue(epochReads[0] == 2,
+            "capture must read the observed mutation epoch both before and after copying");
+        helper.assertTrue(progress.getState() == FabricRegionCaptureState.STALE,
+            "capture must be rejected when the observed mutation epoch changes during copying");
+        helper.assertTrue(session.result() == null,
+            "a stale capture must never expose a detached region snapshot");
+        helper.succeed();
+    }
+
     private static long requireEpoch(
         GameTestHelper helper, String dimension, int chunkX, int chunkZ
     ) {
