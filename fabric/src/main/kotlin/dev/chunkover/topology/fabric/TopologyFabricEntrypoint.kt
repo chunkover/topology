@@ -420,7 +420,11 @@ public class TopologyFabricEntrypoint : ModInitializer {
         private val automaticChunkSummaryQueued = HashSet<ChunkSummaryCache.Key>()
         private val automaticChunkSummaryInFlight = HashSet<ChunkSummaryCache.Key>()
         private val offThreadMutationQueue = ConcurrentLinkedQueue<ChunkSummaryCache.Key>()
-        private val offThreadMutationKeys = ConcurrentHashMap.newKeySet<ChunkSummaryCache.Key>()
+        // Admission, dequeue, and removal must share one lock. A size-check
+        // followed by a concurrent-set insertion is not a bounded operation:
+        // simultaneous MOD callbacks could otherwise exceed the mailbox cap.
+        private val offThreadMutationLock = Any()
+        private val offThreadMutationKeys = HashSet<ChunkSummaryCache.Key>()
         private data class PendingRegionCapture(
             val level: ServerLevel,
             val dimension: String,
@@ -546,28 +550,39 @@ public class TopologyFabricEntrypoint : ModInitializer {
             automaticChunkSummaryCache.invalidate(key)
             automaticChunkSummaryQueued.remove(key)
             automaticChunkSummaryQueue.remove(key)
-            offThreadMutationKeys.remove(key)
-            offThreadMutationQueue.remove(key)
+            synchronized(offThreadMutationLock) {
+                offThreadMutationKeys.remove(key)
+                offThreadMutationQueue.remove(key)
+            }
         }
 
         fun invalidateAutomaticChunkSummaries(dimension: String) {
             automaticChunkSummaryCache.invalidateDimension(dimension)
             automaticChunkSummaryQueued.removeAll { it.dimension == dimension }
             automaticChunkSummaryQueue.removeAll { it.dimension == dimension }
-            offThreadMutationKeys.removeAll { it.dimension == dimension }
-            offThreadMutationQueue.removeAll { it.dimension == dimension }
+            synchronized(offThreadMutationLock) {
+                offThreadMutationKeys.removeAll { it.dimension == dimension }
+                offThreadMutationQueue.removeAll { it.dimension == dimension }
+            }
         }
 
         fun enqueueOffThreadMutationInvalidation(dimension: String, chunkX: Int, chunkZ: Int) {
             val key = ChunkSummaryCache.Key(dimension, chunkX, chunkZ)
-            if (key !in offThreadMutationKeys && offThreadMutationKeys.size >= MAX_PENDING_OFF_THREAD_INVALIDATIONS) return
-            if (offThreadMutationKeys.add(key)) offThreadMutationQueue.offer(key)
+            synchronized(offThreadMutationLock) {
+                if (key in offThreadMutationKeys) return
+                if (offThreadMutationKeys.size >= MAX_PENDING_OFF_THREAD_INVALIDATIONS) return
+                offThreadMutationKeys.add(key)
+                offThreadMutationQueue.offer(key)
+            }
         }
 
         private fun drainOffThreadMutationInvalidations() {
             repeat(MAX_OFF_THREAD_INVALIDATIONS_PER_TICK) {
-                val key = offThreadMutationQueue.poll() ?: return
-                offThreadMutationKeys.remove(key)
+                val key = synchronized(offThreadMutationLock) {
+                    val next = offThreadMutationQueue.poll() ?: return
+                    offThreadMutationKeys.remove(next)
+                    next
+                }
                 val level = lifecycleLevel(key.dimension) ?: return@repeat
                 onBlockStateMutationObserved(level, key.dimension, key.chunkX, key.chunkZ)
             }
@@ -1037,8 +1052,10 @@ public class TopologyFabricEntrypoint : ModInitializer {
             automaticChunkSummaryQueue.clear()
             automaticChunkSummaryQueued.clear()
             automaticChunkSummaryInFlight.clear()
-            offThreadMutationQueue.clear()
-            offThreadMutationKeys.clear()
+            synchronized(offThreadMutationLock) {
+                offThreadMutationQueue.clear()
+                offThreadMutationKeys.clear()
+            }
             blockEntityLifecycleEpochs.clear()
             failure?.let { throw IllegalStateException("failed to close Topology server state", it) }
         }
