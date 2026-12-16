@@ -44,6 +44,7 @@ import net.minecraft.world.level.chunk.LevelChunk
 import java.nio.file.Path
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -420,6 +421,10 @@ public class TopologyFabricEntrypoint : ModInitializer {
         private val automaticChunkSummaryInFlight = HashSet<ChunkSummaryCache.Key>()
         private val offThreadMutationMailbox =
             BoundedCoalescingMailbox<ChunkSummaryCache.Key>(MAX_PENDING_OFF_THREAD_INVALIDATIONS)
+        // A rejected mailbox entry means its exact key cannot be delivered. The
+        // cache is only an optimization, so saturation conservatively drops all
+        // cached summaries on the owner thread before the next queue pump.
+        private val offThreadMutationOverflow = AtomicBoolean(false)
         private data class PendingRegionCapture(
             val level: ServerLevel,
             val dimension: String,
@@ -556,10 +561,18 @@ public class TopologyFabricEntrypoint : ModInitializer {
         }
 
         fun enqueueOffThreadMutationInvalidation(dimension: String, chunkX: Int, chunkZ: Int) {
-            offThreadMutationMailbox.offer(ChunkSummaryCache.Key(dimension, chunkX, chunkZ))
+            if (!offThreadMutationMailbox.offer(ChunkSummaryCache.Key(dimension, chunkX, chunkZ))) {
+                // Do not mutate owner-thread cache/queue structures from a MOD
+                // callback. A single atomic signal is sufficient because one
+                // overflow invalidates the entire advisory cache.
+                offThreadMutationOverflow.set(true)
+            }
         }
 
         private fun drainOffThreadMutationInvalidations() {
+            if (offThreadMutationOverflow.getAndSet(false)) {
+                automaticChunkSummaryCache.clear()
+            }
             repeat(MAX_OFF_THREAD_INVALIDATIONS_PER_TICK) {
                 val key = offThreadMutationMailbox.poll() ?: return
                 val level = lifecycleLevel(key.dimension) ?: return@repeat
@@ -1032,6 +1045,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             automaticChunkSummaryQueued.clear()
             automaticChunkSummaryInFlight.clear()
             offThreadMutationMailbox.clear()
+            offThreadMutationOverflow.set(false)
             blockEntityLifecycleEpochs.clear()
             failure?.let { throw IllegalStateException("failed to close Topology server state", it) }
         }
