@@ -105,7 +105,7 @@ internal object NativeLibraryLocator {
     }
 
     internal fun parseSha256(value: String): String {
-        val hash = value.trim().substringBefore(Regex("\\s")).lowercase()
+        val hash = value.trim().split(Regex("\\s+"), limit = 2).first().lowercase()
         require(hash.matches(Regex("[0-9a-f]{64}"))) { "Invalid SHA-256 checksum response" }
         return hash
     }
