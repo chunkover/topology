@@ -48,3 +48,8 @@ See [Product principles](docs/PRODUCT-PRINCIPLES.md) for the normative definitio
 ## Initial implementation boundary
 
 The multi-language workspace and scalar JVM/native lifecycle bridge are implemented. A Fabric 26.4 server adapter forwards server-level and chunk load/unload events through Java 25 FFM into Rust lifecycle registries. CI builds OS-specific native libraries for Linux, Windows, and macOS; Java FFM runtime validation remains Linux-only. The `/topology analyze-chunk` command is an explicit manual integration workload, not normal tick scheduling. It does schedule the summary computation asynchronously through the native Scheduler, but Topology does **not** yet schedule vanilla tick workloads or mutate game state from native workers. A completion notification is posted to the server thread only through the owner-thread gate after load-generation and exact block-state snapshot revalidation. The first supported development matrix is Minecraft 26.4 + Fabric Loader 0.20.1 + Fabric API 0.169.3+26.4; this is an integration target, not a claim of general Fabric-mod compatibility.
+
+## License
+
+Shandy is licensed under the [Apache License, Version 2.0](LICENSE).
+See [NOTICE](NOTICE) for attribution notices.
