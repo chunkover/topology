@@ -16,6 +16,7 @@ public class WorkloadExecutionQueue(
         EMPTY,
         SATURATED,
         CLOSED,
+        INVALID,
     }
 
     private val pending = java.util.ArrayDeque<WorkloadExecutionSession>()
