@@ -32,7 +32,7 @@ class BoundedCoalescingMailboxTest {
         mailbox.offer("overworld:2")
 
         assertTrue(mailbox.remove("nether:1"))
-        assertEquals(1, mailbox.removeIf { it.startsWith("overworld:") })
+        assertEquals(2, mailbox.removeIf { it.startsWith("overworld:") })
         assertEquals(0, mailbox.size())
         assertTrue(mailbox.offer("overworld:1"))
         assertEquals("overworld:1", mailbox.poll())
