@@ -29,30 +29,42 @@ dependencies {
     include(implementation(project(":loader"))!!)
 }
 
-val nativeOs = System.getProperty("os.name").lowercase()
-val nativeArch = System.getProperty("os.arch").lowercase()
-val nativeLibraryName = when {
-    nativeOs.contains("win") && nativeArch in setOf("amd64", "x86_64") -> "topology_abi.dll"
-    nativeOs.contains("linux") && nativeArch in setOf("amd64", "x86_64") -> "libtopology_abi.so"
-    nativeOs.contains("mac") && nativeArch in setOf("aarch64", "arm64") -> "libtopology_abi.dylib"
-    else -> throw GradleException("Topology native ABI does not yet support build host $nativeOs/$nativeArch")
+// Native binaries are built once per target OS in CI and merged into the
+// distributable JAR. A normal user never needs Rust or Cargo installed.
+val bundledNativeDirectory = layout.buildDirectory.dir("native")
+tasks.processResources {
+    from(bundledNativeDirectory) {
+        into("META-INF/topology/native")
+    }
 }
-val nativeLibraryFile = rootProject.layout.projectDirectory.file("target/release/$nativeLibraryName")
-val buildNativeAbi by tasks.registering(Exec::class) {
+
+// Optional convenience for contributors building from source on their own
+// machine. This is opt-in and is not part of the normal Gradle build.
+val buildLocalNativeAbi by tasks.registering(Exec::class) {
     group = "build"
-    description = "Builds the platform-native Topology ABI library."
+    description = "Builds the host-platform Topology ABI for local development."
+    onlyIf { providers.gradleProperty("topology.buildNative").orNull == "true" }
     workingDir = rootProject.projectDir
     commandLine("cargo", "build", "--release", "-p", "topology-abi")
-    inputs.files(fileTree(rootProject.projectDir.resolve("native")) { include("**/*.rs", "**/Cargo.toml") })
-    inputs.file(rootProject.file("Cargo.toml"))
-    outputs.file(nativeLibraryFile)
+    doLast {
+        val os = System.getProperty("os.name").lowercase()
+        val arch = System.getProperty("os.arch").lowercase()
+        val fileName = when {
+            os.contains("win") && arch in setOf("amd64", "x86_64") -> "topology_abi.dll"
+            os.contains("linux") && arch in setOf("amd64", "x86_64") -> "libtopology_abi.so"
+            os.contains("mac") && arch in setOf("aarch64", "arm64") -> "libtopology_abi.dylib"
+            else -> throw GradleException("Unsupported native build host: $os/$arch")
+        }
+        val source = rootProject.layout.projectDirectory.file("target/release/$fileName").asFile
+        val destination = bundledNativeDirectory.get().file(fileName).asFile
+        check(source.isFile) { "Cargo did not produce the expected native library: $source" }
+        destination.parentFile.mkdirs()
+        source.copyTo(destination, overwrite = true)
+    }
 }
 
 tasks.processResources {
-    dependsOn(buildNativeAbi)
-    from(nativeLibraryFile) {
-        into("META-INF/topology/native")
-    }
+    dependsOn(buildLocalNativeAbi)
 }
 
 tasks.withType<JavaCompile>().configureEach {
