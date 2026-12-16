@@ -545,12 +545,16 @@ public class TopologyFabricEntrypoint : ModInitializer {
             automaticChunkSummaryCache.invalidate(key)
             automaticChunkSummaryQueued.remove(key)
             automaticChunkSummaryQueue.remove(key)
+            offThreadMutationKeys.remove(key)
+            offThreadMutationQueue.remove(key)
         }
 
         fun invalidateAutomaticChunkSummaries(dimension: String) {
             automaticChunkSummaryCache.invalidateDimension(dimension)
             automaticChunkSummaryQueued.removeAll { it.dimension == dimension }
             automaticChunkSummaryQueue.removeAll { it.dimension == dimension }
+            offThreadMutationKeys.removeAll { it.dimension == dimension }
+            offThreadMutationQueue.removeAll { it.dimension == dimension }
         }
 
         fun enqueueOffThreadMutationInvalidation(dimension: String, chunkX: Int, chunkZ: Int) {
