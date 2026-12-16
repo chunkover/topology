@@ -530,35 +530,6 @@ public class TopologyFabricEntrypoint : ModInitializer {
                 "region captures=${regionCaptureSessions.size}; region summary sessions=${regionSummarySessions.size}"
         }
 
-        /**
-         * Returns a detached summary only while its chunk lifecycle and observed
-         * mutation epoch still match the values used to compute it.
-         *
-         * This is an owner-thread API: callers must not retain the result as a
-         * live-world view, and must treat null as a cache miss.
-         */
-        fun cachedChunkSummary(
-            dimension: String,
-            chunkX: Int,
-            chunkZ: Int,
-        ): List<dev.chunkover.topology.loader.NativeChunkColumnSummary>? {
-            check(Thread.currentThread() === ownerThread) {
-                "cached chunk summaries may only be read on the server owner thread"
-            }
-            if (closed.get() || (chunkX to chunkZ) !in levels[dimension].orEmpty()) return null
-            val generation = chunkGeneration(dimension, chunkX, chunkZ) ?: return null
-            val mutationEpoch = observedBlockStateMutationEpoch(
-                server,
-                dimension,
-                chunkX,
-                chunkZ,
-            ) ?: return null
-            return automaticChunkSummaryCache
-                .get(ChunkSummaryCache.Key(dimension, chunkX, chunkZ), generation, mutationEpoch)
-                ?.summaries
-                ?.toList()
-        }
-
         fun enqueueAutomaticChunkSummary(level: ServerLevel, chunkX: Int, chunkZ: Int) {
             if (closed.get() || Thread.currentThread() !== ownerThread) return
             val key = ChunkSummaryCache.Key(level.dimension().identifier().toString(), chunkX, chunkZ)
@@ -1200,22 +1171,6 @@ public class TopologyFabricEntrypoint : ModInitializer {
             )
         }
         private val states: MutableMap<MinecraftServer, ServerState> = IdentityHashMap()
-
-        /**
-         * Reads an automatically computed, detached chunk summary if its
-         * lifecycle generation and observed mutation epoch are still current.
-         * Must be called on the Minecraft server thread. Returns null on a miss.
-         */
-        @JvmStatic
-        public fun cachedChunkSummary(
-            server: MinecraftServer,
-            dimension: String,
-            chunkX: Int,
-            chunkZ: Int,
-        ): List<dev.chunkover.topology.loader.NativeChunkColumnSummary>? {
-            val state = synchronized(states) { states[server] } ?: return null
-            return state.cachedChunkSummary(dimension, chunkX, chunkZ)
-        }
 
         @JvmStatic
         public fun submitWorkloadBatch(
