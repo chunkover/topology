@@ -441,6 +441,10 @@ public class TopologyFabricEntrypoint : ModInitializer {
             check(Thread.currentThread() === ownerThread) {
                 "workload batches must be submitted on the server owner thread"
             }
+            if (bindings.isEmpty()) return WorkloadExecutionQueue.Submission.EMPTY
+            if (!TopologyWorkloadExecutionEvents.validateBindings(workloadRegistry, bindings)) {
+                return WorkloadExecutionQueue.Submission.INVALID
+            }
             return workloadQueue.submit(bindings)
         }
 
