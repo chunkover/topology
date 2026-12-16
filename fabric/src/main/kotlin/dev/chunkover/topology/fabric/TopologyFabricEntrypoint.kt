@@ -406,7 +406,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
             queueCapacity = 16,
         )
 
-        private var workloadQueue: WorkloadExecutionQueue? = null
+        private val workloadQueue = WorkloadExecutionQueue(workloadCoordinator)
+        private var executionBindingsInstalled = false
         private val chunkSummarySessions = ArrayDeque<WorkloadExecutionSession>()
         private data class PendingRegionCapture(
             val level: ServerLevel,
@@ -426,14 +427,21 @@ public class TopologyFabricEntrypoint : ModInitializer {
             check(Thread.currentThread() === ownerThread) {
                 "workload bindings must be installed on the server owner thread"
             }
-            check(workloadSession == null) { "workload execution bindings are already installed" }
+            check(!executionBindingsInstalled) { "workload execution bindings are already installed" }
+            executionBindingsInstalled = true
             if (bindings.isNotEmpty()) {
-                val queue = WorkloadExecutionQueue(workloadCoordinator)
-                check(queue.submit(bindings) == WorkloadExecutionQueue.Submission.ACCEPTED) {
+                check(workloadQueue.submit(bindings) == WorkloadExecutionQueue.Submission.ACCEPTED) {
                     "initial workload batch could not be admitted"
                 }
-                workloadQueue = queue
             }
+        }
+
+        fun submitWorkloadBatch(bindings: Collection<WorkloadExecutionBinding>): WorkloadExecutionQueue.Submission {
+            if (closed.get()) return WorkloadExecutionQueue.Submission.CLOSED
+            check(Thread.currentThread() === ownerThread) {
+                "workload batches must be submitted on the server owner thread"
+            }
+            return workloadQueue.submit(bindings)
         }
 
         fun markChunkLoaded(dimension: String, x: Int, z: Int) {
@@ -482,7 +490,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         .sorted()
                         .joinToString(",") + "]"
             }
-            val queuedBatches = workloadQueue?.pendingBatches() ?: 0
+            val queuedBatches = workloadQueue.pendingBatches()
             val execution = if (queuedBatches == 0) "No pending MOD workload batches" else
                 "Pending MOD workload batches=$queuedBatches"
             return "$metadata. $execution. Pending chunk-summary sessions=${chunkSummarySessions.size}; " +
@@ -788,7 +796,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
                     }
                 }
 
-                workloadQueue?.let { queue ->
+                workloadQueue.let { queue ->
                     val elapsed = (System.nanoTime() - startedAtNanos).coerceAtLeast(0L)
                     val remainingNanos = (budget.maxDurationNanos - elapsed).coerceAtLeast(0L)
                     if (remainingNanos > 0L && remainingCompletions > 0 && remainingSubmissions > 0) {
@@ -850,8 +858,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             // Do not destroy the native runtime while any JVM worker may still
             // be inside an FFM downcall. A failed worker drain intentionally
             // leaves the native runtime open rather than risking use-after-close.
-            workloadQueue?.close()
-            workloadQueue = null
+            workloadQueue.close()
             chunkSummarySessions.forEach { it.close() }
             chunkSummarySessions.clear()
             regionCaptureSessions.clear()
@@ -867,7 +874,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         }
     }
 
-    private companion object {
+    public companion object {
         const val EXPECTED_ABI_VERSION = 5
         const val SERVER_WORLD_ID = "minecraft-server"
         const val NATIVE_LIBRARY_PROPERTY = "topology.native.library"
@@ -979,7 +986,17 @@ public class TopologyFabricEntrypoint : ModInitializer {
                 Math.floorDiv(position.z, 16),
             )
         }
-        val states: MutableMap<MinecraftServer, ServerState> = IdentityHashMap()
+        private val states: MutableMap<MinecraftServer, ServerState> = IdentityHashMap()
+
+        @JvmStatic
+        public fun submitWorkloadBatch(
+            server: MinecraftServer,
+            bindings: Collection<WorkloadExecutionBinding>,
+        ): WorkloadExecutionQueue.Submission {
+            val state = synchronized(states) { states[server] }
+                ?: return WorkloadExecutionQueue.Submission.CLOSED
+            return state.submitWorkloadBatch(bindings)
+        }
         var nativeUnavailable: Boolean = false
     }
 }
