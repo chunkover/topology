@@ -95,3 +95,10 @@ jobs:
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/fabric/mixin/BlockEntityDirtyMarkMixin.class'
           unzip -p "$artifact" fabric.mod.json | grep -F 'topology.mixins.json'
           unzip -p "$artifact" topology.mixins.json | grep -F 'BlockEntityDirtyMarkMixin'
+      - name: Publish distributable mod JAR as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: topology-fabric-multiplatform
+          path: fabric/build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 90
