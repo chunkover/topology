@@ -250,6 +250,7 @@ internal object FabricRegionSnapshotAdapter {
         capture: FabricRegionCapture,
         currentChunk: (chunkX: Int, chunkZ: Int) -> LevelChunk?,
         generationFor: (chunkX: Int, chunkZ: Int) -> Long?,
+        mutationEpochFor: ((chunkX: Int, chunkZ: Int) -> Long?)? = null,
     ): Boolean {
         check(level.server.isSameThread) {
             "region revisions must be checked on the server thread"
@@ -261,6 +262,9 @@ internal object FabricRegionSnapshotAdapter {
             if (chunk.level !== level) return false
             if (chunk.pos.x != source.chunkX || chunk.pos.z != source.chunkZ) return false
             if (generationFor(source.chunkX, source.chunkZ) != source.generation) return false
+            if (mutationEpochFor != null &&
+                mutationEpochFor(source.chunkX, source.chunkZ) != source.observedMutationEpoch
+            ) return false
             val current = FabricChunkSnapshotAdapter.capture(level, chunk)
             if (!source.blockStateIds.contentEquals(current)) return false
         }
