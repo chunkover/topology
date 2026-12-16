@@ -1,0 +1,70 @@
+import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.jvm.tasks.Jar
+
+plugins {
+    `maven-publish`
+}
+
+group = "dev.chunkover.topology"
+version = providers.gradleProperty("topologyNativeVersion").orElse("0.1.0").get()
+
+val nativeClassifier = providers.gradleProperty("nativeClassifier").orElse("local")
+val nativeLibraryFile = providers.gradleProperty("nativeLibraryFile")
+
+val nativeJar by tasks.registering(Jar::class) {
+    archiveBaseName.set("topology-native")
+    archiveVersion.set(project.version.toString())
+    archiveClassifier.set(nativeClassifier)
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+
+    from(nativeLibraryFile.map { file(it) })
+
+    doFirst {
+        val input = nativeLibraryFile.orNull
+            ?: throw GradleException("Pass -PnativeLibraryFile=<built native library path>")
+        if (!file(input).isFile) {
+            throw GradleException("Native library does not exist: $input")
+        }
+        if (nativeClassifier.get() == "local") {
+            throw GradleException("Pass -PnativeClassifier=<os-cpu classifier>")
+        }
+    }
+}
+
+publishing {
+    publications {
+        create<MavenPublication>("nativeRuntime") {
+            groupId = "dev.chunkover.topology"
+            artifactId = "topology-native"
+            version = project.version.toString()
+            artifact(nativeJar)
+            pom {
+                name.set("Topology Native Runtime")
+                description.set("Platform-specific native runtime for Minecraft Topology")
+                url.set("https://github.com/chunkover/topology")
+                licenses {
+                    license {
+                        name.set("MIT OR Apache-2.0")
+                        url.set("https://opensource.org/license/mit")
+                    }
+                }
+            }
+        }
+    }
+
+    repositories {
+        maven {
+            name = "topologyNative"
+            url = uri(
+                providers.gradleProperty("topologyNativeRepositoryUrl")
+                    .orElse("https://repo.maven.apache.org/maven2")
+                    .get(),
+            )
+            credentials {
+                username = providers.gradleProperty("topologyNativeRepositoryUsername").orNull
+                password = providers.gradleProperty("topologyNativeRepositoryPassword").orNull
+            }
+        }
+    }
+}
