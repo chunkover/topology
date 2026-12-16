@@ -1,5 +1,6 @@
 import org.gradle.api.publish.maven.MavenPublication
 import org.gradle.jvm.tasks.Jar
+import java.security.MessageDigest
 
 plugins {
     `maven-publish`
@@ -32,6 +33,34 @@ val nativeJar by tasks.registering(Jar::class) {
     }
 }
 
+val nativeChecksumFile = layout.buildDirectory.file(
+    providers.provider {
+        "publications/nativeRuntime/topology-native-${project.version}-${nativeClassifier.get()}.jar.sha256"
+    },
+)
+
+val nativeChecksum by tasks.registering {
+    dependsOn(nativeJar)
+    outputs.file(nativeChecksumFile)
+
+    doLast {
+        val archive = nativeJar.get().archiveFile.get().asFile
+        val digest = MessageDigest.getInstance("SHA-256")
+        archive.inputStream().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        val hash = digest.digest().joinToString("") { "%02x".format(it) }
+        val checksum = nativeChecksumFile.get().asFile
+        checksum.parentFile.mkdirs()
+        checksum.writeText("$hash  ${archive.name}\n")
+    }
+}
+
 publishing {
     publications {
         create<MavenPublication>("nativeRuntime") {
@@ -39,6 +68,11 @@ publishing {
             artifactId = "topology-native"
             version = project.version.toString()
             artifact(nativeJar)
+            artifact(nativeChecksumFile) {
+                builtBy(nativeChecksum)
+                classifier = nativeClassifier.get()
+                extension = "jar.sha256"
+            }
             pom {
                 name.set("Topology Native Runtime")
                 description.set("Platform-specific native runtime for Minecraft Topology")
