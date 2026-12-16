@@ -4,13 +4,6 @@ on:
   push:
     tags:
       - "native-v*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing native release tag to create or update
-        required: true
-        type: string
-
 permissions:
   contents: write
 
@@ -93,8 +86,8 @@ jobs:
       - name: Publish pinned native release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ inputs.tag || github.ref_name }}
-          name: Topology Native ABI ${{ inputs.tag || github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          name: Topology Native ABI ${{ github.ref_name }}
           files: release-assets/*
           fail_on_unmatched_files: true
           generate_release_notes: true
