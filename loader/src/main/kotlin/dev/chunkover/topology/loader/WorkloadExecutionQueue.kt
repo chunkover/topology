@@ -1,11 +1,11 @@
 package dev.chunkover.topology.loader
 
 /**
- * Bounded owner-thread queue for independently triggered workload batches.
+ * Bounded FIFO queue of independent workload batches.
  *
- * A batch is a finite dependency graph. The queue keeps one shared coordinator
- * and advances batches under one tick budget, so repeated triggers cannot
- * create an unbounded number of execution sessions or multiply per-tick work.
+ * A single shared coordinator services every batch. Only the head batch is
+ * pumped per server tick, ensuring that the configured tick budget is not
+ * accidentally multiplied by the number of queued batches.
  */
 public class WorkloadExecutionQueue(
     private val coordinator: WorkloadExecutionCoordinator,
@@ -25,20 +25,18 @@ public class WorkloadExecutionQueue(
         require(maximumPendingBatches > 0) { "maximumPendingBatches must be positive" }
     }
 
-    /** Adds one finite batch without executing capture providers on the caller. */
     @Synchronized
     public fun submit(bindings: Collection<WorkloadExecutionBinding>): Submission {
         if (closed) return Submission.CLOSED
         if (bindings.isEmpty()) return Submission.EMPTY
         if (pending.size >= maximumPendingBatches) return Submission.SATURATED
-        val session = WorkloadExecutionSession(coordinator, bindings)
-        pending.addLast(session)
+        pending.addLast(WorkloadExecutionSession(coordinator, bindings))
         return Submission.ACCEPTED
     }
 
     /**
-     * Advances queued batches in FIFO order using a single aggregate budget.
-     * All session pumping and publication must occur on the coordinator owner thread.
+     * Advances at most one batch using the caller's complete tick budget.
+     * Pumping and publication must happen on the coordinator owner thread.
      */
     @Synchronized
     public fun pump(
@@ -47,35 +45,13 @@ public class WorkloadExecutionQueue(
             AdaptiveWorkloadTickBudgetController.Pressure.UNKNOWN,
     ): Int {
         check(!closed) { "workload execution queue is closed" }
-        var remainingNanos = budget.maxDurationNanos
-        var remainingCompletions = budget.maximumCompletions
-        var remainingSubmissions = budget.maximumSubmissions
-        var operations = 0
-
-        while (pending.isNotEmpty() &&
-            remainingNanos > 0L &&
-            remainingCompletions > 0 &&
-            remainingSubmissions > 0
-        ) {
-            val session = pending.peekFirst()
-            val startedAt = System.nanoTime()
-            val used = session.pump(
-                WorkloadTickBudget(remainingNanos, remainingCompletions, remainingSubmissions),
-                pressure,
-            )
-            operations += used
-            remainingCompletions = (remainingCompletions - used).coerceAtLeast(0)
-            remainingSubmissions = (remainingSubmissions - used).coerceAtLeast(0)
-            remainingNanos = (remainingNanos - (System.nanoTime() - startedAt).coerceAtLeast(0L))
-                .coerceAtLeast(0L)
-            if (session.isComplete()) {
-                pending.removeFirst()
-                session.close()
-            } else if (used == 0) {
-                break
-            }
+        val session = pending.peekFirst() ?: return 0
+        val used = session.pump(budget, pressure)
+        if (session.isComplete()) {
+            pending.removeFirst()
+            session.close()
         }
-        return operations
+        return used
     }
 
     @Synchronized
