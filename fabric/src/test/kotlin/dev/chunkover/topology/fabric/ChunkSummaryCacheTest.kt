@@ -22,6 +22,25 @@ class ChunkSummaryCacheTest {
     }
 
     @Test
+    fun leastRecentlyUsedEntriesAreEvictedAtTheConfiguredBound() {
+        val cache = ChunkSummaryCache()
+        val summaries = listOf(NativeChunkColumnSummary(0, 0, null, 0L))
+        val first = ChunkSummaryCache.Key("minecraft:overworld", 0, 0)
+        cache.publish(first, 1, 1, summaries)
+        repeat(ChunkSummaryCache.MAX_ENTRIES) { index ->
+            cache.publish(
+                ChunkSummaryCache.Key("minecraft:overworld", index + 1, 0),
+                1,
+                1,
+                summaries,
+            )
+        }
+
+        assertEquals(ChunkSummaryCache.MAX_ENTRIES, cache.size())
+        assertNull(cache.get(first, generation = 1, mutationEpoch = 1))
+    }
+
+    @Test
     fun invalidationIsScopedAndDimensionUnloadRemovesOnlyItsEntries() {
         val cache = ChunkSummaryCache()
         val first = ChunkSummaryCache.Key("minecraft:overworld", 0, 0)
