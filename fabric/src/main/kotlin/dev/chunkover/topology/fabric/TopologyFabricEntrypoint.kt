@@ -44,6 +44,7 @@ import net.minecraft.world.level.chunk.LevelChunk
 import java.nio.file.Path
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicLong
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -418,6 +419,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
         private val automaticChunkSummaryQueue = ArrayDeque<ChunkSummaryCache.Key>()
         private val automaticChunkSummaryQueued = HashSet<ChunkSummaryCache.Key>()
         private val automaticChunkSummaryInFlight = HashSet<ChunkSummaryCache.Key>()
+        private val offThreadMutationQueue = ConcurrentLinkedQueue<ChunkSummaryCache.Key>()
+        private val offThreadMutationKeys = ConcurrentHashMap.newKeySet<ChunkSummaryCache.Key>()
         private data class PendingRegionCapture(
             val level: ServerLevel,
             val dimension: String,
@@ -548,6 +551,21 @@ public class TopologyFabricEntrypoint : ModInitializer {
             automaticChunkSummaryCache.invalidateDimension(dimension)
             automaticChunkSummaryQueued.removeAll { it.dimension == dimension }
             automaticChunkSummaryQueue.removeAll { it.dimension == dimension }
+        }
+
+        fun enqueueOffThreadMutationInvalidation(dimension: String, chunkX: Int, chunkZ: Int) {
+            val key = ChunkSummaryCache.Key(dimension, chunkX, chunkZ)
+            if (key !in offThreadMutationKeys && offThreadMutationKeys.size >= MAX_PENDING_OFF_THREAD_INVALIDATIONS) return
+            if (offThreadMutationKeys.add(key)) offThreadMutationQueue.offer(key)
+        }
+
+        private fun drainOffThreadMutationInvalidations() {
+            repeat(MAX_OFF_THREAD_INVALIDATIONS_PER_TICK) {
+                val key = offThreadMutationQueue.poll() ?: return
+                offThreadMutationKeys.remove(key)
+                val level = lifecycleLevel(key.dimension) ?: return@repeat
+                onBlockStateMutationObserved(level, key.dimension, key.chunkX, key.chunkZ)
+            }
         }
 
         fun onBlockStateMutationObserved(level: ServerLevel, dimension: String, chunkX: Int, chunkZ: Int) {
@@ -893,6 +911,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             var remainingSubmissions = budget.maximumSubmissions
             var operations = 0
             try {
+                drainOffThreadMutationInvalidations()
                 pumpAutomaticChunkSummaryQueue()
                 for (pending in regionCaptureSessions.toList()) {
                     val elapsed = (System.nanoTime() - startedAtNanos).coerceAtLeast(0L)
@@ -1013,6 +1032,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
             automaticChunkSummaryQueue.clear()
             automaticChunkSummaryQueued.clear()
             automaticChunkSummaryInFlight.clear()
+            offThreadMutationQueue.clear()
+            offThreadMutationKeys.clear()
             blockEntityLifecycleEpochs.clear()
             failure?.let { throw IllegalStateException("failed to close Topology server state", it) }
         }
@@ -1025,6 +1046,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
         const val WORKER_COUNT_PROPERTY = "topology.worker-count"
         const val MAX_PENDING_CHUNK_SUMMARY_SESSIONS = 16
         const val MAX_PENDING_AUTOMATIC_CHUNK_SUMMARIES = 256
+        const val MAX_PENDING_OFF_THREAD_INVALIDATIONS = 256
+        const val MAX_OFF_THREAD_INVALIDATIONS_PER_TICK = 64
         const val MAX_PENDING_REGION_SUMMARY_SESSIONS = 1
         const val MAX_REGION_CAPTURE_CHUNKS_PER_TICK = 1
         const val REGION_SIZE_CHUNKS = 8
@@ -1075,12 +1098,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
             // server thread. The epoch tracker is thread-safe; cache/queue
             // mutation is deliberately confined to the owner thread.
             if (Thread.currentThread() === state.ownerThread) {
-                state.onBlockStateMutationObserved(
-                    level,
-                    dimension,
-                    chunk.pos.x,
-                    chunk.pos.z,
-                )
+                state.onBlockStateMutationObserved(level, dimension, chunk.pos.x, chunk.pos.z)
+            } else {
+                state.enqueueOffThreadMutationInvalidation(dimension, chunk.pos.x, chunk.pos.z)
             }
         }
 
