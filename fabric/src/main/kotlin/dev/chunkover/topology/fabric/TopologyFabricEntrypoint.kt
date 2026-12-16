@@ -197,7 +197,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         val dimensionId = dimensionId(level)
         check(dimensionId !in state.levels) { "duplicate level load: $dimensionId" }
         state.lifecycle.dimensionLoaded(SERVER_WORLD_ID, dimensionId)
-        state.levels[dimensionId] = linkedSetOf()
+        state.registerLevel(level)
     }
 
     private fun onLevelUnload(server: MinecraftServer, level: ServerLevel) {
@@ -206,6 +206,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
         blockStateMutationEpochTracker(server).dimensionUnloaded(dimensionId)
         val state = synchronized(states) { states[server] } ?: return
         state.invalidateAutomaticChunkSummaries(dimensionId)
+        state.unregisterLevel(dimensionId)
         val chunks = state.levels.remove(dimensionId) ?: return
 
         // Some shutdown paths may not deliver a separate unload callback for
@@ -394,11 +395,11 @@ public class TopologyFabricEntrypoint : ModInitializer {
             determinism = WorkloadDeterminism.BITWISE,
         )
         private val regionSummaryRegistration = workloadRegistry.register(regionSummaryDescriptor)
+        private val liveLevels = linkedMapOf<String, ServerLevel>()
         private val generations = ConcurrentHashMap<Triple<String, Int, Int>, Long>()
         private val generationSequence = AtomicLong()
         val commitProtocol = OwnerThreadCommitProtocol(Thread.currentThread())
         val ownerThread: Thread = Thread.currentThread()
-        private val ownerServer: MinecraftServer = lifecycle.server
         private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
         private val tickBudgetController = AdaptiveWorkloadTickBudgetController()
         private val completionDrainTelemetry = WorkloadCompletionDrainTelemetry()
@@ -430,11 +431,18 @@ public class TopologyFabricEntrypoint : ModInitializer {
 
         private val regionCaptureSessions = ArrayDeque<PendingRegionCapture>()
 
-        private fun lifecycleLevel(dimension: String): ServerLevel? =
-            ownerServer.getLevel(net.minecraft.resources.ResourceKey.create(
-                net.minecraft.core.registries.Registries.DIMENSION,
-                net.minecraft.resources.ResourceLocation.parse(dimension),
-            ))
+        fun registerLevel(level: ServerLevel) {
+            check(Thread.currentThread() === ownerThread)
+            liveLevels[dimensionId(level)] = level
+            levels[dimensionId(level)] = linkedSetOf()
+        }
+
+        fun unregisterLevel(dimension: String) {
+            check(Thread.currentThread() === ownerThread)
+            liveLevels.remove(dimension)
+        }
+
+        private fun lifecycleLevel(dimension: String): ServerLevel? = liveLevels[dimension]
         private val regionSummarySessions = ArrayDeque<WorkloadExecutionSession>()
 
         fun installExecutionBindings(bindings: Collection<WorkloadExecutionBinding>) {
@@ -997,6 +1005,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
             var failure: Throwable? = null
             runCatching { lifecycle.close() }.onFailure { failure = it }
             generations.clear()
+            liveLevels.clear()
             automaticChunkSummaryCache.clear()
             automaticChunkSummaryQueue.clear()
             automaticChunkSummaryQueued.clear()
