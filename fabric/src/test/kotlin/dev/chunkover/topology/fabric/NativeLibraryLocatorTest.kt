@@ -35,6 +35,40 @@ class NativeLibraryLocatorTest {
     }
 
     @Test
+    fun selectsTheCorrectNativeAssetForSupportedPlatforms() {
+        assertEquals(
+            "topology_abi-windows-x86_64.dll" to ".dll",
+            NativeLibraryLocator.assetForPlatform("Windows 11", "amd64"),
+        )
+        assertEquals(
+            "libtopology_abi-linux-x86_64.so" to ".so",
+            NativeLibraryLocator.assetForPlatform("Linux", "x86_64"),
+        )
+        assertEquals(
+            "libtopology_abi-linux-aarch64.so" to ".so",
+            NativeLibraryLocator.assetForPlatform("Linux", "aarch64"),
+        )
+        assertEquals(
+            "libtopology_abi-macos-aarch64.dylib" to ".dylib",
+            NativeLibraryLocator.assetForPlatform("Mac OS X", "arm64"),
+        )
+        assertEquals(
+            "libtopology_abi-macos-x86_64.dylib" to ".dylib",
+            NativeLibraryLocator.assetForPlatform("Mac OS X", "x86_64"),
+        )
+    }
+
+    @Test
+    fun rejectsUnsupportedOperatingSystemAndArchitecture() {
+        assertFailsWith<IllegalStateException> {
+            NativeLibraryLocator.assetForPlatform("Windows 11", "aarch64")
+        }
+        assertFailsWith<IllegalStateException> {
+            NativeLibraryLocator.assetForPlatform("Linux", "riscv64")
+        }
+    }
+
+    @Test
     fun honorsAnExplicitNativeLibraryOverride() {
         val override = Files.createTempFile("topology-native-test-", ".bin")
         val property = "topology.test.native.library.override"
