@@ -57,7 +57,8 @@ internal object NativeLibraryLocator {
         val cachedArtifact = cacheDirectory.resolve(artifactName)
 
         if (Files.isRegularFile(destination) && Files.isRegularFile(cachedArtifact) &&
-            sha256(cachedArtifact) == readExpectedChecksum(checksumUrl, cacheDirectory, artifactName)
+            sha256(cachedArtifact) == readExpectedChecksum(checksumUrl, cacheDirectory, artifactName) &&
+            sha256(destination) == sha256Entry(cachedArtifact, assetName)
         ) {
             return destination
         }
@@ -153,6 +154,22 @@ internal object NativeLibraryLocator {
                 }
             }
         }
+    }
+
+    private fun sha256Entry(archive: Path, entryName: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        ZipFile(archive.toFile()).use { zip ->
+            val entry = zip.getEntry(entryName) ?: error("Cached native artifact is missing $entryName")
+            zip.getInputStream(entry).use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun download(url: String, destination: Path, maximumBytes: Long) {
