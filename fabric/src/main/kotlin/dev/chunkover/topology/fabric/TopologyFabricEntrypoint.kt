@@ -92,7 +92,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         val regionZ = Math.floorDiv(chunkZ, REGION_SIZE_CHUNKS)
                         val state = stateFor(context.source.server) ?: run {
                             context.source.sendFailure(
-                                Component.literal("Topology native runtime is unavailable; configure -D$NATIVE_LIBRARY_PROPERTY=<absolute library path>"),
+                                Component.literal("Topology native runtime is unavailable; check the server log for native download or verification errors"),
                             )
                             return@executes 0
                         }
@@ -139,7 +139,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
                         val chunk = level.getChunkAt(player.blockPosition())
                         val state = stateFor(context.source.server) ?: run {
                             context.source.sendFailure(
-                                Component.literal("Topology native runtime is unavailable; configure -D$NATIVE_LIBRARY_PROPERTY=<absolute library path>"),
+                                Component.literal("Topology native runtime is unavailable; check the server log for native download or verification errors"),
                             )
                             return@executes 0
                         }
