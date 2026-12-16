@@ -36,7 +36,7 @@ Use the absolute path to this file in the JVM property in step 4. The native lib
 
 ## 2. Build the Fabric mod
 
-Install a Java 25 JDK, Gradle 9.8.1, and the Rust stable toolchain. Then run:
+Install a Java 25 JDK and Gradle 9.8.1. Rust/Cargo is only needed when developing or changing the native runtime; it is not required to install or run the published mod. Then run:
 
 ```sh
 gradle test :fabric:compileKotlin :fabric:processResources :fabric:compileGametestJava :fabric:processGametestResources :fabric:jar
@@ -46,7 +46,7 @@ The mod JAR is produced under `fabric/build/libs/`. Use the ordinary mod JAR (no
 
 The build compiles the Fabric adapter and GameTest sources. It does not launch Minecraft or execute the GameTests in a live game. The GameTest server is deliberately not configured to auto-accept the Minecraft EULA.
 
-## 3. Configure the Fabric instance
+## 2. Configure the Fabric instance
 
 Use a separate test instance with:
 
@@ -58,22 +58,17 @@ Use a separate test instance with:
 
 Topology's mod metadata declares these dependencies. Install the matching Fabric API and Fabric Language Kotlin JARs in the same instance.
 
-## 4. Configure JVM arguments
+## 3. Configure JVM arguments
 
-Add both of these to the instance's JVM arguments:
+Add this to the instance's JVM arguments:
 
 ```text
 --enable-native-access=ALL-UNNAMED
--Dtopology.native.library=/absolute/path/to/the/native/library
 ```
 
-Replace the example path with the actual library path from step 1. For example, on Linux it may be:
+On first server-world initialization, Topology downloads only the native ABI matching the current OS/CPU from its pinned official GitHub Release, verifies it against the release SHA-256 manifest, and caches it under the instance game directory. Subsequent launches reuse the verified cached file. Internet access is needed only for the first download. No Cargo or manual native-library setup is required.
 
-```text
--Dtopology.native.library=/home/user/topology/target/release/libtopology_abi.so
-```
-
-On Windows, use the absolute path to `topology_abi.dll`; on macOS, use the absolute path to `libtopology_abi.dylib`.
+For local native development, `-Dtopology.native.library=/absolute/path/to/library` remains available as an override.
 
 An optional worker-count override is available:
 
@@ -85,7 +80,7 @@ It must be a positive integer. If omitted, Topology chooses a default based on t
 
 If the native library path is missing or initialization fails, Topology logs the reason and disables native integration for that process. Minecraft may still start, but the native command will not be available.
 
-## 5. Check the runtime and run the current prototype
+## 4. Check the runtime and run the current prototype
 
 Start the Fabric instance and enter a world or connect to a local test server. Topology initializes its native runtime when the server loads its first level and keeps it alive until server shutdown. Check it with:
 
@@ -119,7 +114,7 @@ The result reports the number of non-air blocks and the highest non-air Y coordi
 - It does not parallelize entity ticking, block updates, redstone, fluids, lighting, world generation, or other vanilla workloads.
 - It does not mutate the world from native workers.
 - It does not make arbitrary third-party MOD callbacks thread-safe.
-- The command requires the native ABI library to be built and configured separately.
+- The first native initialization requires network access to the pinned official native release unless a local override is configured.
 - CI compiles and packages the Fabric integration, but a live Minecraft server launch and in-game command run have not yet been established as passing validation.
 - Do not use this prototype as the only copy of an important world. Test with disposable worlds and backups.
 
