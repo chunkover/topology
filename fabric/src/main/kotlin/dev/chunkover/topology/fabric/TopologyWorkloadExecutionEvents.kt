@@ -37,8 +37,9 @@ public object TopologyWorkloadExecutionEvents {
      * Submits a new finite batch from a server-thread game event.
      *
      * Unlike registration factories, this method may be called repeatedly as
-     * gameplay events occur. The batch is admitted to the server's bounded
-     * queue and executed under the shared tick budget.
+     * gameplay events occur. Every descriptor must exactly match registered
+     * metadata and workload IDs must be unique within the batch. The batch is
+     * admitted to the server's bounded queue and executed under the shared tick budget.
      */
     @JvmStatic
     public fun submit(
