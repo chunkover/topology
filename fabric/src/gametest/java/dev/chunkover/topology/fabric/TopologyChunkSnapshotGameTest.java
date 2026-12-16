@@ -137,6 +137,17 @@ public final class TopologyChunkSnapshotGameTest implements CustomTestMethodInvo
                 level,
                 capture,
                 (chunkX, chunkZ) -> level.getChunkSource().getChunkNow(chunkX, chunkZ),
+                (chunkX, chunkZ) -> 1L,
+                (chunkX, chunkZ) -> chunkX == baseChunkX ? 2L : 1L
+            ),
+            "an observed mutation epoch change must invalidate the region even when block-state IDs are unchanged"
+        );
+
+        helper.assertTrue(
+            !FabricRegionSnapshotAdapter.INSTANCE.matches(
+                level,
+                capture,
+                (chunkX, chunkZ) -> level.getChunkSource().getChunkNow(chunkX, chunkZ),
                 (chunkX, chunkZ) -> chunkX == baseChunkX + 1 ? 2L : 1L
             ),
             "a new load generation in any contributing chunk must invalidate the whole region"
