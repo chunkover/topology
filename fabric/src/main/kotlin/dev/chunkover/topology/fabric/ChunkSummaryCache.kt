@@ -18,7 +18,11 @@ internal class ChunkSummaryCache {
         val summaries: List<NativeChunkColumnSummary>,
     )
 
-    private val entries = LinkedHashMap<Key, Entry>()
+    private val entries = LinkedHashMap<Key, Entry>(16, 0.75f, true)
+
+    companion object {
+        const val MAX_ENTRIES = 512
+    }
 
     fun get(key: Key, generation: Long, mutationEpoch: Long): Entry? {
         val entry = entries[key] ?: return null
@@ -33,6 +37,12 @@ internal class ChunkSummaryCache {
         require(generation > 0) { "chunk generation must be positive" }
         require(mutationEpoch > 0) { "mutation epoch must be positive" }
         entries[key] = Entry(generation, mutationEpoch, summaries.toList())
+        while (entries.size > MAX_ENTRIES) {
+            val eldest = entries.entries.iterator()
+            if (!eldest.hasNext()) break
+            eldest.next()
+            eldest.remove()
+        }
     }
 
     fun invalidate(key: Key): Boolean = entries.remove(key) != null
