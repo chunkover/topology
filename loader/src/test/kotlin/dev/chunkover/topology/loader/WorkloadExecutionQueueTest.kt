@@ -70,4 +70,37 @@ class WorkloadExecutionQueueTest {
             coordinator.close()
         }
     }
+
+    @Test
+    fun invalidDependencyGraphsAreRejectedBeforeQueueing() {
+        val coordinator = WorkloadExecutionCoordinator(Thread.currentThread(), workerCount = 1, queueCapacity = 1)
+        val queue = WorkloadExecutionQueue(coordinator)
+        val descriptor = WorkloadDescriptor(
+            id = "batch.dependent",
+            requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
+            determinism = WorkloadDeterminism.BITWISE,
+            dependencies = setOf("batch.missing"),
+        )
+        val definition = WorkloadDefinition(
+            descriptor,
+            WorkloadSnapshotProvider<Unit, Int> {
+                WorkloadCapture(1, CompositeChunkRevision.of(ChunkSnapshotRevision(1L, intArrayOf(1))))
+            },
+            WorkloadComputer<Int, Int> { it },
+        )
+        val invalid = WorkloadExecutionBinding.create(
+            definition = definition,
+            context = Unit,
+            isCurrent = { true },
+            publish = {},
+        )
+        try {
+            assertEquals(WorkloadExecutionQueue.Submission.INVALID, queue.submit(listOf(invalid)))
+            assertEquals(0, queue.pendingBatches())
+        } finally {
+            queue.close()
+            coordinator.close()
+        }
+    }
+
 }
