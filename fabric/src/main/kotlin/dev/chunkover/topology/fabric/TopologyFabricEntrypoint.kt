@@ -504,7 +504,8 @@ public class TopologyFabricEntrypoint : ModInitializer {
                 "${tick.budget.maximumCompletions} callbacks; last adjustment=${tick.lastAdjustment}; " +
                 "observations=${tick.observations}; increases=${tick.increases}; decreases=${tick.decreases}; " +
                 "last Topology drain=$lastDrain; drain average=${drain.averageDurationNanos / 1_000.0}us; " +
-                "drain max=${drain.maximumDurationNanos / 1_000.0}us; total callbacks=${drain.totalCompletions}"
+                "drain max=${drain.maximumDurationNanos / 1_000.0}us; total callbacks=${drain.totalCompletions}; " +
+                "automatic summary queue=${automaticChunkSummaryQueue.size}; cached chunk summaries=${automaticChunkSummaryCache.size()}"
         }
 
         fun workloadSummary(): String {
