@@ -178,10 +178,11 @@ public class TopologyClientEntrypoint : ClientModInitializer {
         System.getProperty("topology.client.workers")?.toIntOrNull()?.coerceIn(1, 16)
             ?: (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 4)
 
-    public companion object {
-        val LOGGER: Logger = Logger.getLogger("Topology/Client")
-        val lock = Any()
-        var state: ClientState? = null
+    internal companion object {
+        private const val CLIENT_WORLD_ID = "minecraft-client"
+        private val LOGGER: Logger = Logger.getLogger("Topology/Client")
+        private val lock = Any()
+        private var state: ClientState? = null
 
         @JvmStatic
         internal fun submitWorkloadBatch(
