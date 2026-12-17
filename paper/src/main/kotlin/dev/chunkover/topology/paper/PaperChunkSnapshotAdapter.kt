@@ -19,6 +19,8 @@ public class PaperChunkSnapshot internal constructor(
     public val minY: Int,
     public val height: Int,
     public val generation: Long,
+    public val width: Int = 16,
+    public val depth: Int = 16,
     internal val materialIds: IntArray,
 ) {
     /** Returns a defensive copy suitable for detached worker computation. */
@@ -35,11 +37,13 @@ internal object PaperChunkSnapshotAdapter {
     private const val MAX_SNAPSHOT_CELLS = 131_072L
 
     private val materialIds: Map<Material, Int> by lazy {
-        val blocks = Material.values()
-            .filter { it.isBlock && it != Material.AIR }
+        val materials = Material.values()
+        val airMaterials = materials.filter { it.isAir }
+        val blocks = materials
+            .filter { it.isBlock && !it.isAir }
             .sortedBy { it.name }
-        buildMap(blocks.size + 1) {
-            put(Material.AIR, 0)
+        buildMap(blocks.size + airMaterials.size) {
+            airMaterials.forEach { put(it, 0) }
             blocks.forEachIndexed { index, material -> put(material, index + 1) }
         }
     }
@@ -64,13 +68,16 @@ internal object PaperChunkSnapshotAdapter {
             "world height $height exceeds the native snapshot limit"
         }
 
+        // Resolve the currently loaded chunk rather than trusting a potentially
+        // stale Chunk handle retained across an unload/reload cycle.
+        val liveChunk = world.getChunkAt(chunk.x, chunk.z)
         val ids = IntArray(cellCount.toInt())
         var index = 0
         for (yOffset in 0 until height) {
             val y = Math.addExact(minY, yOffset)
             for (z in 0 until CHUNK_WIDTH) {
                 for (x in 0 until CHUNK_WIDTH) {
-                    val material = chunk.getBlock(x, y, z).type
+                    val material = liveChunk.getBlock(x, y, z).type
                     ids[index++] = materialIds[material]
                         ?: error("Paper returned an unregistered block Material: ${material.name}")
                 }
@@ -104,7 +111,7 @@ internal object PaperChunkSnapshotAdapter {
         if (chunk.world.uid != world.uid || chunk.x != snapshot.chunkX || chunk.z != snapshot.chunkZ) return false
         if (!world.isChunkLoaded(chunk.x, chunk.z)) return false
         if (world.minHeight != snapshot.minY) return false
-        if (world.maxHeight - world.minHeight != snapshot.height) return false
+        if (Math.subtractExact(world.maxHeight, world.minHeight) != snapshot.height) return false
         return capture(world, chunk, snapshot.generation, ownerThread)
             .materialIds.contentEquals(snapshot.materialIds)
     }
