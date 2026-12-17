@@ -111,8 +111,11 @@ public class TopologyClientEntrypoint : ClientModInitializer {
                     TopologyFabricEntrypoint.EXPECTED_ABI_VERSION,
                     closeApiOnClose = false,
                 )
-                nativeLifecycle = RuntimeLifecycle(bridge).also { it.worldLoaded(CLIENT_WORLD_ID) }
+                val lifecycle = RuntimeLifecycle(bridge)
+                nativeLifecycle = lifecycle
+                lifecycle.worldLoaded(CLIENT_WORLD_ID)
             } catch (failure: Throwable) {
+                runCatching { nativeLifecycle?.close() }.onFailure(failure::addSuppressed)
                 runCatching { nativeLease?.close() }.onFailure(failure::addSuppressed)
                 nativeLease = null
                 LOGGER.log(Level.WARNING, "Topology native client runtime is unavailable; keeping the JVM client executor active", failure)
