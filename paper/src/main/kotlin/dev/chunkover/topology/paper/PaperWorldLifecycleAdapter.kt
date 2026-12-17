@@ -29,12 +29,9 @@ internal class PaperWorldLifecycleAdapter(
         checkOpen()
         val dimensionId = world.uid.toString()
         check(world.uid !in worlds) { "Paper world is already tracked: ${world.name}" }
-        lifecycle.worldLoaded(serverWorldId)
+        if (worlds.isEmpty()) lifecycle.worldLoaded(serverWorldId)
         // A server may host multiple Bukkit worlds. The runtime models each
         // loaded world as a distinct dimension beneath one Paper server world.
-        if (worlds.isNotEmpty()) {
-            // The server root is already present; only add the new dimension.
-        }
         lifecycle.dimensionLoaded(serverWorldId, dimensionId)
         val state = LoadedWorld(dimensionId)
         worlds[world.uid] = state
