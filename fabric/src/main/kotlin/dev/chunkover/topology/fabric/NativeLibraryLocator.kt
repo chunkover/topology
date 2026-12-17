@@ -135,7 +135,9 @@ internal object NativeLibraryLocator {
             "Invalid SHA-512 hash in native manifest"
         }
         val entry = properties.required(prefix + "libraryEntry")
-        require(entry.matches(Regex("[A-Za-z0-9._-]{1,160}")) &&
+        require(entry.startsWith("native/$platform/") &&
+            entry.split('/').none { it.isEmpty() || it == "." || it == ".." } &&
+            entry.matches(Regex("native/[a-z0-9-]{1,32}/[A-Za-z0-9._-]{1,160}")) &&
             (entry.endsWith(".dll") || entry.endsWith(".so") || entry.endsWith(".dylib"))
         ) {
             "Invalid native library entry in manifest"
