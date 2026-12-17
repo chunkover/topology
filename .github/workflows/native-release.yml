@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "native-v*"
+
 permissions:
   contents: read
 
@@ -108,31 +109,13 @@ jobs:
               source="native-binaries/native-binary-$platform/$asset"
               test -s "$source"
               archive="topology-native-$version-$platform.jar"
-              mkdir -p "release/staging-$platform/native/$platform"
-              cp "$source" "release/staging-$platform/native/$platform/$asset"
-              jar --create --file "release/$archive" -C "release/staging-$platform" .
+              staging="release/staging-$platform"
+              mkdir -p "$staging/native/$platform"
+              cp "$source" "$staging/native/$platform/$asset"
+              jar --create --file "release/$archive" -C "$staging" .
               expected_entry="native/$platform/$asset"
               jar --list --file "release/$archive" | grep -Fx "$expected_entry"
-              entry_count="$(jar --list --file "release/$archive" | grep -Ec '^native/[^/]+/[^/]+
-              test "$entry_count" -eq 1
-              sha512="$(sha512sum "release/$archive" | cut -d ' ' -f1)"
-              printf 'platform.%s.fileName=%s\n' "$platform" "$archive"
-              printf 'platform.%s.sha512=%s\n' "$platform" "$sha512"
-              printf 'platform.%s.libraryEntry=native/%s/%s\n' "$platform" "$platform" "$asset"
-              printf 'platform.%s.url=REPLACE_WITH_VERIFIED_DIRECT_HTTPS_URL\n' "$platform"
-            done
-          } > release/topology-native-manifest.template.properties
-          cat release/topology-native-manifest.template.properties
-      - name: Upload release-ready native archives and manifest template
-        uses: actions/upload-artifact@v4
-        with:
-          name: topology-native-release-candidate
-          path: |
-            release/topology-native-*.jar
-            release/topology-native-manifest.template.properties
-          if-no-files-found: error
-          retention-days: 90
-)"
+              entry_count="$(find "$staging/native" -type f | wc -l)"
               test "$entry_count" -eq 1
               sha512="$(sha512sum "release/$archive" | cut -d ' ' -f1)"
               printf 'platform.%s.fileName=%s\n' "$platform" "$archive"
