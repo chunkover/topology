@@ -72,12 +72,12 @@ internal object NativeLibraryLocator {
         val destination = cacheDirectory.resolve(libraryName)
         val cachedArchive = cacheDirectory.resolve(artifact.fileName)
 
-        if (Files.isRegularFile(destination) && Files.isRegularFile(cachedArchive) &&
-            sha512(cachedArchive) == artifact.sha512 &&
-            sha512Entry(cachedArchive, artifact.libraryEntry) == sha512(destination)
-        ) {
-            return destination
-        }
+        val cachedRuntimeIsValid = runCatching {
+            Files.isRegularFile(destination) && Files.isRegularFile(cachedArchive) &&
+                sha512(cachedArchive) == artifact.sha512 &&
+                sha512Entry(cachedArchive, artifact.libraryEntry) == sha512(destination)
+        }.getOrDefault(false)
+        if (cachedRuntimeIsValid) return destination
 
         Files.deleteIfExists(destination)
         val temporaryArchive = Files.createTempFile(cacheDirectory, "topology-native-", ".jar")
