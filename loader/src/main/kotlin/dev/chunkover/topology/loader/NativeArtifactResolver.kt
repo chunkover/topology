@@ -167,7 +167,7 @@ public object NativeArtifactResolver {
             it.readBytes().toString(Charsets.UTF_8)
         } ?: throw IllegalStateException(
             "Topology native release manifest is not embedded in this build. " +
-                "Use a release build or set -D$MANIFEST_PROPERTY=<HTTPS manifest URL>.",
+                "Use a release build or set -D$manifestProperty=<HTTPS manifest URL>.",
         )
     }
 
