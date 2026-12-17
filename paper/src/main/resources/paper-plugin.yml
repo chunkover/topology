@@ -1,0 +1,6 @@
+name: Topology
+version: ${version}
+main: dev.chunkover.topology.paper.TopologyPaperPlugin
+api-version: '26.4'
+description: A parallel runtime foundation for Minecraft Java Edition.
+load: STARTUP
