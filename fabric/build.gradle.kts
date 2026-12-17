@@ -29,8 +29,9 @@ dependencies {
     include(implementation(project(":loader"))!!)
 }
 
-// Native code is published as a platform-classified Maven artifact and fetched
-// only for the current host on first use. The Modrinth JAR stays platform-neutral.
+// Native code is distributed as platform-specific Modrinth supplementary files.
+// The primary Modrinth JAR stays platform-neutral; runtime resolution is being
+// migrated from the previous Maven implementation.
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(25)
 }
