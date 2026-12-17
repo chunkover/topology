@@ -81,6 +81,12 @@ public class ClientRuntimeLevelTracker(
         }
     }
 
+    /** Current native lifecycle world ID, or null while no client level is active. */
+    public fun activeWorldId(): String? {
+        checkOwner()
+        return active?.worldId
+    }
+
     public fun loadedChunkCount(): Int {
         checkOwner()
         return active?.chunks?.size ?: 0
