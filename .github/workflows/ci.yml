@@ -60,9 +60,9 @@ jobs:
         with:
           name: topology-native-linux-test
           path: target/release
-      - name: Validate loader and Fabric 26.4 integration
-        run: gradle test :fabric:compileKotlin :fabric:processResources :fabric:compileGametestJava :fabric:processGametestResources :fabric:jar
-      - name: Verify platform-neutral distributable JAR
+      - name: Validate loader, Fabric 26.4, and Paper 26.4 integration
+        run: gradle test :fabric:compileKotlin :fabric:processResources :fabric:compileGametestJava :fabric:processGametestResources :fabric:jar :paper:compileKotlin :paper:processResources :paper:jar
+      - name: Verify platform-neutral Fabric distributable JAR
         shell: bash
         run: |
           set -euo pipefail
@@ -76,10 +76,21 @@ jobs:
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/fabric/mixin/BlockEntityDirtyMarkMixin.class'
           unzip -p "$artifact" fabric.mod.json | grep -F 'topology.mixins.json'
           unzip -p "$artifact" topology.mixins.json | grep -F 'BlockEntityDirtyMarkMixin'
-      - name: Publish distributable mod JAR as workflow artifact
+      - name: Verify Paper plugin archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact="$(find paper/build/libs -maxdepth 1 -type f -name 'topology-paper-*.jar' | head -n 1)"
+          test -n "$artifact"
+          jar tf "$artifact" | grep -Fx 'paper-plugin.yml'
+          jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/paper/TopologyPaperPlugin.class'
+          jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/loader/NativeFfmRuntimeControl.class'
+      - name: Publish distributable mod and plugin JARs as workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: topology-fabric-platform-neutral
-          path: fabric/build/libs/*.jar
+          name: topology-platform-adapters
+          path: |
+            fabric/build/libs/*.jar
+            paper/build/libs/topology-paper-*.jar
           if-no-files-found: error
           retention-days: 90
