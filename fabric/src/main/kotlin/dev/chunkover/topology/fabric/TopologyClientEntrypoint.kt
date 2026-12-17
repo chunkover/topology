@@ -230,6 +230,7 @@ public class TopologyClientEntrypoint : ClientModInitializer {
         private val commitProtocol = OwnerThreadCommitProtocol(ownerThread)
         private val chunkGenerations = HashMap<Triple<String, Int, Int>, Long>()
         private var generationSequence = 0L
+        private val closed = AtomicBoolean(false)
         private val chunkSummaryDescriptor = WorkloadDescriptor(
             id = "topology.client.chunk-column-summary",
             requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
@@ -337,6 +338,7 @@ public class TopologyClientEntrypoint : ClientModInitializer {
             check(Thread.currentThread() === ownerThread) {
                 "Topology client runtime must be closed on its owner thread"
             }
+            if (!closed.compareAndSet(false, true)) return
             var failure: Throwable? = null
             runCatching { runtime.close() }.onFailure { failure = it }
             runCatching { nativeLevelTracker?.close() }.onFailure { failure = accumulate(failure, it) }
