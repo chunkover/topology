@@ -31,6 +31,48 @@ class WorkloadRegistryTest {
     }
 
     @Test
+    fun separatesClientLocalAndServerAuthoritativeWorkloadDiscovery() {
+        val registry = WorkloadRegistry()
+        val client = descriptor(id = "example.client-hud").copyForDomain(WorkloadExecutionDomain.CLIENT_LOCAL)
+        val server = descriptor(id = "example.world-index")
+
+        registry.register(client).use {
+            registry.register(server).use {
+                assertEquals(
+                    listOf("example.client-hud"),
+                    registry.snapshot(WorkloadExecutionDomain.CLIENT_LOCAL).map { it.id },
+                )
+                assertEquals(
+                    listOf("example.world-index"),
+                    registry.snapshot(WorkloadExecutionDomain.SERVER_AUTHORITATIVE).map { it.id },
+                )
+                assertEquals(
+                    listOf("example.client-hud"),
+                    registry.definitionsSnapshot(WorkloadExecutionDomain.CLIENT_LOCAL).map { it.descriptor.id },
+                )
+                assertEquals(
+                    listOf("example.world-index"),
+                    registry.definitionsSnapshot(WorkloadExecutionDomain.SERVER_AUTHORITATIVE).map { it.descriptor.id },
+                )
+            }
+        }
+        registry.close()
+    }
+
+    private fun WorkloadDescriptor.copyForDomain(domain: WorkloadExecutionDomain) = WorkloadDescriptor(
+        id = id,
+        requiredRevisionComponents = requiredRevisionComponents,
+        determinism = determinism,
+        executionMode = executionMode,
+        dependencies = dependencies,
+        priority = priority,
+        estimatedComputeCostNanos = estimatedComputeCostNanos,
+        estimatedMemoryBytes = estimatedMemoryBytes,
+        estimatedOwnerThreadCostNanos = estimatedOwnerThreadCostNanos,
+        executionDomain = domain,
+    )
+
+    @Test
     fun registersTypedDefinitionWithoutExecutingItsCallbacks() {
         var providerCalls = 0
         var computerCalls = 0
