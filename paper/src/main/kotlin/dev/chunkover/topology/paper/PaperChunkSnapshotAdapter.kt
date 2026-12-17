@@ -106,6 +106,6 @@ internal object PaperChunkSnapshotAdapter {
         if (world.minHeight != snapshot.minY) return false
         if (world.maxHeight - world.minHeight != snapshot.height) return false
         return capture(world, chunk, snapshot.generation, ownerThread)
-            .blockStateIds.contentEquals(snapshot.materialIds)
+            .materialIds.contentEquals(snapshot.materialIds)
     }
 }
