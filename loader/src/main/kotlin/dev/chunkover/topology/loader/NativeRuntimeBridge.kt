@@ -30,6 +30,7 @@ public class NativeRuntimeBridge(
     private val api: NativeRuntimeApi,
     workerCount: Int,
     expectedAbiVersion: Int,
+    private val closeApiOnClose: Boolean = true,
 ) : RuntimeBridge {
     private val handle: Long
     private var closed: Boolean = false
@@ -80,7 +81,7 @@ public class NativeRuntimeBridge(
         runCatching { api.destroyRuntime(handle) }.onFailure {
             if (failure == null) failure = it else failure.addSuppressed(it)
         }
-        (api as? AutoCloseable)?.let { closeable ->
+        (api as? AutoCloseable)?.takeIf { closeApiOnClose }?.let { closeable ->
             runCatching { closeable.close() }.onFailure {
                 if (failure == null) failure = it else failure.addSuppressed(it)
             }
