@@ -8,6 +8,7 @@ import dev.chunkover.topology.loader.WorkloadExecutionDomain
 import dev.chunkover.topology.loader.WorkloadRegistry
 import dev.chunkover.topology.loader.WorkloadSubmission
 import dev.chunkover.topology.loader.WorkloadValidationResult
+import org.bukkit.World
 import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.scheduler.BukkitTask
 import java.util.concurrent.atomic.AtomicBoolean
@@ -89,6 +90,16 @@ public class TopologyPaperWorkloads internal constructor(
         )
     }
 
+    /**
+     * Returns the stable native dimension identifier used by Topology's Paper
+     * lifecycle adapter for [world]. Safe to call on the Paper server thread.
+     */
+    public fun nativeDimensionId(world: World): String {
+        checkOwnerThread()
+        checkOpen()
+        return world.uid.toString()
+    }
+
     /** Drains a bounded number of completions on the Paper server thread. */
     public fun drainCompletions(): Int {
         checkOwnerThread()
@@ -106,6 +117,11 @@ public class TopologyPaperWorkloads internal constructor(
             if (failure == null) failure = it else failure.addSuppressed(it)
         }
         failure?.let { throw IllegalStateException("failed to close Paper workload runtime", it) }
+    }
+
+    public companion object {
+        /** Stable native lifecycle world ID used by this Paper adapter. */
+        public const val NATIVE_WORLD_ID: String = "paper-server"
     }
 
     private fun checkOwnerThread() {
