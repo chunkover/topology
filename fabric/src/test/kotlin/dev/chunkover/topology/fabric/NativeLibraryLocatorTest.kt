@@ -50,11 +50,11 @@ class NativeLibraryLocatorTest {
             platform.linux-x86_64.fileName=topology-native-0.2.1-linux-x86_64.jar
             platform.linux-x86_64.url=https://cdn.modrinth.com/data/project/versions/version/topology-native-0.2.1-linux-x86_64.jar
             platform.linux-x86_64.sha512=$hash
-            platform.linux-x86_64.libraryEntry=libtopology_abi-linux-x86_64.so
+            platform.linux-x86_64.libraryEntry=native/linux-x86_64/libtopology_abi-linux-x86_64.so
             platform.windows-x86_64.fileName=topology-native-0.2.1-windows-x86_64.jar
             platform.windows-x86_64.url=https://cdn.modrinth.com/data/project/versions/version/topology-native-0.2.1-windows-x86_64.jar
             platform.windows-x86_64.sha512=$hash
-            platform.windows-x86_64.libraryEntry=topology_abi-windows-x86_64.dll
+            platform.windows-x86_64.libraryEntry=native/windows-x86_64/topology_abi-windows-x86_64.dll
         """.trimIndent()
 
         val artifact = NativeLibraryLocator.parseManifest(manifest, "linux-x86_64")
@@ -67,7 +67,7 @@ class NativeLibraryLocatorTest {
             artifact.url,
         )
         assertEquals(hash, artifact.sha512)
-        assertEquals("libtopology_abi-linux-x86_64.so", artifact.libraryEntry)
+        assertEquals("native/linux-x86_64/libtopology_abi-linux-x86_64.so", artifact.libraryEntry)
     }
 
     @Test
@@ -79,7 +79,7 @@ class NativeLibraryLocatorTest {
             platform.linux-x86_64.fileName=topology-native.jar
             platform.linux-x86_64.url=https://cdn.modrinth.com/native.jar
             platform.linux-x86_64.sha512=invalid
-            platform.linux-x86_64.libraryEntry=libtopology_abi-linux-x86_64.so
+            platform.linux-x86_64.libraryEntry=native/linux-x86_64/libtopology_abi-linux-x86_64.so
         """.trimIndent()
         assertFailsWith<IllegalArgumentException> {
             NativeLibraryLocator.parseManifest(base, "linux-x86_64")
@@ -108,6 +108,21 @@ class NativeLibraryLocatorTest {
         }
     }
 
+    @Test
+    fun rejectsNativeJarEntriesOutsideTheSelectedPlatformDirectory() {
+        val manifest = """
+            formatVersion=1
+            runtimeVersion=0.2.1
+            abiVersion=5
+            platform.linux-x86_64.fileName=topology-native-0.2.1-linux-x86_64.jar
+            platform.linux-x86_64.url=https://example.invalid/native.jar
+            platform.linux-x86_64.sha512=${"c".repeat(128)}
+            platform.linux-x86_64.libraryEntry=native/../libtopology_abi-linux-x86_64.so
+        """.trimIndent()
+        assertFailsWith<IllegalArgumentException> {
+            NativeLibraryLocator.parseManifest(manifest, "linux-x86_64")
+        }
+    }
     @Test
     fun honorsAnExplicitNativeLibraryOverride() {
         val override = Files.createTempFile("topology-native-test-", ".bin")
