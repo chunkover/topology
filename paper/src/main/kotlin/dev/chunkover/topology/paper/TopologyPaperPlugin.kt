@@ -27,21 +27,17 @@ public class TopologyPaperPlugin : JavaPlugin(), Listener {
     private var worldLifecycle: PaperWorldLifecycleAdapter? = null
 
     override fun onEnable() {
-        if (!Files.isRegularFile(nativeLibraryPath())) {
-            logger.severe(
-                "Topology native runtime is unavailable. Set -Dtopology.native.library " +
-                    "to the verified native ABI library path; disabling plugin.",
-            )
-            server.pluginManager.disablePlugin(this)
-            return
-        }
-
         try {
-            val api = NativeFfmRuntimeControl(nativeLibraryPath())
+            val libraryPath = nativeLibraryPath()
+            check(Files.isRegularFile(libraryPath)) {
+                "Topology native library does not exist or is not a file: $libraryPath"
+            }
+            val api = NativeFfmRuntimeControl(libraryPath)
+            val maximumWorkers = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
             val workerCount = System.getProperty("topology.worker-count")
                 ?.toIntOrNull()
-                ?.coerceIn(1, Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
-                ?: Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+                ?.coerceIn(1, maximumWorkers)
+                ?: maximumWorkers
             val bridge = NativeRuntimeBridge(
                 api = api,
                 workerCount = workerCount,
