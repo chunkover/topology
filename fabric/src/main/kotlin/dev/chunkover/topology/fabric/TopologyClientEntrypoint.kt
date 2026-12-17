@@ -1,25 +1,23 @@
 package dev.chunkover.topology.fabric
 
+import dev.chunkover.topology.loader.ClientWorkloadRuntime
 import dev.chunkover.topology.loader.WorkloadDefinition
 import dev.chunkover.topology.loader.WorkloadDescriptor
+import dev.chunkover.topology.loader.WorkloadExecutionBinding
 import dev.chunkover.topology.loader.WorkloadExecutionDomain
+import dev.chunkover.topology.loader.WorkloadExecutionQueue
 import dev.chunkover.topology.loader.WorkloadRegistration
 import dev.chunkover.topology.loader.WorkloadRegistry
+import dev.chunkover.topology.loader.WorkloadTickBudget
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.minecraft.client.Minecraft
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
 import java.util.logging.Logger
 
-/**
- * Client-only view of the workload registry.
- *
- * The wrapper prevents a client MOD from registering server-authoritative
- * work through the client initialization path. It intentionally exposes
- * declarations only; client execution is not enabled by this adapter yet.
- */
 public class TopologyClientWorkloadRegistry internal constructor(
     private val delegate: WorkloadRegistry,
 ) {
@@ -39,24 +37,16 @@ public class TopologyClientWorkloadRegistry internal constructor(
         delegate.definitionsSnapshot(WorkloadExecutionDomain.CLIENT_LOCAL)
 }
 
-/** Called on the Minecraft client thread for each client runtime lifetime. */
 public fun interface TopologyClientWorkloadRegistrationCallback {
     public fun register(registry: TopologyClientWorkloadRegistry)
 }
 
-/**
- * Client-side MOD extension point. Register callbacks during MOD initialization.
- * Each callback is invoked once when the client runtime starts. Registrations
- * are discarded when the client stops.
- */
 public object TopologyClientWorkloadEvents {
     private val callbacks = CopyOnWriteArrayList<TopologyClientWorkloadRegistrationCallback>()
 
     @JvmStatic
     public fun register(callback: TopologyClientWorkloadRegistrationCallback): AutoCloseable {
-        require(callbacks.addIfAbsent(callback)) {
-            "client workload registration callback is already registered"
-        }
+        require(callbacks.addIfAbsent(callback)) { "client workload registration callback is already registered" }
         return CallbackRegistration(callback)
     }
 
@@ -77,25 +67,24 @@ public object TopologyClientWorkloadEvents {
         private val callback: TopologyClientWorkloadRegistrationCallback,
     ) : AutoCloseable {
         private val closed = AtomicBoolean(false)
-
         override fun close() {
             if (closed.compareAndSet(false, true)) callbacks.remove(callback)
         }
     }
 }
 
-/**
- * Fabric client lifecycle adapter.
- *
- * This milestone establishes client-side initialization and side-isolated
- * workload declarations. It deliberately does not load the native runtime or
- * execute client workloads until client snapshot capture, scheduling, and
- * owner-thread publication have their own validated implementation.
- */
+/** Client-side executable workload submission API. */
+public object TopologyClientWorkloadExecutionEvents {
+    @JvmStatic
+    public fun submit(bindings: Collection<WorkloadExecutionBinding>): WorkloadExecutionQueue.Submission =
+        TopologyClientEntrypoint.submitWorkloadBatch(bindings)
+}
+
 public class TopologyClientEntrypoint : ClientModInitializer {
     override fun onInitializeClient() {
         ClientLifecycleEvents.CLIENT_STARTED.register(::onClientStarted)
         ClientLifecycleEvents.CLIENT_STOPPING.register(::onClientStopping)
+        ClientTickEvents.END_CLIENT_TICK.register(::onClientTick)
         LOGGER.info("Topology Fabric client lifecycle adapter initialized")
     }
 
@@ -107,9 +96,25 @@ public class TopologyClientEntrypoint : ClientModInitializer {
             TopologyClientWorkloadEvents.registerInto(clientRegistry) { failure ->
                 LOGGER.log(Level.WARNING, "A MOD client workload registration callback failed", failure)
             }
-            state = ClientState(Thread.currentThread(), registry)
-            LOGGER.info("Topology client workload registry initialized with ${clientRegistry.snapshot().size} client-local declarations")
+            val runtime = ClientWorkloadRuntime(
+                ownerThread = Thread.currentThread(),
+                registry = registry,
+                workerCount = configuredWorkerCount(),
+                queueCapacity = 16,
+                maximumPendingBatches = 16,
+            )
+            state = ClientState(Thread.currentThread(), registry, runtime)
+            LOGGER.info(
+                "Topology client workload runtime initialized with " +
+                    "${clientRegistry.snapshot().size} client-local declarations",
+            )
         }
+    }
+
+    private fun onClientTick(client: Minecraft) {
+        val current = synchronized(lock) { state } ?: return
+        runCatching { current.runtime.pump(WorkloadTickBudget.CONSERVATIVE) }
+            .onFailure { LOGGER.log(Level.WARNING, "Failed to pump Topology client workloads", it) }
     }
 
     private fun onClientStopping(client: Minecraft) {
@@ -119,24 +124,39 @@ public class TopologyClientEntrypoint : ClientModInitializer {
             current
         }
         runCatching { closing.close() }
-            .onFailure { LOGGER.log(Level.WARNING, "Failed to shut down Topology client workload registry", it) }
+            .onFailure { LOGGER.log(Level.WARNING, "Failed to shut down Topology client workload runtime", it) }
     }
 
     private class ClientState(
         private val ownerThread: Thread,
         private val registry: WorkloadRegistry,
+        val runtime: ClientWorkloadRuntime,
     ) : AutoCloseable {
         override fun close() {
             check(Thread.currentThread() === ownerThread) {
                 "Topology client runtime must be closed on its owner thread"
             }
+            runtime.close()
             registry.close()
         }
     }
+
+    private fun configuredWorkerCount(): Int =
+        System.getProperty("topology.client.workers")?.toIntOrNull()?.coerceIn(1, 16)
+            ?: (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 4)
 
     private companion object {
         val LOGGER: Logger = Logger.getLogger("Topology/Client")
         val lock = Any()
         var state: ClientState? = null
+
+        @JvmStatic
+        internal fun submitWorkloadBatch(
+            bindings: Collection<WorkloadExecutionBinding>,
+        ): WorkloadExecutionQueue.Submission {
+            val current = synchronized(lock) { state }
+                ?: return WorkloadExecutionQueue.Submission.CLOSED
+            return current.runtime.submit(bindings)
+        }
     }
 }
