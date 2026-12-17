@@ -1,6 +1,6 @@
 # ADR-0009 — Client, server, and plugin deployment model
 
-- **Status:** Accepted product and API direction; adapters and deployment modes are not yet implemented or validated.
+- **Status:** Accepted; initial Fabric client/server lifecycle and shared native-binding lease implementation is in progress and not yet live-launch validated.
 - **Date:** 2026-12-17
 
 ## Context
@@ -41,7 +41,7 @@ A common artifact or adapter is not assumed where the host ecosystems have diffe
 
 ### Current implementation boundary
 
-The existing `WorkloadDescriptor` now records a logical execution domain, defaulting to `SERVER_AUTHORITATIVE` for backward compatibility. `WorkloadRegistry.snapshot(domain)` and `definitionsSnapshot(domain)` provide side-scoped discovery. These APIs do not execute workloads and do not yet provide a client runtime, Paper adapter, remote protocol, or end-to-end client/server support.
+The existing `WorkloadDescriptor` records a logical execution domain, defaulting to `SERVER_AUTHORITATIVE` for backward compatibility. `WorkloadRegistry.snapshot(domain)` and `definitionsSnapshot(domain)` provide side-scoped discovery. The Fabric client adapter now has its own bounded JVM workload runtime, callback registration API, client-tick pump, and owner-thread publication path for explicitly submitted MOD workloads. The Fabric client and server each acquire an independent native runtime handle through a process-scoped `SharedNativeRuntimePool`; the shared FFM library binding remains loaded until the final side lease is released. Registries, runtime handles, world IDs, workload queues, owner-thread gates, and authority remain separate. This currently shares the native library binding lifetime, not a single Rayon scheduler or workload session. The client runtime does not yet route its workloads through native scheduling or provide built-in vanilla client workloads. Live client-only, dedicated-server, and integrated-singleplayer launch validation remains outstanding. There is no Paper adapter, remote protocol, or end-to-end mixed client/server support.
 
 ## Consequences
 
