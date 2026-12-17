@@ -33,10 +33,10 @@ current.
 
 ## Native kernels
 
-The API exposes the initialized `NativeFfmRuntimeControl` as
-`nativeRuntime`. A detached computer may call an existing primitive-data
-native operation, such as a scheduled chunk/region summary, from its worker
-thread. The call is synchronous from the JVM caller's perspective and must
+The API exposes a restricted `nativeKernels` facade. It deliberately does
+not expose runtime lifecycle or close operations. A detached computer may
+call an existing primitive-data native operation, such as a scheduled
+chunk/region summary, from its worker thread. The call is synchronous from the JVM caller's perspective and must
 not be moved onto the Paper server thread.
 
 Never pass `World`, `Chunk`, `Block`, entities, block entities, Bukkit
@@ -44,7 +44,8 @@ collections, callbacks, or references into live game state across the native
 boundary. Capture primitive arrays and stable identifiers on the server
 thread. Validate the complete source snapshot again before publishing.
 
-The Paper lifecycle uses `TopologyPaperWorkloads.NATIVE_WORLD_ID` as its native world ID and `nativeDimensionId(world)` for the world UUID-backed dimension ID. Pass these identifiers with the captured chunk coordinates to the scheduled native chunk/region summary methods.
+The Paper lifecycle uses `TopologyPaperWorkloads.NATIVE_WORLD_ID` as its native world ID and `nativeDimensionId(world)` for the world UUID-backed dimension ID. Pass these identifiers with the captured chunk coordinates to
+`nativeKernels.summarizeChunk` or `nativeKernels.summarizeRegion`.
 
 The current native summary kernels are specialized operations, not a general
 native callback ABI. A custom computer that does not call a native kernel runs
