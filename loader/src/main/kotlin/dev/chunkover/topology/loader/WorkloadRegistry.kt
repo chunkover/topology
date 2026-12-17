@@ -17,6 +17,8 @@ public class WorkloadDescriptor(
     public val estimatedComputeCostNanos: Long? = null,
     public val estimatedMemoryBytes: Long? = null,
     public val estimatedOwnerThreadCostNanos: Long? = null,
+    /** Logical Minecraft side that owns this workload's inputs and publication. */
+    public val executionDomain: WorkloadExecutionDomain = WorkloadExecutionDomain.SERVER_AUTHORITATIVE,
 ) {
     /** Defensive immutable copy: callers cannot change a registered contract through an alias. */
     public val requiredRevisionComponents: Set<ChunkRevisionComponent> =
@@ -51,6 +53,7 @@ public class WorkloadDescriptor(
             requiredRevisionComponents == other.requiredRevisionComponents &&
             determinism == other.determinism &&
             executionMode == other.executionMode &&
+            executionDomain == other.executionDomain &&
             dependencies == other.dependencies &&
             priority == other.priority &&
             estimatedComputeCostNanos == other.estimatedComputeCostNanos &&
@@ -62,6 +65,7 @@ public class WorkloadDescriptor(
         result = 31 * result + requiredRevisionComponents.hashCode()
         result = 31 * result + determinism.hashCode()
         result = 31 * result + executionMode.hashCode()
+        result = 31 * result + executionDomain.hashCode()
         result = 31 * result + dependencies.hashCode()
         result = 31 * result + priority.hashCode()
         result = 31 * result + estimatedComputeCostNanos.hashCode()
@@ -72,7 +76,7 @@ public class WorkloadDescriptor(
 
     override fun toString(): String =
         "WorkloadDescriptor(id=$id, requiredRevisionComponents=$requiredRevisionComponents, " +
-            "determinism=$determinism, executionMode=$executionMode, dependencies=$dependencies, priority=$priority, estimatedComputeCostNanos=$estimatedComputeCostNanos, estimatedMemoryBytes=$estimatedMemoryBytes, estimatedOwnerThreadCostNanos=$estimatedOwnerThreadCostNanos)"
+            "determinism=$determinism, executionMode=$executionMode, executionDomain=$executionDomain, dependencies=$dependencies, priority=$priority, estimatedComputeCostNanos=$estimatedComputeCostNanos, estimatedMemoryBytes=$estimatedMemoryBytes, estimatedOwnerThreadCostNanos=$estimatedOwnerThreadCostNanos)"
 }
 
 /** Determinism guarantee requested by a workload. */
@@ -83,6 +87,20 @@ public enum class WorkloadDeterminism {
     SEMANTIC,
     /** Output may vary; this mode is not currently eligible for automatic scheduling. */
     NON_DETERMINISTIC,
+}
+
+/**
+ * Logical Minecraft side that owns a workload.
+ *
+ * In an integrated single-player process, client-local and server-authoritative
+ * work remain separate domains even though they share one JVM process. This
+ * declaration does not transfer authority or make data safe to share.
+ */
+public enum class WorkloadExecutionDomain {
+    /** Client presentation, input, and other strictly local state. */
+    CLIENT_LOCAL,
+    /** World/game state whose authority belongs to the logical server. */
+    SERVER_AUTHORITATIVE,
 }
 
 /** Explicit boundary; mutation modes remain unavailable until commit coverage exists. */
@@ -165,6 +183,17 @@ public class WorkloadRegistry : AutoCloseable {
     @Synchronized
     public fun snapshot(): List<WorkloadDescriptor> = descriptors.values.toList()
 
+    /**
+     * Returns only descriptors owned by [domain].
+     *
+     * This is a discovery/filtering operation, not permission to execute a
+     * workload. A future side-specific coordinator must still enforce owner
+     * thread, revision coverage, and publication rules.
+     */
+    @Synchronized
+    public fun snapshot(domain: WorkloadExecutionDomain): List<WorkloadDescriptor> =
+        descriptors.values.filter { it.executionDomain == domain }
+
     /** Returns a registered definition with its generic types preserved as an opaque discovery value. */
     @Synchronized
     public fun findDefinition(id: String): WorkloadDefinition<*, *, *>? = definitions[id]
@@ -172,6 +201,11 @@ public class WorkloadRegistry : AutoCloseable {
     /** Returns definitions in registration order for diagnostics and future planner integration. */
     @Synchronized
     public fun definitionsSnapshot(): List<WorkloadDefinition<*, *, *>> = definitions.values.toList()
+
+    /** Returns definitions owned by one logical Minecraft side, without executing them. */
+    @Synchronized
+    public fun definitionsSnapshot(domain: WorkloadExecutionDomain): List<WorkloadDefinition<*, *, *>> =
+        definitions.values.filter { it.descriptor.executionDomain == domain }
 
     /**
      * Returns a deterministic prerequisite-first order for all registered workloads.
