@@ -83,8 +83,17 @@ jobs:
           artifact="$(find paper/build/libs -maxdepth 1 -type f -name 'topology-paper-*.jar' | head -n 1)"
           test -n "$artifact"
           jar tf "$artifact" | grep -Fx 'paper-plugin.yml'
+          jar tf "$artifact" | grep -Fx 'config.yml'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/paper/TopologyPaperPlugin.class'
+          jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/paper/PaperWorldLifecycleAdapter.class'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/loader/NativeFfmRuntimeControl.class'
+          jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/loader/RuntimeLifecycle.class'
+          jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/loader/NativeRuntimeBridge.class'
+          jar tf "$artifact" | grep -Fx 'kotlin/Unit.class'
+          if jar tf "$artifact" | grep -q '^org/bukkit/'; then
+            echo "Paper API classes must remain provided by the server and must not be bundled."
+            exit 1
+          fi
       - name: Publish distributable mod and plugin JARs as workflow artifacts
         uses: actions/upload-artifact@v4
         with:
