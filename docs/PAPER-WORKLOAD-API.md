@@ -44,6 +44,8 @@ collections, callbacks, or references into live game state across the native
 boundary. Capture primitive arrays and stable identifiers on the server
 thread. Validate the complete source snapshot again before publishing.
 
+The Paper lifecycle uses `TopologyPaperWorkloads.NATIVE_WORLD_ID` as its native world ID and `nativeDimensionId(world)` for the world UUID-backed dimension ID. Pass these identifiers with the captured chunk coordinates to the scheduled native chunk/region summary methods.
+
 The current native summary kernels are specialized operations, not a general
 native callback ABI. A custom computer that does not call a native kernel runs
 on Topology's bounded JVM worker pool. Do not describe such work as
