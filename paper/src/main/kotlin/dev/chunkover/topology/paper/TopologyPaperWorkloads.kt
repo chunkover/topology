@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Snapshot providers run synchronously on the Paper server thread. Computers
  * run on a bounded Topology worker pool and must operate only on detached
  * immutable data. Validation and publication return to the server thread.
- * A computer may use [nativeRuntime] with primitive snapshots to invoke a
+ * A computer may use [nativeKernels] with primitive snapshots to invoke a
  * native kernel; it must never pass Bukkit objects to native code.
  *
  * Registering a workload does not execute it automatically. The owning
