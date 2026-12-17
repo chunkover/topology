@@ -73,6 +73,7 @@ jobs:
             exit 1
           fi
           jar tf "$artifact" | grep -Fx 'topology.mixins.json'
+          jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/loader/NativeArtifactResolver.class'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/fabric/mixin/BlockEntityDirtyMarkMixin.class'
           unzip -p "$artifact" fabric.mod.json | grep -F 'topology.mixins.json'
           unzip -p "$artifact" topology.mixins.json | grep -F 'BlockEntityDirtyMarkMixin'
@@ -86,6 +87,7 @@ jobs:
           jar tf "$artifact" | grep -Fx 'config.yml'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/paper/TopologyPaperPlugin.class'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/paper/PaperWorldLifecycleAdapter.class'
+          jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/loader/NativeArtifactResolver.class'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/loader/NativeArtifactResolver.class'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/loader/NativeFfmRuntimeControl.class'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/loader/RuntimeLifecycle.class'
