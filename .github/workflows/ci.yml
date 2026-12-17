@@ -94,6 +94,8 @@ jobs:
           jar tf "$artifact" | grep -Fx 'config.yml'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/paper/TopologyPaperPlugin.class'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/paper/TopologyPaperWorkloads.class'
+          jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/paper/PaperChunkSnapshot.class'
+          jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/paper/PaperChunkSnapshotAdapter.class'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/paper/TopologyPaperNativeKernels.class'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/paper/PaperWorldLifecycleAdapter.class'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/loader/NativeArtifactResolver.class'
