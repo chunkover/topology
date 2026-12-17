@@ -74,6 +74,34 @@ class NativeRuntimeBridgeTest {
     }
 
     @Test
+    fun sharedLogicalSideBridgesDoNotCloseBindingUntilLastLease() {
+        val api = CloseableFakeApi()
+        val pool = SharedNativeRuntimePool { api }
+        val clientLease = pool.acquire()
+        val serverLease = pool.acquire()
+        val clientBridge = NativeRuntimeBridge(
+            clientLease.api,
+            workerCount = 1,
+            expectedAbiVersion = 1,
+            closeApiOnClose = false,
+        )
+        val serverBridge = NativeRuntimeBridge(
+            serverLease.api,
+            workerCount = 1,
+            expectedAbiVersion = 1,
+            closeApiOnClose = false,
+        )
+
+        clientBridge.close()
+        clientLease.close()
+        assertEquals(0, api.events.count { it == "api-close" })
+
+        serverBridge.close()
+        serverLease.close()
+        assertEquals(1, api.events.count { it == "api-close" })
+    }
+
+    @Test
     fun rejectsAbiMismatchBeforeCreatingRuntime() {
         val api = FakeApi(abiVersion = 2)
         assertFailsWith<IllegalArgumentException> {
