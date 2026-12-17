@@ -46,9 +46,9 @@ Add this to the instance's JVM arguments:
 --enable-native-access=ALL-UNNAMED
 ```
 
-On first server-world initialization, Topology detects the OS/CPU and resolves only the matching platform-classified Maven artifact. It verifies the downloaded artifact against its `.sha256` sidecar and extracts the native library into the instance cache. Subsequent launches reuse the verified library. Internet access is required for the first download; users do not need Cargo or a manual native-library path.
+On first server-world initialization, Topology detects the OS/CPU and resolves the matching native archive using a release-generated manifest. The manifest pins a direct HTTPS download URL, SHA-512, runtime version, ABI version, and expected library entry. The archive is verified before extraction and cached under the instance game directory. Runtime resolution does not call the Modrinth API. Users do not need Cargo or a manual native-library path. A release build must embed its generated manifest; development builds can supply one with `-Dtopology.native.manifest=https://your-host/native-manifest.properties`.
 
-The repository can be selected with `-Dtopology.native.repository=https://your-maven-repository/`. The default is Maven Central; the `dev.chunkover.topology:topology-native` artifact must be published there (or the configured repository) before automatic downloads are available. The initial platform matrix covers Linux x86_64 and ARM64 (glibc), Windows x86_64, and macOS x86_64 and ARM64. Windows ARM64 and musl-based Linux are not supported yet.
+The initial platform matrix covers Linux x86_64 and ARM64 (glibc), Windows x86_64, and macOS x86_64 and ARM64. Windows ARM64 and musl-based Linux are not supported yet.
 
 For local native development, `-Dtopology.native.library=/absolute/path/to/library` remains available as an override.
 
@@ -86,7 +86,7 @@ The command captures the current chunk's block-state IDs on the Minecraft server
 - It does not parallelize entity ticking, block updates, redstone, fluids, lighting, world generation, or other vanilla workloads.
 - It does not mutate the world from native workers.
 - It does not make arbitrary third-party MOD callbacks thread-safe.
-- First native initialization requires network access to the configured Maven repository unless a local override is configured.
+- First native initialization requires network access to the manifest host and the selected artifact CDN unless a local override is configured.
 - CI compilation and unit tests do not substitute for a live Minecraft server launch and in-game validation.
 - Do not use this prototype as the only copy of an important world. Test with disposable worlds and backups.
 
