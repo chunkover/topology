@@ -18,8 +18,8 @@ import java.util.zip.ZipFile
  *
  * The manifest contains immutable direct-download URLs and SHA-512 hashes.
  * Runtime resolution never queries the Modrinth API. The manifest is embedded
- * into the primary mod JAR by the release pipeline; a URL override exists for
- * staging and local integration tests.
+ * into each platform adapter JAR by the release pipeline; a URL override
+ * exists for staging and local integration tests.
  */
 public object NativeArtifactResolver {
     private const val MAX_ARTIFACT_BYTES = 128L * 1024 * 1024
@@ -41,10 +41,12 @@ public object NativeArtifactResolver {
         cacheRoot: Path,
         expectedAbiVersion: Int,
         overrideProperty: String,
+        overridePath: String? = null,
         manifestResource: String = "/topology-native-manifest.properties",
         manifestProperty: String = "topology.native.manifest",
     ): Path {
         val override = System.getProperty(overrideProperty)?.takeIf { it.isNotBlank() }
+            ?: overridePath?.takeIf { it.isNotBlank() }
         if (override != null) {
             val path = Path.of(override).toAbsolutePath().normalize()
             require(Files.isRegularFile(path)) {
@@ -147,7 +149,7 @@ public object NativeArtifactResolver {
     }
 
     private fun loadManifest(manifestResource: String, manifestProperty: String): String {
-        val override = System.getProperty(MANIFEST_PROPERTY)?.takeIf { it.isNotBlank() }
+        val override = System.getProperty(manifestProperty)?.takeIf { it.isNotBlank() }
         if (override != null) {
             val uri = URI(override)
             require(uri.scheme == "https" && !uri.host.isNullOrBlank()) {
