@@ -14,11 +14,11 @@ Modrinth version metadata provides direct file URLs and SHA-512 hashes. Its API 
 ## Decision
 
 1. The primary Modrinth file remains a platform-neutral Fabric mod JAR.
-2. Native runtime binaries are built as Rust `cdylib` artifacts for each supported OS/CPU target. Cargo is required only by developers and CI.
+2. Native runtime binaries are built as Rust `cdylib` artifacts for each supported OS/CPU target. Each binary is packaged into its own ordinary JAR (`topology-native-<version>-<platform>.jar`) under `native/<platform>/<library-file>`. The primary Fabric mod JAR remains platform-neutral. Cargo is required only by developers and CI.
 3. Runtime resolution is driven by a release-generated Java properties manifest. It pins the native runtime version, ABI version, platform, exact archive filename, direct HTTPS URL, SHA-512, and expected library entry.
 4. Runtime code downloads the manifest from an embedded resource by default (or an explicitly configured HTTPS manifest URL for staging), then downloads only the current platform archive.
 5. Runtime code does not call `api.modrinth.com`. The native archive is downloaded directly from the URL in the manifest.
-6. The archive is SHA-512 verified before extraction. The expected library entry is checked and the extracted file is cached under a versioned game-directory path.
+6. The native JAR is SHA-512 verified before extraction. The manifest entry must be inside the selected `native/<platform>/` directory; traversal paths and entries for another platform are rejected. The extracted file is cached under a versioned game-directory path.
 7. The resolver is provider-neutral: it accepts direct HTTPS URLs and does not construct Modrinth URLs or depend on Modrinth project/version identifiers.
 8. A missing, invalid, incompatible, or unavailable native runtime disables Topology's native integration with a clear diagnostic; it must not prevent Minecraft from starting.
 9. Native runtime versioning and ABI compatibility remain explicit. A Mod version must not load an arbitrary native version merely because the platform matches.
@@ -32,7 +32,7 @@ Therefore, **Topology will not publish native archives as supplementary files un
 ## Alternatives considered
 
 - **Cargo on end-user machines:** rejected because it imposes a compiler toolchain and platform-specific build environment on Minecraft players.
-- **All platform binaries inside the primary Mod JAR:** rejected because it bloats every installation and forces users to download unrelated platform binaries.
+- **All platform binaries inside the primary Mod JAR:** rejected because it bloats every installation and forces users to download unrelated platform binaries. Separate platform-classifier native JARs keep the main mod small and download only the host binary.
 - **Maven repository / Maven Central:** rejected as the default distribution dependency because it adds namespace and repository-publication administration unrelated to the Modrinth release workflow.
 - **Modrinth API lookup on every launch:** rejected because runtime does not need dynamic version discovery; immutable release metadata is sufficient.
 - **Modrinth supplementary files:** not accepted without explicit policy confirmation.
@@ -40,7 +40,7 @@ Therefore, **Topology will not publish native archives as supplementary files un
 
 ## Consequences
 
-- The Mod JAR remains small and platform-neutral.
+- The primary Mod JAR remains small and platform-neutral; each native classifier JAR contains exactly one platform binary.
 - Users need network access only when the matching native runtime is not already cached.
 - CI builds and packages all supported native targets and generates hashes. The final release step must obtain verified direct URLs from the chosen approved host and produce/embed the complete manifest.
 - The native resolver no longer depends on Maven coordinates, repositories, or sidecar checksum files.
