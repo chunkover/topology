@@ -341,7 +341,9 @@ public class TopologyClientEntrypoint : ClientModInitializer {
             if (!closed.compareAndSet(false, true)) return
             var failure: Throwable? = null
             runCatching { runtime.close() }.onFailure { failure = it }
-            runCatching { nativeLevelTracker?.close() }.onFailure { failure = accumulate(failure, it) }
+            runCatching { nativeLevelTracker?.close() }.onFailure {
+                if (failure == null) failure = it else failure.addSuppressed(it)
+            }
             runCatching { nativeLifecycle?.close() }.onFailure {
                 if (failure == null) failure = it else failure.addSuppressed(it)
             }
