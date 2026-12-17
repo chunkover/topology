@@ -35,3 +35,20 @@ dependencies {
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(25)
 }
+
+
+// Release automation may inject the completed manifest after artifact hosting has
+// returned immutable direct-download URLs and SHA-512 values. It is never
+// synthesized from guessed CDN URL patterns.
+val topologyNativeManifestFile = providers.gradleProperty("topologyNativeManifestFile")
+tasks.processResources {
+    topologyNativeManifestFile.orNull?.let { manifestPath ->
+        val manifest = file(manifestPath)
+        if (!manifest.isFile) {
+            throw GradleException("Native runtime manifest does not exist: $manifestPath")
+        }
+        from(manifest) {
+            rename { "topology-native-manifest.properties" }
+        }
+    }
+}
