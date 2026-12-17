@@ -28,6 +28,7 @@ public class TopologyPaperPlugin : JavaPlugin(), Listener {
 
     override fun onEnable() {
         try {
+            saveDefaultConfig()
             val libraryPath = nativeLibraryPath()
             check(Files.isRegularFile(libraryPath)) {
                 "Topology native library does not exist or is not a file: $libraryPath"
