@@ -75,7 +75,13 @@ jobs:
           jar tf "$artifact" | grep -Fx 'topology.mixins.json'
           # Loom's include(project(":loader")) nests the shared loader JAR
           # under META-INF/jars instead of flattening its classes into the mod.
-          nested_loader="$(jar tf "$artifact" | grep -E '^META-INF/jars/[^/]*loader[^/]*\\.jar
+          nested_loader="$(jar tf "$artifact" | grep '^META-INF/jars/' | grep 'loader' | grep '\.jar$' | head -n 1)"
+          test -n "$nested_loader"
+          tmp_loader="$(mktemp --suffix=.jar)"
+          trap 'rm -f "$tmp_loader"' EXIT
+          unzip -p "$artifact" "$nested_loader" > "$tmp_loader"
+          jar tf "$tmp_loader" | grep -Fx 'dev/chunkover/topology/loader/NativeArtifactResolver.class'
+          jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/fabric/mixin/BlockEntityDirtyMarkMixin.class'
           unzip -p "$artifact" fabric.mod.json | grep -F 'topology.mixins.json'
           unzip -p "$artifact" topology.mixins.json | grep -F 'BlockEntityDirtyMarkMixin'
       - name: Verify Paper plugin archive
