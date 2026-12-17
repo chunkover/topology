@@ -73,8 +73,10 @@ class ClientWorkloadRuntimeTest {
             computer = WorkloadComputer<String, String> { it },
         )
         val unregisteredClientDefinition = WorkloadDefinition(
-            descriptor = serverDefinition.descriptor.copy(
+            descriptor = WorkloadDescriptor(
                 id = "test.client.unregistered",
+                requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
+                determinism = WorkloadDeterminism.BITWISE,
                 executionDomain = WorkloadExecutionDomain.CLIENT_LOCAL,
             ),
             snapshotProvider = serverDefinition.snapshotProvider,
