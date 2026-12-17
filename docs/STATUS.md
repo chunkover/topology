@@ -6,12 +6,11 @@ Updated: 2026-12-17
 
 ## Native distribution
 
-**Current status (2026-12-17):** Maven publication and Maven-based runtime resolution have been retired. The current resolver consumes a release-generated properties manifest, validates the selected platform and ABI, downloads a direct HTTPS archive, verifies SHA-512, extracts the expected library entry, and caches by ABI/runtime/platform. It does not call the Modrinth API. The release workflow builds and packages all five supported native targets and emits a manifest template containing hashes and entry names; actual CDN URLs are intentionally left as placeholders until a compliant hosting route is selected. The primary Mod JAR can embed the completed manifest through `-PtopologyNativeManifestFile=<path>`. The manifest URL system-property override is available for staging.
+**Current status (2026-12-17):** Rust `cdylib` outputs are packaged as five platform-classifier native JARs, one per supported OS/CPU target. Each archive contains exactly one library under `native/<platform>/<library-file>`; the primary Fabric Mod JAR remains platform-neutral. The resolver selects the host classifier, verifies the archive SHA-512, extracts the exact platform-scoped entry, and caches the resulting shared library before calling the JVM native loader. Cargo is required only for development and CI.
 
-The previous Maven implementation and its local-repository publication test were removed. The old CI run [49998075522](https://github.com/chunkover/topology/actions/runs/49998075522) validated that historical Maven packaging path only; it does not validate the current resolver.
+The release workflow currently builds and packages the five native JARs and emits a manifest template containing their exact filenames, entry paths, and SHA-512 hashes. Artifact URLs remain placeholders until an approved host is selected. The release pipeline does not publish these JARs as Modrinth supplementary files because current guidance does not explicitly permit arbitrary native runtime archives.
 
-**Release blocker:** Modrinth's current Additional Files guidance and Content Rules do not explicitly permit arbitrary native runtime archives as supplementary files. No native supplementary files are being published. The hosting arrangement and the pipeline that obtains exact direct URLs and embeds the completed manifest remain incomplete. Do not create a native release tag or claim end-user automatic native downloads work until this is resolved.
-
+**Release blocker:** hosting and final manifest URL generation/embedding remain incomplete. Do not create a native release tag or claim end-user automatic native downloads work until a policy-compliant host is configured.
 
 ## Implemented
 
