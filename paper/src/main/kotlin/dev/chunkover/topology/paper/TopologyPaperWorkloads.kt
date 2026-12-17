@@ -1,7 +1,6 @@
 package dev.chunkover.topology.paper
 
 import dev.chunkover.topology.loader.CompositeChunkRevision
-import dev.chunkover.topology.loader.NativeFfmRuntimeControl
 import dev.chunkover.topology.loader.WorkloadDefinition
 import dev.chunkover.topology.loader.WorkloadExecutionCoordinator
 import dev.chunkover.topology.loader.WorkloadExecutionDomain
@@ -27,12 +26,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 public class TopologyPaperWorkloads internal constructor(
     plugin: JavaPlugin,
-    public val nativeRuntime: NativeFfmRuntimeControl,
+    nativeRuntime: dev.chunkover.topology.loader.NativeFfmRuntimeControl,
     workerCount: Int,
     queueCapacity: Int = 64,
     private val maximumCompletionsPerTick: Int = 16,
     private val completionBudgetNanos: Long = 1_000_000L,
 ) : AutoCloseable {
+    /** Restricted native kernel access; runtime lifecycle remains owned by Topology. */
+    public val nativeKernels: TopologyPaperNativeKernels = TopologyPaperNativeKernels(nativeRuntime)
+
     private val ownerThread = Thread.currentThread()
     private val registry = WorkloadRegistry()
     private val coordinator = WorkloadExecutionCoordinator(ownerThread, workerCount, queueCapacity)
