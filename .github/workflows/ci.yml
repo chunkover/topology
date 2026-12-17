@@ -90,6 +90,14 @@ jobs:
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/loader/RuntimeLifecycle.class'
           jar tf "$artifact" | grep -Fx 'dev/chunkover/topology/loader/NativeRuntimeBridge.class'
           jar tf "$artifact" | grep -Fx 'kotlin/Unit.class'
+          descriptor="$(unzip -p "$artifact" paper-plugin.yml)"
+          printf '%s\\n' "$descriptor" | grep -F 'main: dev.chunkover.topology.paper.TopologyPaperPlugin'
+          printf '%s\\n' "$descriptor" | grep -F "api-version: '26.4'"
+          printf '%s\\n' "$descriptor" | grep -F 'load: STARTUP'
+          if jar tf "$artifact" | grep -Eq '^native/|^META-INF/topology/native/'; then
+            echo "The Paper plugin must remain platform-neutral; native libraries are separate release artifacts."
+            exit 1
+          fi
           if jar tf "$artifact" | grep -q '^org/bukkit/'; then
             echo "Paper API classes must remain provided by the server and must not be bundled."
             exit 1
