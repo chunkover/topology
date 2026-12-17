@@ -9,7 +9,7 @@ class SharedNativeRuntimePoolTest {
     fun keepsBindingAliveUntilLastLogicalSideReleasesItsLease() {
         val created = mutableListOf<FakeNativeRuntimeApi>()
         val pool = SharedNativeRuntimePool {
-            FakeNativeRuntimeApi().also(created::add)
+            FakeNativeRuntimeApi().also { created.add(it) }
         }
 
         val client = pool.acquire()
