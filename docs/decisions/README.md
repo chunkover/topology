@@ -11,6 +11,7 @@ This directory records decisions that materially affect Topology's architecture.
 - **ADR-0005 — Elixir deferred:** not in the initial in-process runtime.
 - **ADR-0006 — Heterogeneous compute:** SIMD as a first-class target, optional GPU compute for eligible batch kernels, and an explainable Adaptive Execution Planner. See ADR-0006-HETEROGENEOUS-COMPUTE.md.
 - **ADR-0007 — Product principles:** performance, compatibility, safety, scoped determinism, observability, adaptability, developer experience, and reliability. See ADR-0007-PRODUCT-PRINCIPLES.md.
+- **ADR-0008 — Native runtime distribution:** platform-neutral primary Modrinth JAR plus platform-specific native supplementary files, direct CDN downloads, and a release-generated SHA-512 manifest. Publication is gated on Modrinth policy confirmation. See ADR-0008-MODRINTH-NATIVE-DISTRIBUTION.md.
 
 ## Open decisions
 
