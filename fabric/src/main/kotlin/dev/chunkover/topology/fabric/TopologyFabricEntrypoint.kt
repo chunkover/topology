@@ -316,16 +316,22 @@ public class TopologyFabricEntrypoint : ModInitializer {
             if (nativeUnavailable) return null
         }
 
-        var api: NativeFfmRuntimeControl? = null
+        var lease: dev.chunkover.topology.loader.SharedNativeRuntimePool.Lease? = null
         return try {
             val workerCount = configuredWorkerCount()
-            val nativeLibrary = NativeLibraryLocator.resolve(NATIVE_LIBRARY_PROPERTY)
-            val nativeApi = NativeFfmRuntimeControl(nativeLibrary)
-            api = nativeApi
-            val bridge = NativeRuntimeBridge(nativeApi, workerCount, EXPECTED_ABI_VERSION)
+            val nativeLease = TopologyNativeRuntimePool.acquire()
+            lease = nativeLease
+            val nativeApi = nativeLease.api as? NativeFfmRuntimeControl
+                ?: error("shared Topology native API is not an FFM runtime control")
+            val bridge = NativeRuntimeBridge(
+                nativeLease.api,
+                workerCount,
+                EXPECTED_ABI_VERSION,
+                closeApiOnClose = false,
+            )
             val lifecycle = RuntimeLifecycle(bridge)
             lifecycle.worldLoaded(SERVER_WORLD_ID)
-            val state = ServerState(lifecycle, nativeApi, workerCount, blockEntityEpochTracker(server))
+            val state = ServerState(lifecycle, nativeApi, nativeLease, workerCount, blockEntityEpochTracker(server))
             TopologyWorkloadEvents.registerInto(state.workloadRegistry) { registrationFailure ->
                 LOGGER.log(Level.WARNING, "A MOD workload registration callback failed", registrationFailure)
             }
@@ -337,13 +343,14 @@ public class TopologyFabricEntrypoint : ModInitializer {
             synchronized(states) {
                 states[server]?.let {
                     lifecycle.close()
+                    nativeLease.close()
                     return it
                 }
                 states[server] = state
             }
             state
         } catch (failure: Throwable) {
-            runCatching { api?.close() }.onFailure(failure::addSuppressed)
+            runCatching { lease?.close() }.onFailure(failure::addSuppressed)
             synchronized(states) { nativeUnavailable = true }
             LOGGER.log(Level.SEVERE, "Unable to initialize Topology native runtime; disabling it for this process", failure)
             null
@@ -369,6 +376,7 @@ public class TopologyFabricEntrypoint : ModInitializer {
     private class ServerState(
         val lifecycle: RuntimeLifecycle,
         val compute: NativeFfmRuntimeControl,
+        private val nativeLease: dev.chunkover.topology.loader.SharedNativeRuntimePool.Lease,
         private val workerCount: Int,
         val blockEntityLifecycleEpochs: BlockEntityLifecycleEpochTracker,
         val levels: MutableMap<String, MutableSet<Pair<Int, Int>>> = linkedMapOf(),
@@ -1028,6 +1036,9 @@ public class TopologyFabricEntrypoint : ModInitializer {
             workloadRegistry.close()
             var failure: Throwable? = null
             runCatching { lifecycle.close() }.onFailure { failure = it }
+            runCatching { nativeLease.close() }.onFailure {
+                if (failure == null) failure = it else failure.addSuppressed(it)
+            }
             generations.clear()
             liveLevels.clear()
             automaticChunkSummaryCache.clear()
