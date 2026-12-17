@@ -2,15 +2,26 @@ package dev.chunkover.topology.fabric
 
 import dev.chunkover.topology.loader.ClientRuntimeLevelTracker
 import dev.chunkover.topology.loader.ClientWorkloadRuntime
+import dev.chunkover.topology.loader.ChunkRevisionComponent
+import dev.chunkover.topology.loader.ChunkSnapshotRevision
+import dev.chunkover.topology.loader.CompositeChunkRevision
+import dev.chunkover.topology.loader.NativeChunkColumnSummary
+import dev.chunkover.topology.loader.NativeFfmRuntimeControl
+import dev.chunkover.topology.loader.OwnerThreadCommitProtocol
+import dev.chunkover.topology.loader.OwnerThreadCommitResult
 import dev.chunkover.topology.loader.NativeRuntimeBridge
 import dev.chunkover.topology.loader.RuntimeLifecycle
 import dev.chunkover.topology.loader.SharedNativeRuntimePool
+import dev.chunkover.topology.loader.WorkloadCapture
+import dev.chunkover.topology.loader.WorkloadComputer
 import dev.chunkover.topology.loader.WorkloadDefinition
+import dev.chunkover.topology.loader.WorkloadDeterminism
 import dev.chunkover.topology.loader.WorkloadDescriptor
 import dev.chunkover.topology.loader.WorkloadExecutionBinding
 import dev.chunkover.topology.loader.WorkloadExecutionDomain
 import dev.chunkover.topology.loader.WorkloadExecutionQueue
 import dev.chunkover.topology.loader.WorkloadRegistration
+import dev.chunkover.topology.loader.WorkloadSnapshotProvider
 import dev.chunkover.topology.loader.WorkloadRegistry
 import dev.chunkover.topology.loader.WorkloadTickBudget
 import net.fabricmc.api.ClientModInitializer
@@ -86,6 +97,22 @@ public object TopologyClientWorkloadExecutionEvents {
     @JvmStatic
     public fun submit(bindings: Collection<WorkloadExecutionBinding>): WorkloadExecutionQueue.Submission =
         TopologyClientEntrypoint.submitWorkloadBatch(bindings)
+}
+
+/**
+ * Opt-in built-in client chunk analysis using the client's own native runtime.
+ * Snapshot capture and exact validation run on the client thread; only copied
+ * block-state IDs cross into the native scheduler.
+ */
+public object TopologyClientChunkWorkloads {
+    @JvmStatic
+    public fun summarizeChunk(
+        level: ClientLevel,
+        chunk: LevelChunk,
+        publish: (List<NativeChunkColumnSummary>) -> Unit,
+        onFailure: (Throwable) -> Unit = {},
+    ): WorkloadExecutionQueue.Submission =
+        TopologyClientEntrypoint.submitChunkSummary(level, chunk, publish, onFailure)
 }
 
 public class TopologyClientEntrypoint : ClientModInitializer {
@@ -199,21 +226,107 @@ public class TopologyClientEntrypoint : ClientModInitializer {
         private val nativeLevelTracker: ClientRuntimeLevelTracker?,
         private val nativeLease: SharedNativeRuntimePool.Lease?,
     ) : AutoCloseable {
+        private val nativeCompute = nativeLease?.api as? NativeFfmRuntimeControl
+        private val commitProtocol = OwnerThreadCommitProtocol(ownerThread)
+        private val chunkGenerations = HashMap<Triple<String, Int, Int>, Long>()
+        private var generationSequence = 0L
+        private val chunkSummaryDescriptor = WorkloadDescriptor(
+            id = "topology.client.chunk-column-summary",
+            requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
+            determinism = WorkloadDeterminism.BITWISE,
+            executionDomain = WorkloadExecutionDomain.CLIENT_LOCAL,
+        )
+        private val chunkSummaryRegistration = registry.register(chunkSummaryDescriptor)
         fun levelChanged(level: ClientLevel?) {
             check(Thread.currentThread() === ownerThread)
             nativeDimensionId = level?.dimension()?.identifier()?.toString()
             nativeLevelTracker?.levelChanged(nativeDimensionId)
+            chunkGenerations.clear()
         }
 
         fun chunkLoaded(level: ClientLevel, chunk: LevelChunk) {
             check(Thread.currentThread() === ownerThread)
             if (level.dimension().identifier().toString() != activeDimensionId()) return
-            nativeLevelTracker?.chunkLoaded(level.dimension().identifier().toString(), chunk.pos.x, chunk.pos.z)
+            val dimension = level.dimension().identifier().toString()
+            nativeLevelTracker?.chunkLoaded(dimension, chunk.pos.x, chunk.pos.z)
+            generationSequence = Math.incrementExact(generationSequence)
+            chunkGenerations[Triple(dimension, chunk.pos.x, chunk.pos.z)] = generationSequence
         }
 
         fun chunkUnloaded(level: ClientLevel, chunk: LevelChunk) {
             check(Thread.currentThread() === ownerThread)
-            nativeLevelTracker?.chunkUnloaded(level.dimension().identifier().toString(), chunk.pos.x, chunk.pos.z)
+            val dimension = level.dimension().identifier().toString()
+            nativeLevelTracker?.chunkUnloaded(dimension, chunk.pos.x, chunk.pos.z)
+            chunkGenerations.remove(Triple(dimension, chunk.pos.x, chunk.pos.z))
+        }
+
+        fun submitChunkSummary(
+            level: ClientLevel,
+            chunk: LevelChunk,
+            publish: (List<NativeChunkColumnSummary>) -> Unit,
+            onFailure: (Throwable) -> Unit,
+        ): WorkloadExecutionQueue.Submission {
+            check(Thread.currentThread() === ownerThread) {
+                "client chunk workloads must be submitted on the client owner thread"
+            }
+            if (nativeCompute == null || nativeLevelTracker == null) {
+                return WorkloadExecutionQueue.Submission.CLOSED
+            }
+            if (Minecraft.getInstance().level !== level ||
+                level.dimension().identifier().toString() != nativeDimensionId
+            ) return WorkloadExecutionQueue.Submission.INVALID
+
+            val dimension = level.dimension().identifier().toString()
+            val worldId = nativeLevelTracker.activeWorldId()
+                ?: return WorkloadExecutionQueue.Submission.CLOSED
+            val chunkX = chunk.pos.x
+            val chunkZ = chunk.pos.z
+            val snapshotMinY = level.minY
+            val snapshotHeight = level.height
+            val key = Triple(dimension, chunkX, chunkZ)
+            val definition = WorkloadDefinition(
+                descriptor = chunkSummaryDescriptor,
+                snapshotProvider = WorkloadSnapshotProvider<Unit, IntArray> {
+                    val generation = chunkGenerations[key]
+                        ?: error("client chunk is no longer registered with Topology")
+                    val snapshot = FabricClientChunkSnapshotAdapter.capture(level, chunk, ownerThread)
+                    WorkloadCapture(
+                        snapshot,
+                        CompositeChunkRevision.of(ChunkSnapshotRevision(generation, snapshot)),
+                    )
+                },
+                computer = WorkloadComputer { snapshot ->
+                    check(!closed.get()) { "Topology client runtime is closing" }
+                    nativeCompute.summarizeChunkScheduled(
+                        worldId,
+                        dimension,
+                        chunkX,
+                        chunkZ,
+                        snapshot,
+                        16,
+                        16,
+                        snapshotHeight,
+                        snapshotMinY,
+                    )
+                },
+            )
+            val binding = WorkloadExecutionBinding.create(
+                definition = definition,
+                context = Unit,
+                isCurrent = { capture ->
+                    val result = commitProtocol.commitIfCurrent(
+                        revision = capture.revision,
+                        currentGeneration = { chunkGenerations[key] },
+                        currentBlockStateIds = {
+                            FabricClientChunkSnapshotAdapter.capture(level, chunk, ownerThread)
+                        },
+                    ) { Unit }
+                    result == OwnerThreadCommitResult.COMMITTED
+                },
+                publish = publish,
+                onFailure = onFailure,
+            )
+            return runtime.submit(listOf(binding))
         }
 
         private fun activeDimensionId(): String? = nativeDimensionId
@@ -233,6 +346,7 @@ public class TopologyClientEntrypoint : ClientModInitializer {
             runCatching { nativeLease?.close() }.onFailure {
                 if (failure == null) failure = it else failure.addSuppressed(it)
             }
+            chunkGenerations.clear()
             runCatching { registry.close() }.onFailure {
                 if (failure == null) failure = it else failure.addSuppressed(it)
             }
@@ -251,6 +365,17 @@ public class TopologyClientEntrypoint : ClientModInitializer {
         private var state: ClientState? = null
 
         @JvmStatic
+        internal fun submitChunkSummary(
+            level: ClientLevel,
+            chunk: LevelChunk,
+            publish: (List<NativeChunkColumnSummary>) -> Unit,
+            onFailure: (Throwable) -> Unit,
+        ): WorkloadExecutionQueue.Submission {
+            val current = synchronized(lock) { state }
+                ?: return WorkloadExecutionQueue.Submission.CLOSED
+            return current.submitChunkSummary(level, chunk, publish, onFailure)
+        }
+
         internal fun submitWorkloadBatch(
             bindings: Collection<WorkloadExecutionBinding>,
         ): WorkloadExecutionQueue.Submission {
