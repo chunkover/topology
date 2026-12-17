@@ -340,19 +340,29 @@ public class TopologyClientEntrypoint : ClientModInitializer {
             }
             if (!closed.compareAndSet(false, true)) return
             var failure: Throwable? = null
-            runCatching { runtime.close() }.onFailure { failure = it }
-            runCatching { nativeLevelTracker?.close() }.onFailure {
-                if (failure == null) failure = it else failure.addSuppressed(it)
-            }
-            runCatching { nativeLifecycle?.close() }.onFailure {
-                if (failure == null) failure = it else failure.addSuppressed(it)
-            }
-            runCatching { nativeLease?.close() }.onFailure {
-                if (failure == null) failure = it else failure.addSuppressed(it)
-            }
-            chunkGenerations.clear()
-            runCatching { registry.close() }.onFailure {
-                if (failure == null) failure = it else failure.addSuppressed(it)
+            val workersDrained = runCatching { runtime.close() }
+                .onFailure { failure = it }
+                .isSuccess
+            if (workersDrained) {
+                runCatching { nativeLevelTracker?.close() }.onFailure {
+                    if (failure == null) failure = it else failure.addSuppressed(it)
+                }
+                runCatching { nativeLifecycle?.close() }.onFailure {
+                    if (failure == null) failure = it else failure.addSuppressed(it)
+                }
+                runCatching { nativeLease?.close() }.onFailure {
+                    if (failure == null) failure = it else failure.addSuppressed(it)
+                }
+                chunkGenerations.clear()
+                runCatching { registry.close() }.onFailure {
+                    if (failure == null) failure = it else failure.addSuppressed(it)
+                }
+            } else {
+                LOGGER.log(
+                    Level.SEVERE,
+                    "Client workers did not drain; retaining native lifecycle and library lease to prevent use-after-close",
+                    failure,
+                )
             }
             failure?.let { throw IllegalStateException("failed to close Topology client state", it) }
         }
