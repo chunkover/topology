@@ -238,7 +238,13 @@ Minecraft's tick behavior is observable. Parallel execution must preserve requir
 
 ## Client scheduling
 
-Client work has frame deadlines and responsiveness constraints. The scheduler must distinguish frame-critical tasks from background preparation and must never let background saturation starve input, rendering submission, or networking.
+The Fabric client adapter now owns a separate `ClientWorkloadRuntime`, registry, bounded queue, and native runtime handle. It pumps accepted work from `ClientTickEvents.END_CLIENT_TICK`; client-local declarations are filtered by `WorkloadExecutionDomain.CLIENT_LOCAL`, and server-authoritative definitions are rejected by the client registry. In integrated single-player, the logical client and logical server still use separate runtime handles and lifecycle namespaces even though they share one process-scoped FFM library binding.
+
+MODs can register client-local definitions with `TopologyClientWorkloadEvents.register(callback)` and submit explicit finite batches through `TopologyClientWorkloadExecutionEvents.submit(bindings)`. Submission is client-owner-thread-only and uses the same bounded capture/compute/revalidate/publish contract as the server side. Registration alone does not execute a workload.
+
+The first built-in client workload is opt-in chunk-column analysis through `TopologyClientChunkWorkloads.summarizeChunk(level, chunk, publish, onFailure)`. It captures block-state IDs on the client owner thread, submits the detached primitive snapshot to ABI v5's native scheduler-backed chunk kernel from the workload worker, and performs exact block-state recapture plus load-generation validation on the client owner thread before publication. Chunk load/unload and world/dimension transitions are mirrored into the client native lifecycle, so native cancellation and epoch checks reject stale work. Only block-state identity is covered; this API does not validate block entities, entities, lighting, biomes, or other client data and must not be used as proof that those domains are unchanged. Native initialization failure leaves the generic JVM client executor available for other safe MOD workloads, but the built-in native chunk-summary API returns `CLOSED` when no native client runtime is available.
+
+This is an explicit read-only integration seam, not automatic client gameplay acceleration. No vanilla client rendering, input, networking, or tick callbacks are automatically parallelized. Client work has frame deadlines and responsiveness constraints; MODs must submit only detached, bounded work and must avoid saturating background admission in ways that delay input, rendering submission, or networking.
 
 ## Resource management
 
