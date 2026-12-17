@@ -7,6 +7,7 @@ import dev.chunkover.topology.loader.WorkloadExecutionDomain
 import dev.chunkover.topology.loader.WorkloadRegistry
 import dev.chunkover.topology.loader.WorkloadSubmission
 import dev.chunkover.topology.loader.WorkloadValidationResult
+import org.bukkit.Chunk
 import org.bukkit.World
 import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.scheduler.BukkitTask
@@ -28,6 +29,7 @@ public class TopologyPaperWorkloads internal constructor(
     plugin: JavaPlugin,
     nativeRuntime: dev.chunkover.topology.loader.NativeFfmRuntimeControl,
     workerCount: Int,
+    private val worldLifecycle: PaperWorldLifecycleAdapter,
     queueCapacity: Int = 64,
     private val maximumCompletionsPerTick: Int = 16,
     private val completionBudgetNanos: Long = 1_000_000L,
@@ -100,6 +102,32 @@ public class TopologyPaperWorkloads internal constructor(
         checkOwnerThread()
         checkOpen()
         return world.uid.toString()
+    }
+
+    /**
+     * Captures block-Material IDs for a loaded chunk on the server thread.
+     * The returned snapshot contains no Bukkit references and can be passed
+     * to a detached workload computer.
+     */
+    public fun captureChunkSnapshot(world: World, chunk: Chunk): PaperChunkSnapshot {
+        checkOwnerThread()
+        checkOpen()
+        val generation = checkNotNull(worldLifecycle.chunkGeneration(world, chunk.x, chunk.z)) {
+            "chunk is not tracked as loaded by Topology"
+        }
+        return PaperChunkSnapshotAdapter.capture(world, chunk, generation, ownerThread)
+    }
+
+    /** Re-captures and exactly compares block-Material IDs and the load generation. */
+    public fun isChunkSnapshotCurrent(
+        world: World,
+        chunk: Chunk,
+        snapshot: PaperChunkSnapshot,
+    ): Boolean {
+        checkOwnerThread()
+        checkOpen()
+        val generation = worldLifecycle.chunkGeneration(world, chunk.x, chunk.z)
+        return PaperChunkSnapshotAdapter.matches(world, chunk, snapshot, generation, ownerThread)
     }
 
     /** Drains a bounded number of completions on the Paper server thread. */
