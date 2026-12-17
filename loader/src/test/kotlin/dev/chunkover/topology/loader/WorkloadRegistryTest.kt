@@ -32,9 +32,25 @@ class WorkloadRegistryTest {
 
     @Test
     fun separatesClientLocalAndServerAuthoritativeWorkloadDiscovery() {
+        fun definition(id: String, domain: WorkloadExecutionDomain) = WorkloadDefinition(
+            descriptor = WorkloadDescriptor(
+                id = id,
+                requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
+                determinism = WorkloadDeterminism.BITWISE,
+                executionDomain = domain,
+            ),
+            snapshotProvider = WorkloadSnapshotProvider<Unit, String> {
+                WorkloadCapture(
+                    "detached-$id",
+                    CompositeChunkRevision.of(ChunkSnapshotRevision(1, intArrayOf(0))),
+                )
+            },
+            computer = WorkloadComputer<String, String> { it },
+        )
+
         val registry = WorkloadRegistry()
-        val client = descriptor(id = "example.client-hud").copyForDomain(WorkloadExecutionDomain.CLIENT_LOCAL)
-        val server = descriptor(id = "example.world-index")
+        val client = definition("example.client-hud", WorkloadExecutionDomain.CLIENT_LOCAL)
+        val server = definition("example.world-index", WorkloadExecutionDomain.SERVER_AUTHORITATIVE)
 
         registry.register(client).use {
             registry.register(server).use {
@@ -58,19 +74,6 @@ class WorkloadRegistryTest {
         }
         registry.close()
     }
-
-    private fun WorkloadDescriptor.copyForDomain(domain: WorkloadExecutionDomain) = WorkloadDescriptor(
-        id = id,
-        requiredRevisionComponents = requiredRevisionComponents,
-        determinism = determinism,
-        executionMode = executionMode,
-        dependencies = dependencies,
-        priority = priority,
-        estimatedComputeCostNanos = estimatedComputeCostNanos,
-        estimatedMemoryBytes = estimatedMemoryBytes,
-        estimatedOwnerThreadCostNanos = estimatedOwnerThreadCostNanos,
-        executionDomain = domain,
-    )
 
     @Test
     fun registersTypedDefinitionWithoutExecutingItsCallbacks() {
