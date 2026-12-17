@@ -1,8 +1,14 @@
 # Implementation status
 
-Updated: 2026-12-16
+Updated: 2026-12-17
 
 ## Repository state
+
+## Native distribution
+
+The platform-neutral Fabric mod JAR and the Maven native-artifact publication path are now validated in CI. The native archive task renames each platform library to the exact entry name expected by the runtime resolver. The Linux publication integration test builds a classifier-specific Maven artifact, publishes a raw SHA-256 sidecar into a temporary local Maven repository, verifies the digest against the artifact bytes, and checks the embedded native entry. The same CI job confirms that the distributable Fabric JAR contains the expected mixin resources but no platform-specific native binary. CI run [49998075522](https://github.com/chunkover/topology/actions/runs/49998075522) passed Rust, native ABI/Linux integration, and Kotlin/Gradle/FFM jobs; it also uploaded the platform-neutral mod JAR as a workflow artifact.
+
+This validates packaging and the local Maven publication path only. No public Maven repository is configured, no native-v0.1.0 release has been published, and automatic end-user native resolution will not work from the default Maven Central URL until the matching classifier artifacts and SHA-256 sidecars are actually published. The repository override remains available for a configured Maven-compatible repository.
 
 The latest runtime increment connects chunk lifecycle events to a bounded automatic read-only workload: loaded chunks are queued for native column-summary computation, observed block-state mutations invalidate cached summaries and enqueue refreshes (off-thread notifications are coalesced through a separate 256-key mailbox drained at up to 64 keys per tick), and unload/dimension teardown removes stale entries. Admission is bounded to 256 queued chunk keys, one automatic admission attempt per server tick, and a 512-entry LRU cache. Each result still requires owner-thread generation and exact block-state snapshot validation before publication; native workers receive only detached primitive arrays. `/topology status` reports queue and cache sizes. This is the first automatically scheduled built-in workload, but it is a derived-data/cache capability—not parallelization of vanilla entity, block, fluid, or world-tick logic and not evidence of global Minecraft acceleration. The per-server MOD workload batch queue and `TopologyWorkloadExecutionEvents.submit(server, bindings)` remain available for explicit event-driven integrations.
 
