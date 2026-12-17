@@ -1,13 +1,13 @@
 # ADR-0009 — Client, server, and plugin deployment model
 
-- **Status:** Accepted; initial Fabric client/server lifecycle and shared native-binding lease implementation is in progress and not yet live-launch validated.
+- **Status:** Accepted; Fabric client/server lifecycle and the first Paper 26.4 plugin adapter are implemented at source level. CI compilation and live-launch validation are tracked separately.
 - **Date:** 2026-12-17
 
 ## Context
 
 Topology must be useful when installed on a client without a Topology server installation, on a dedicated server without a Topology client installation, and when both ends have Topology. The same project should also support the Minecraft mod ecosystem and the server-plugin ecosystem without pretending their lifecycle and compatibility APIs are interchangeable.
 
-The current implementation is a Fabric-first, server-side prototype. Its entrypoint registers server lifecycle hooks; the current workloads are read-only server chunk/region summaries. The Fabric metadata's `environment: "*"` only allows the mod to load in either environment. It does not prove that client-only execution is implemented.
+The implementation is Fabric-first, with a separate Paper adapter now being introduced. The existing workloads are read-only chunk/region summaries; neither adapter should claim broad vanilla simulation acceleration.
 
 ## Decision
 
@@ -32,8 +32,8 @@ These are product requirements, not current support claims. Each mode must have 
 
 ### Mod and plugin adapters
 
-- **Fabric Mod:** first supported mod adapter; it must eventually implement client and server lifecycle separately.
-- **Paper Plugin:** a separate server adapter with its own plugin lifecycle and supported Paper/Minecraft matrix. It must reuse the platform-neutral workload/runtime contracts rather than depend on Fabric classes.
+- **Fabric Mod:** client and server lifecycle adapters are separate and use the platform-neutral loader contracts.
+- **Paper Plugin:** a dedicated `:paper` module uses Paper's plugin lifecycle and world/chunk events. It must not load Fabric classes.
 - **Other mod loaders:** future adapters (for example, NeoForge) are separate compatibility projects, not implicit support.
 - A Fabric client plus Paper server is a valid future mixed deployment. The client adapter and Paper plugin must not both claim authority over the same server workload.
 
@@ -41,15 +41,21 @@ A common artifact or adapter is not assumed where the host ecosystems have diffe
 
 ### Current implementation boundary
 
-The existing `WorkloadDescriptor` records a logical execution domain, defaulting to `SERVER_AUTHORITATIVE` for backward compatibility. `WorkloadRegistry.snapshot(domain)` and `definitionsSnapshot(domain)` provide side-scoped discovery. The Fabric client adapter now has its own bounded JVM workload runtime, callback registration API, client-tick pump, and owner-thread publication path for explicitly submitted MOD workloads. The Fabric client and server each acquire an independent native runtime handle through a process-scoped `SharedNativeRuntimePool`; the shared FFM library binding remains loaded until the final side lease is released. Registries, runtime handles, world IDs, workload queues, owner-thread gates, and authority remain separate. This currently shares the native library binding lifetime, not a single Rayon scheduler or workload session. The client runtime does not yet route its workloads through native scheduling or provide built-in vanilla client workloads. Live client-only, dedicated-server, and integrated-singleplayer launch validation remains outstanding. There is no Paper adapter, remote protocol, or end-to-end mixed client/server support.
+The shared `:loader` module contains platform-neutral workload contracts, native FFM bindings, lifecycle coordination, and owner-thread execution primitives. Fabric client and server use independent native runtime handles through a process-scoped `SharedNativeRuntimePool`; their registries, world IDs, queues, owner-thread gates, and authority remain separate. This shares the native library binding lifetime, not a single Rayon scheduler or workload session.
+
+The Fabric client has a bounded JVM workload runtime and an opt-in built-in native chunk-column summary path. That summary captures detached block-state IDs, executes through the native scheduler, validates the captured state again, and publishes on the client owner thread. It does not parallelize rendering, input, networking, or arbitrary vanilla client ticks.
+
+The initial Paper adapter registers a Paper plugin entrypoint, tracks already-loaded and subsequent worlds/chunks, and maps their lifecycle into the shared native ABI. It currently requires an explicitly configured native library path through `-Dtopology.native.library` or `plugins/Topology/config.yml`. The Fabric release-manifest downloader is not yet shared with Paper, so the Paper adapter is a development integration, not an end-user-ready distribution. Paper's declared compile target is 26.4; the exact supported Paper build range and live launch matrix remain to be validated.
+
+No remote protocol or end-to-end mixed client/server support exists. Live client-only, dedicated Fabric server, integrated-singleplayer, and Paper launch validation remain outstanding. Current chunk summaries are diagnostic/derived-data workloads, not evidence of broad gameplay acceleration.
 
 ## Consequences
 
 - New workload APIs must declare their logical owner instead of inferring it from the physical process.
 - Client-only and server-only support can be developed and tested independently.
-- The Fabric server prototype remains honest about its current scope.
-- Paper support requires a dedicated module and integration tests; a Fabric entrypoint cannot serve as a Paper plugin.
-- Modrinth environment metadata must describe verified behavior, not merely the fact that the JAR can be loaded by Fabric in either environment.
+- Fabric and Paper adapters remain separate and must not introduce host API dependencies into `:loader`.
+- Paper packaging must bundle the platform-neutral loader classes and Kotlin runtime while keeping Paper API as a provided dependency.
+- Native distribution must use verified artifacts and integrity checks; a runtime must not infer CDN URLs or query Modrinth APIs.
 
 ## Acceptance criteria before advertising support
 
@@ -57,7 +63,7 @@ The existing `WorkloadDescriptor` records a logical execution domain, defaulting
 - Dedicated Fabric server starts and runs a server-authoritative workload without client classes or a client installation.
 - Integrated single-player starts both logical domains without duplicate native initialization, cross-domain registry leakage, or premature shutdown.
 - Fabric client + dedicated Fabric server installation demonstrates independent execution and server authority.
-- Paper server plugin starts and shuts down cleanly on its declared Paper matrix, without loading Fabric classes.
+- Paper plugin starts and shuts down cleanly on its declared Paper matrix, without loading Fabric classes and without requiring users to install Cargo.
+- Paper native artifact resolution is manifest-pinned and checksum-verified.
 - Mixed Fabric client + Paper server is tested if advertised.
 - Unsupported or unsafe workloads fail closed and retain their original game-thread behavior.
-
