@@ -29,3 +29,19 @@ tasks.jar {
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(25)
 }
+
+
+// Keep Paper's primary plugin archive platform-neutral while embedding the
+// same verified release manifest consumed by the Fabric adapter.
+val topologyNativeManifestFile = providers.gradleProperty("topologyNativeManifestFile")
+tasks.processResources {
+    topologyNativeManifestFile.orNull?.let { manifestPath ->
+        val manifest = file(manifestPath)
+        if (!manifest.isFile) {
+            throw GradleException("Native runtime manifest does not exist: $manifestPath")
+        }
+        from(manifest) {
+            rename { "topology-native-manifest.properties" }
+        }
+    }
+}
