@@ -27,6 +27,7 @@ public class TopologyPaperPlugin : JavaPlugin(), Listener {
                 cacheRoot = dataFolder.toPath().resolve("native"),
                 expectedAbiVersion = EXPECTED_ABI_VERSION,
                 overrideProperty = NATIVE_LIBRARY_PROPERTY,
+                overridePath = config.getString("native-library"),
             )
             val api = NativeFfmRuntimeControl(libraryPath)
             val maximumWorkers = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
