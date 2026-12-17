@@ -1,5 +1,6 @@
 package dev.chunkover.topology.fabric
 
+import dev.chunkover.topology.loader.ClientRuntimeLevelTracker
 import dev.chunkover.topology.loader.ClientWorkloadRuntime
 import dev.chunkover.topology.loader.NativeRuntimeBridge
 import dev.chunkover.topology.loader.RuntimeLifecycle
@@ -13,9 +14,13 @@ import dev.chunkover.topology.loader.WorkloadRegistration
 import dev.chunkover.topology.loader.WorkloadRegistry
 import dev.chunkover.topology.loader.WorkloadTickBudget
 import net.fabricmc.api.ClientModInitializer
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.world.level.chunk.LevelChunk
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
@@ -87,6 +92,9 @@ public class TopologyClientEntrypoint : ClientModInitializer {
     override fun onInitializeClient() {
         ClientLifecycleEvents.CLIENT_STARTED.register(::onClientStarted)
         ClientLifecycleEvents.CLIENT_STOPPING.register(::onClientStopping)
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register(::onClientLevelChanged)
+        ClientChunkEvents.CHUNK_LOAD.register(::onClientChunkLoaded)
+        ClientChunkEvents.CHUNK_UNLOAD.register(::onClientChunkUnloaded)
         ClientTickEvents.END_CLIENT_TICK.register(::onClientTick)
         LOGGER.info("Topology Fabric client lifecycle adapter initialized")
     }
@@ -102,6 +110,7 @@ public class TopologyClientEntrypoint : ClientModInitializer {
             val workerCount = configuredWorkerCount()
             var nativeLease: SharedNativeRuntimePool.Lease? = null
             var nativeLifecycle: RuntimeLifecycle? = null
+            var nativeLevelTracker: ClientRuntimeLevelTracker? = null
             try {
                 val lease = TopologyNativeRuntimePool.acquire()
                 nativeLease = lease
@@ -113,8 +122,13 @@ public class TopologyClientEntrypoint : ClientModInitializer {
                 )
                 val lifecycle = RuntimeLifecycle(bridge)
                 nativeLifecycle = lifecycle
-                lifecycle.worldLoaded(CLIENT_WORLD_ID)
+                nativeLevelTracker = ClientRuntimeLevelTracker(
+                    lifecycle = lifecycle,
+                    ownerThread = Thread.currentThread(),
+                    worldIdPrefix = CLIENT_WORLD_ID,
+                )
             } catch (failure: Throwable) {
+                runCatching { nativeLevelTracker?.close() }.onFailure(failure::addSuppressed)
                 runCatching { nativeLifecycle?.close() }.onFailure(failure::addSuppressed)
                 runCatching { nativeLease?.close() }.onFailure(failure::addSuppressed)
                 nativeLease = null
@@ -127,12 +141,38 @@ public class TopologyClientEntrypoint : ClientModInitializer {
                 queueCapacity = 16,
                 maximumPendingBatches = 16,
             )
-            state = ClientState(Thread.currentThread(), registry, runtime, nativeLifecycle, nativeLease)
+            val current = ClientState(
+                Thread.currentThread(), registry, runtime, nativeLifecycle, nativeLevelTracker, nativeLease,
+            )
+            state = current
+            current.levelChanged(client.level)
             LOGGER.info(
                 "Topology client workload runtime initialized with " +
                     "${clientRegistry.snapshot().size} client-local declarations",
             )
         }
+    }
+
+    private fun onClientLevelChanged(client: Minecraft, level: ClientLevel?) {
+        val current = synchronized(lock) { state } ?: return
+        runCatching { current.levelChanged(level) }
+            .onFailure { LOGGER.log(Level.WARNING, "Failed to synchronize Topology client level lifecycle", it) }
+    }
+
+    private fun onClientChunkLoaded(level: ClientLevel, chunk: LevelChunk) {
+        val client = Minecraft.getInstance()
+        if (client.level !== level) return
+        val current = synchronized(lock) { state } ?: return
+        runCatching { current.chunkLoaded(level, chunk) }
+            .onFailure { LOGGER.log(Level.WARNING, "Failed to register Topology client chunk load", it) }
+    }
+
+    private fun onClientChunkUnloaded(level: ClientLevel, chunk: LevelChunk) {
+        val client = Minecraft.getInstance()
+        if (client.level !== level) return
+        val current = synchronized(lock) { state } ?: return
+        runCatching { current.chunkUnloaded(level, chunk) }
+            .onFailure { LOGGER.log(Level.WARNING, "Failed to register Topology client chunk unload", it) }
     }
 
     private fun onClientTick(client: Minecraft) {
@@ -156,14 +196,37 @@ public class TopologyClientEntrypoint : ClientModInitializer {
         private val registry: WorkloadRegistry,
         val runtime: ClientWorkloadRuntime,
         private val nativeLifecycle: RuntimeLifecycle?,
+        private val nativeLevelTracker: ClientRuntimeLevelTracker?,
         private val nativeLease: SharedNativeRuntimePool.Lease?,
     ) : AutoCloseable {
+        fun levelChanged(level: ClientLevel?) {
+            check(Thread.currentThread() === ownerThread)
+            nativeDimensionId = level?.dimension()?.identifier()?.toString()
+            nativeLevelTracker?.levelChanged(nativeDimensionId)
+        }
+
+        fun chunkLoaded(level: ClientLevel, chunk: LevelChunk) {
+            check(Thread.currentThread() === ownerThread)
+            if (level.dimension().identifier().toString() != activeDimensionId()) return
+            nativeLevelTracker?.chunkLoaded(level.dimension().identifier().toString(), chunk.pos.x, chunk.pos.z)
+        }
+
+        fun chunkUnloaded(level: ClientLevel, chunk: LevelChunk) {
+            check(Thread.currentThread() === ownerThread)
+            nativeLevelTracker?.chunkUnloaded(level.dimension().identifier().toString(), chunk.pos.x, chunk.pos.z)
+        }
+
+        private fun activeDimensionId(): String? = nativeDimensionId
+
+        private var nativeDimensionId: String? = null
+
         override fun close() {
             check(Thread.currentThread() === ownerThread) {
                 "Topology client runtime must be closed on its owner thread"
             }
             var failure: Throwable? = null
             runCatching { runtime.close() }.onFailure { failure = it }
+            runCatching { nativeLevelTracker?.close() }.onFailure { failure = accumulate(failure, it) }
             runCatching { nativeLifecycle?.close() }.onFailure {
                 if (failure == null) failure = it else failure.addSuppressed(it)
             }
