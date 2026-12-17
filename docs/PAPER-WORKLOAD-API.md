@@ -31,6 +31,12 @@ source state. Return `DEFERRED` to spread expensive validation across ticks;
 return `STALE` whenever the source changed, disappeared, or cannot be proven
 current.
 
+## Built-in chunk snapshot helper
+
+`TopologyPaperWorkloads.captureChunkSnapshot(world, chunk)` captures a loaded chunk's block `Material` identities on the Paper server thread. The snapshot contains only primitive IDs, chunk coordinates, world bounds, and a load-generation token; `copyMaterialIds()` returns an owned copy for detached computation. The corresponding `isChunkSnapshotCurrent(world, chunk, snapshot)` rechecks that the same chunk generation is loaded and compares a fresh full-height Material-ID snapshot.
+
+The IDs are Topology-local and deterministic by Material name for the running Paper API version. They are not Minecraft's internal BlockState IDs. This helper represents only block Material identity: it cannot distinguish properties such as facing, waterlogging, or age, and it does not cover block entities, entities, biomes, lighting, scheduled ticks, or plugin-owned state. Do not declare a workload eligible for any of those domains based on this helper.
+
 ## Native kernels
 
 The API exposes a restricted `nativeKernels` facade. It deliberately does
