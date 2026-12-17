@@ -58,8 +58,8 @@ internal object NativeLibraryLocator {
             "Topology native ABI mismatch: mod expects ${TopologyFabricEntrypoint.EXPECTED_ABI_VERSION}, " +
                 "manifest provides ${artifact.abiVersion}"
         }
-        check(artifact.libraryEntry == libraryName) {
-            "Topology native manifest entry does not match the current platform"
+        check(artifact.libraryEntry.substringAfterLast('/') == libraryName) {
+            "Topology native manifest entry does not match the current platform library"
         }
 
         val cacheDirectory = FabricLoader.getInstance().gameDir
