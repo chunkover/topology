@@ -44,7 +44,7 @@ public class TopologyPaperPlugin : JavaPlugin(), Listener {
             val lifecycle = RuntimeLifecycle(bridge)
             val adapter = PaperWorldLifecycleAdapter(lifecycle)
             worldLifecycle = adapter
-            workloads = TopologyPaperWorkloads(this, api, workerCount)
+            workloads = TopologyPaperWorkloads(this, api, workerCount, adapter)
 
             server.pluginManager.registerEvents(this, this)
             server.worlds.forEach(adapter::worldLoaded)
