@@ -16,7 +16,7 @@ class ClientWorkloadRuntimeTest {
         val definition = WorkloadDefinition(
             descriptor = WorkloadDescriptor(
                 id = "test.client.detached",
-                requiredRevisionComponents = emptySet(),
+                requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
                 determinism = WorkloadDeterminism.BITWISE,
                 executionDomain = WorkloadExecutionDomain.CLIENT_LOCAL,
             ),
@@ -64,7 +64,7 @@ class ClientWorkloadRuntimeTest {
         val serverDefinition = WorkloadDefinition(
             descriptor = WorkloadDescriptor(
                 id = "test.server.only",
-                requiredRevisionComponents = emptySet(),
+                requiredRevisionComponents = setOf(ChunkRevisionComponent.BLOCK_STATES),
                 determinism = WorkloadDeterminism.BITWISE,
             ),
             snapshotProvider = WorkloadSnapshotProvider<Unit, String> {
