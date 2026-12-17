@@ -59,6 +59,14 @@ The release workflow currently builds and packages the five native JARs and emit
 - Complete failure-path validation, documented supported fault boundaries, and cross-platform JVM FFM runtime validation.
 - Client hooks, general mod compatibility, ASM transformation, and metadata/dependency lifecycle.
 
+## Client, server, and plugin deployment direction
+
+ADR-0009 defines three required installation modes: client-only, server-only, and client+server. It also establishes separate Fabric Mod and Paper Plugin adapters over the platform-neutral loader/runtime contracts. These are accepted product requirements, not completed support claims.
+
+The workload contract now includes an explicit `WorkloadExecutionDomain` (`CLIENT_LOCAL` or `SERVER_AUTHORITATIVE`). The default remains server-authoritative to preserve existing workload behavior. Registry discovery can be filtered by logical side. This prevents the API from relying on the physical process as a proxy for authority, but it does not yet execute client workloads or implement Paper integration.
+
+**Current support truth:** the concrete adapter remains Fabric 26.4 server-side. Client-only startup/workloads, independent integrated-client lifecycle, dedicated server isolation tests, and Paper Plugin support are not implemented or validated. Do not mark the Modrinth project as client-only/server-only compatible until the corresponding runtime paths pass launch tests.
+
 ## Accepted product direction
 
 ADR-0006 formalizes SIMD as a first-class optimization target, GPU compute as a long-term optional capability, and an explainable Adaptive Execution Planner. ADR-0007 adopts the eight product principles as design requirements. They are not implemented-feature claims. See docs/PRODUCT-PRINCIPLES.md, docs/ROADMAP.md, docs/ARCHITECTURE.md, docs/TECHNOLOGY.md, and docs/PERFORMANCE.md.
