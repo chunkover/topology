@@ -3,6 +3,7 @@ package dev.chunkover.topology.fabric
 import net.fabricmc.loader.api.FabricLoader
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.StringReader
 import java.net.HttpURLConnection
 import java.net.URI
 import java.nio.file.AtomicMoveNotSupportedException
@@ -10,24 +11,34 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.Properties
 import java.util.zip.ZipFile
 
 /**
- * Resolves a platform-specific native artifact from a Maven-compatible repository.
+ * Resolves the host native runtime from a release-generated manifest.
  *
- * The repository URL is configurable with -Dtopology.native.repository.
- * Artifacts use standard Maven coordinates and classifiers; no GitHub Release
- * API or GitHub-specific asset naming is involved in runtime resolution.
+ * The manifest contains immutable direct-download URLs and SHA-512 hashes.
+ * Runtime resolution never queries the Modrinth API. The manifest is embedded
+ * into the primary mod JAR by the release pipeline; a URL override exists for
+ * staging and local integration tests.
  */
 internal object NativeLibraryLocator {
-    private const val GROUP_PATH = "dev/chunkover/topology"
-    private const val ARTIFACT_ID = "topology-native"
-    private const val NATIVE_VERSION = "0.1.0"
-    private const val DEFAULT_REPOSITORY = "https://repo.maven.apache.org/maven2"
-    private const val REPOSITORY_PROPERTY = "topology.native.repository"
+    private const val MANIFEST_RESOURCE = "/topology-native-manifest.properties"
+    private const val MANIFEST_PROPERTY = "topology.native.manifest"
     private const val MAX_ARTIFACT_BYTES = 128L * 1024 * 1024
     private const val CONNECT_TIMEOUT_MILLIS = 10_000
     private const val READ_TIMEOUT_MILLIS = 30_000
+    private const val USER_AGENT = "Topology-Mod/0.1.0"
+
+    data class NativeArtifact(
+        val runtimeVersion: String,
+        val abiVersion: Int,
+        val platform: String,
+        val fileName: String,
+        val url: String,
+        val sha512: String,
+        val libraryEntry: String,
+    )
 
     fun resolve(overrideProperty: String): Path {
         val override = System.getProperty(overrideProperty)?.takeIf { it.isNotBlank() }
@@ -39,113 +50,132 @@ internal object NativeLibraryLocator {
             return path
         }
 
-        val (assetName, suffix) = platformLibrary()
-        val classifier = platformClassifier()
-        val repository = normalizeRepository(
-            System.getProperty(REPOSITORY_PROPERTY)?.takeIf { it.isNotBlank() } ?: DEFAULT_REPOSITORY,
-        )
-        val artifactName = "$ARTIFACT_ID-$NATIVE_VERSION-$classifier.jar"
-        val artifactUrl = "$repository/$GROUP_PATH/$ARTIFACT_ID/$NATIVE_VERSION/$artifactName"
-        val checksumUrl = "$artifactUrl.sha256"
+        val (libraryName, suffix) = platformLibrary()
+        val platform = platformKey()
+        val manifest = loadManifest()
+        val artifact = parseManifest(manifest, platform)
+        check(artifact.abiVersion == TopologyFabricEntrypoint.EXPECTED_ABI_VERSION) {
+            "Topology native ABI mismatch: mod expects ${TopologyFabricEntrypoint.EXPECTED_ABI_VERSION}, " +
+                "manifest provides ${artifact.abiVersion}"
+        }
+        check(artifact.libraryEntry == libraryName) {
+            "Topology native manifest entry does not match the current platform"
+        }
+
         val cacheDirectory = FabricLoader.getInstance().gameDir
             .resolve("topology")
             .resolve("native")
-            .resolve("$ARTIFACT_ID-$NATIVE_VERSION")
-            .resolve(classifier)
+            .resolve("abi-${artifact.abiVersion}")
+            .resolve(artifact.runtimeVersion)
+            .resolve(platform)
         Files.createDirectories(cacheDirectory)
-        val destination = cacheDirectory.resolve(assetName)
-        val cachedArtifact = cacheDirectory.resolve(artifactName)
+        val destination = cacheDirectory.resolve(libraryName)
+        val cachedArchive = cacheDirectory.resolve(artifact.fileName)
 
-        if (Files.isRegularFile(destination) && Files.isRegularFile(cachedArtifact) &&
-            sha256(cachedArtifact) == readExpectedChecksum(checksumUrl, cacheDirectory, artifactName, cachedArtifact) &&
-            sha256(destination) == sha256Entry(cachedArtifact, assetName)
+        if (Files.isRegularFile(destination) && Files.isRegularFile(cachedArchive) &&
+            sha512(cachedArchive) == artifact.sha512 &&
+            sha512Entry(cachedArchive, artifact.libraryEntry) == sha512(destination)
         ) {
             return destination
         }
 
         Files.deleteIfExists(destination)
-        val temporaryArtifact = Files.createTempFile(cacheDirectory, "topology-native-", ".jar")
+        val temporaryArchive = Files.createTempFile(cacheDirectory, "topology-native-", ".jar")
         val temporaryLibrary = Files.createTempFile(cacheDirectory, "topology-native-", suffix)
         try {
-            java.util.logging.Logger.getLogger("Topology").info(
-                "Resolving native runtime $GROUP_PATH:$ARTIFACT_ID:$NATIVE_VERSION:$classifier from $repository",
+            LOGGER.info(
+                "Resolving native runtime ${artifact.runtimeVersion} (ABI ${artifact.abiVersion}, $platform) " +
+                    "from the configured release CDN",
             )
-            download(artifactUrl, temporaryArtifact, MAX_ARTIFACT_BYTES)
-            val expectedArtifactHash = readExpectedChecksum(checksumUrl, cacheDirectory, artifactName)
-            check(sha256(temporaryArtifact) == expectedArtifactHash) {
-                "Downloaded Topology native artifact failed SHA-256 verification"
+            download(artifact.url, temporaryArchive, MAX_ARTIFACT_BYTES)
+            check(sha512(temporaryArchive) == artifact.sha512) {
+                "Downloaded Topology native artifact failed SHA-512 verification"
             }
-            extractLibrary(temporaryArtifact, assetName, temporaryLibrary)
-            Files.move(
-                temporaryArtifact,
-                cachedArtifact,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
+            extractLibrary(temporaryArchive, artifact.libraryEntry, temporaryLibrary)
+            moveIntoPlace(temporaryArchive, cachedArchive)
             moveIntoPlace(temporaryLibrary, destination)
             return destination
         } catch (failure: Throwable) {
-            Files.deleteIfExists(temporaryArtifact)
+            Files.deleteIfExists(temporaryArchive)
             Files.deleteIfExists(temporaryLibrary)
             throw IllegalStateException(
-                "Unable to obtain the Topology native ABI for ${platformKey()} from $repository. " +
-                    "Check the repository configuration or set -D$overrideProperty=<absolute library path>.",
+                "Unable to obtain the Topology native ABI for $platform. " +
+                    "Check network access or set -D$overrideProperty=<absolute library path>.",
                 failure,
             )
         }
     }
 
-    internal fun artifactPath(
-        repository: String,
-        groupPath: String,
-        artifactId: String,
-        version: String,
-        classifier: String,
-    ): String {
-        val fileName = "$artifactId-$version-$classifier.jar"
-        return "${normalizeRepository(repository)}/${groupPath.trim('/')}/$artifactId/$version/$fileName"
+    internal fun parseManifest(text: String, platform: String): NativeArtifact {
+        val properties = Properties()
+        properties.load(StringReader(text))
+        require(properties.getProperty("formatVersion") == "1") {
+            "Unsupported Topology native manifest format"
+        }
+        val runtimeVersion = properties.required("runtimeVersion")
+        require(runtimeVersion.matches(Regex("[0-9A-Za-z.+-]{1,64}"))) {
+            "Invalid native runtime version in manifest"
+        }
+        val abiVersion = properties.required("abiVersion").toIntOrNull()
+            ?: throw IllegalArgumentException("Invalid native ABI version in manifest")
+        require(abiVersion > 0) { "Native ABI version must be positive" }
+
+        val prefix = "platform.$platform."
+        val fileName = properties.required(prefix + "fileName")
+        require(fileName.matches(Regex("[A-Za-z0-9._-]{1,160}")) && fileName.endsWith(".jar")) {
+            "Invalid native archive filename in manifest"
+        }
+        val url = properties.required(prefix + "url")
+        val uri = URI(url)
+        require(uri.scheme == "https" && !uri.host.isNullOrBlank()) {
+            "Native artifact URL must use HTTPS"
+        }
+        val hash = properties.required(prefix + "sha512").lowercase()
+        require(hash.matches(Regex("[0-9a-f]{128}"))) {
+            "Invalid SHA-512 hash in native manifest"
+        }
+        val entry = properties.required(prefix + "libraryEntry")
+        require(entry.matches(Regex("[A-Za-z0-9._-]{1,160}")) &&
+            (entry.endsWith(".dll") || entry.endsWith(".so") || entry.endsWith(".dylib"))
+        ) {
+            "Invalid native library entry in manifest"
+        }
+        return NativeArtifact(runtimeVersion, abiVersion, platform, fileName, url, hash, entry)
     }
 
-    internal fun parseSha256(value: String): String {
-        val hash = value.trim().split(Regex("\\s+"), limit = 2).first().lowercase()
-        require(hash.matches(Regex("[0-9a-f]{64}"))) { "Invalid SHA-256 checksum response" }
-        return hash
-    }
-
-    private fun readExpectedChecksum(
-        url: String,
-        cacheDirectory: Path,
-        artifactName: String,
-        artifactToVerify: Path? = null,
-    ): String {
-        val cached = cacheDirectory.resolve("$artifactName.sha256")
-        if (Files.isRegularFile(cached)) {
-            try {
-                val expected = parseSha256(Files.readString(cached))
-                if (artifactToVerify == null || sha256(artifactToVerify) == expected) {
-                    return expected
-                }
-            } catch (_: IllegalArgumentException) {
-                // A malformed or stale cached sidecar must not poison future resolution.
+    private fun loadManifest(): String {
+        val override = System.getProperty(MANIFEST_PROPERTY)?.takeIf { it.isNotBlank() }
+        if (override != null) {
+            val uri = URI(override)
+            require(uri.scheme == "https" && !uri.host.isNullOrBlank()) {
+                "Topology native manifest URL must use HTTPS"
             }
-            Files.deleteIfExists(cached)
+            val temporary = Files.createTempFile("topology-native-manifest-", ".properties")
+            try {
+                download(override, temporary, 64 * 1024)
+                return Files.readString(temporary)
+            } finally {
+                Files.deleteIfExists(temporary)
+            }
         }
-        val temporary = Files.createTempFile(cacheDirectory, "topology-checksum-", ".tmp")
-        try {
-            download(url, temporary, 1024)
-            val hash = parseSha256(Files.readString(temporary))
-            Files.move(temporary, cached, StandardCopyOption.REPLACE_EXISTING)
-            return hash
-        } finally {
-            Files.deleteIfExists(temporary)
-        }
+        return NativeLibraryLocator::class.java.getResourceAsStream(MANIFEST_RESOURCE)?.use {
+            it.readBytes().toString(Charsets.UTF_8)
+        } ?: throw IllegalStateException(
+            "Topology native release manifest is not embedded in this build. " +
+                "Use a release build or set -D$MANIFEST_PROPERTY=<HTTPS manifest URL>.",
+        )
     }
 
-    private fun extractLibrary(artifact: Path, assetName: String, destination: Path) {
-        ZipFile(artifact.toFile()).use { zip ->
-            val entry = zip.getEntry(assetName)
-                ?: error("Native Maven artifact does not contain expected entry $assetName")
+    private fun Properties.required(key: String): String =
+        getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: throw IllegalArgumentException("Native manifest is missing '$key'")
+
+    private fun extractLibrary(archive: Path, entryName: String, destination: Path) {
+        ZipFile(archive.toFile()).use { zip ->
+            val entry = zip.getEntry(entryName)
+                ?: error("Native archive does not contain expected entry $entryName")
             check(!entry.isDirectory && entry.size in 1..MAX_ARTIFACT_BYTES) {
-                "Native Maven artifact contains an invalid library entry"
+                "Native archive contains an invalid library entry"
             }
             zip.getInputStream(entry).use { input ->
                 BufferedInputStream(input).use { source ->
@@ -165,33 +195,44 @@ internal object NativeLibraryLocator {
         }
     }
 
-    private fun sha256Entry(archive: Path, entryName: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
+    private fun sha512Entry(archive: Path, entryName: String): String {
+        val digest = MessageDigest.getInstance("SHA-512")
         ZipFile(archive.toFile()).use { zip ->
-            val entry = zip.getEntry(entryName) ?: error("Cached native artifact is missing $entryName")
-            zip.getInputStream(entry).use { input ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    digest.update(buffer, 0, read)
-                }
-            }
+            val entry = zip.getEntry(entryName) ?: error("Cached native archive is missing $entryName")
+            zip.getInputStream(entry).use { input -> updateDigest(digest, input) }
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return digest.hexDigest()
     }
+
+    private fun sha512(path: Path): String {
+        val digest = MessageDigest.getInstance("SHA-512")
+        Files.newInputStream(path).use { updateDigest(digest, it) }
+        return digest.hexDigest()
+    }
+
+    private fun updateDigest(digest: MessageDigest, input: java.io.InputStream) {
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+
+    private fun MessageDigest.hexDigest(): String =
+        digest().joinToString("") { "%02x".format(it) }
 
     private fun download(url: String, destination: Path, maximumBytes: Long) {
         val connection = URI(url).toURL().openConnection() as HttpURLConnection
         connection.connectTimeout = CONNECT_TIMEOUT_MILLIS
         connection.readTimeout = READ_TIMEOUT_MILLIS
         connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", "Topology-Mod/0.1.0")
-        connection.setRequestProperty("Accept", "application/octet-stream")
+        connection.setRequestProperty("User-Agent", USER_AGENT)
+        connection.setRequestProperty("Accept", "application/octet-stream, text/plain")
         try {
             connection.connect()
             check(connection.responseCode in 200..299) {
-                "Topology native repository returned HTTP ${connection.responseCode} for $url"
+                "Topology native CDN returned HTTP ${connection.responseCode}"
             }
             check(connection.url.protocol == "https") { "Topology native download left HTTPS" }
             val length = connection.contentLengthLong
@@ -222,26 +263,13 @@ internal object NativeLibraryLocator {
         }
     }
 
-    private fun normalizeRepository(repository: String): String {
-        val uri = URI(repository.trim().trimEnd('/'))
-        require(uri.scheme == "https" && !uri.host.isNullOrBlank()) {
-            "Topology native repository must be an HTTPS URL"
-        }
-        return uri.toString().trimEnd('/')
-    }
-
-    private fun platformKey(): String = platformClassifier()
-
-    private fun platformClassifier(): String {
-        val (assetName, _) = platformLibrary()
-        return when {
-            assetName.contains("windows") -> "windows-x86_64"
-            assetName.contains("linux-x86_64") -> "linux-x86_64"
-            assetName.contains("linux-aarch64") -> "linux-aarch64"
-            assetName.contains("macos-aarch64") -> "macos-aarch64"
-            assetName.contains("macos-x86_64") -> "macos-x86_64"
-            else -> error("No Maven classifier for native asset $assetName")
-        }
+    private fun platformKey(): String = when (platformLibrary().first) {
+        "topology_abi-windows-x86_64.dll" -> "windows-x86_64"
+        "libtopology_abi-linux-x86_64.so" -> "linux-x86_64"
+        "libtopology_abi-linux-aarch64.so" -> "linux-aarch64"
+        "libtopology_abi-macos-aarch64.dylib" -> "macos-aarch64"
+        "libtopology_abi-macos-x86_64.dylib" -> "macos-x86_64"
+        else -> error("Unsupported native platform")
     }
 
     private fun platformLibrary(): Pair<String, String> =
@@ -267,16 +295,5 @@ internal object NativeLibraryLocator {
         }
     }
 
-    private fun sha256(path: Path): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        Files.newInputStream(path).use { input ->
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
+    private val LOGGER = java.util.logging.Logger.getLogger("Topology")
 }
