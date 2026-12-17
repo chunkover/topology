@@ -11,6 +11,9 @@
   "entrypoints": {
     "main": [
       "dev.chunkover.topology.fabric.TopologyFabricEntrypoint"
+    ],
+    "client": [
+      "dev.chunkover.topology.fabric.TopologyClientEntrypoint"
     ]
   },
   "depends": {
