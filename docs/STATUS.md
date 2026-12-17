@@ -173,3 +173,14 @@ The bounded Fabric mutation-invalidation mailbox now reports rejected admissions
 ADR-0008 selects a platform-neutral primary Modrinth JAR with separately packaged, platform-specific native runtime files, direct Modrinth CDN downloads, and a release-generated SHA-512 manifest. The native release workflow now builds the five supported Rust targets and packages each binary into a classifier-specific JAR, then emits the manifest and uploads the release-ready files as a workflow artifact. This is packaging preparation only: the runtime resolver still uses the previous Maven implementation, and Modrinth upload/runtime resolution are not yet complete.
 
 **Publication gate:** Modrinth's current Additional Files guidance primarily identifies source JARs, Javadoc JARs, configuration templates, and associated resource files; it does not explicitly list native runtime archives. Do not publish the native JARs as supplementary files until this use is confirmed as acceptable. The ADR records this gate and the provider-independent fallback requirement. No Modrinth project/version identifiers or upload credentials are assumed to exist.
+
+### Manifest-based native resolver migration (2026-12-17)
+
+- Replaced the Maven-coordinate resolver with a release-manifest resolver. It selects the host platform, validates manifest format/version/ABI, requires HTTPS artifact URLs, verifies SHA-512, checks the exact archive entry, extracts atomically, and caches by ABI/runtime/platform.
+- Added a manifest URL override for staging and tests; the normal release path expects the final manifest to be embedded in the primary Mod JAR. Runtime resolution does not call the Modrinth API.
+- Replaced Maven resolver tests with platform, manifest parsing, invalid hash/URL, unsupported format, and missing platform tests.
+- Removed the Maven native-distribution Gradle module and its CI publication test.
+- Updated the native release workflow to build all five native targets, package platform archives, and produce a manifest template containing archive hashes and entry names. It deliberately does not invent CDN URLs.
+- Updated getting-started and Fabric integration docs.
+
+**Important release blocker:** Modrinth's current Additional Files guidance and Content Rules do not explicitly permit arbitrary native runtime archives as supplementary files. The ADR now records this restriction. No native binaries are being published as supplementary files without confirmation. The release workflow currently creates a release-candidate artifact only; the final hosting arrangement, actual direct URLs, and embedded release manifest are not yet wired. The normal mod JAR therefore is not yet a self-contained release-ready native distribution. The local native-library override remains available for development.
