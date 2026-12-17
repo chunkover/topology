@@ -1,4 +1,4 @@
-# The verified native ABI library path. Native artifact auto-resolution is not
-# available in this development adapter yet; leave blank only when using the
-# -Dtopology.native.library JVM property.
+# Optional absolute path to a pre-installed native ABI library.
+# When blank, Topology resolves the platform artifact from its embedded,
+# SHA-512-pinned release manifest. This is useful for development/offline setups.
 native-library: ""
