@@ -71,7 +71,7 @@ val nativeChecksum by tasks.registering {
         val hash = digest.digest().joinToString("") { "%02x".format(it) }
         val checksum = nativeChecksumFile.get().asFile
         checksum.parentFile.mkdirs()
-        checksum.writeText("$hash  ${archive.name}\n")
+        checksum.writeText("$hash\n")
     }
 }
 
