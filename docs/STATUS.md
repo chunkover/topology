@@ -67,6 +67,8 @@ The workload contract now includes an explicit `WorkloadExecutionDomain` (`CLIEN
 
 **Current support truth:** the concrete adapter remains Fabric 26.4 server-side. Client-only startup/workloads, independent integrated-client lifecycle, dedicated server isolation tests, and Paper Plugin support are not implemented or validated. Do not mark the Modrinth project as client-only/server-only compatible until the corresponding runtime paths pass launch tests.
 
+The Fabric client adapter is now present in `fabric.mod.json` through a dedicated `client` entrypoint. It creates and closes a client-lifetime workload registry on Fabric client lifecycle events and exposes `TopologyClientWorkloadEvents` plus a restricted `TopologyClientWorkloadRegistry` that accepts only `CLIENT_LOCAL` definitions. Client callback failures are isolated. This is a lifecycle/declaration milestone only: the client adapter does not yet load the native runtime, capture client snapshots, schedule client work, or publish computed results.
+
 ## Accepted product direction
 
 ADR-0006 formalizes SIMD as a first-class optimization target, GPU compute as a long-term optional capability, and an explainable Adaptive Execution Planner. ADR-0007 adopts the eight product principles as design requirements. They are not implemented-feature claims. See docs/PRODUCT-PRINCIPLES.md, docs/ROADMAP.md, docs/ARCHITECTURE.md, docs/TECHNOLOGY.md, and docs/PERFORMANCE.md.
