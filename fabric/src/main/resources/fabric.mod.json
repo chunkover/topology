@@ -3,7 +3,7 @@
   "id": "topology",
   "version": "${version}",
   "name": "Topology",
-  "description": "A parallel runtime foundation for Minecraft Java Edition. Resolves its platform-specific native runtime from a configurable Maven repository on first use.",
+  "description": "A parallel runtime foundation for Minecraft Java Edition. Uses a platform-specific native runtime distributed separately from the Modrinth mod JAR.",
   "environment": "*",
   "mixins": [
     "topology.mixins.json"
