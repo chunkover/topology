@@ -11,6 +11,16 @@ version = providers.gradleProperty("topologyNativeVersion").orElse("0.1.0").get(
 
 val nativeClassifier = providers.gradleProperty("nativeClassifier").orElse("local")
 val nativeLibraryFile = providers.gradleProperty("nativeLibraryFile")
+val nativeEntryName = nativeClassifier.map { classifier ->
+    when (classifier) {
+        "windows-x86_64" -> "topology_abi-windows-x86_64.dll"
+        "linux-x86_64" -> "libtopology_abi-linux-x86_64.so"
+        "linux-aarch64" -> "libtopology_abi-linux-aarch64.so"
+        "macos-aarch64" -> "libtopology_abi-macos-aarch64.dylib"
+        "macos-x86_64" -> "libtopology_abi-macos-x86_64.dylib"
+        else -> throw GradleException("Unsupported Topology native classifier: $classifier")
+    }
+}
 
 val nativeJar by tasks.registering(Jar::class) {
     archiveBaseName.set("topology-native")
@@ -20,7 +30,9 @@ val nativeJar by tasks.registering(Jar::class) {
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
 
-    from(nativeLibraryFile.map { file(it) })
+    from(nativeLibraryFile.map { file(it) }) {
+        rename { nativeEntryName.get() }
+    }
 
     doFirst {
         val input = nativeLibraryFile.orNull
@@ -31,6 +43,7 @@ val nativeJar by tasks.registering(Jar::class) {
         if (nativeClassifier.get() == "local") {
             throw GradleException("Pass -PnativeClassifier=<os-cpu classifier>")
         }
+        nativeEntryName.get()
     }
 }
 
