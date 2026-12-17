@@ -29,9 +29,9 @@ dependencies {
     include(implementation(project(":loader"))!!)
 }
 
-// Native code is distributed as platform-specific Modrinth supplementary files.
-// The primary Modrinth JAR stays platform-neutral; runtime resolution is being
-// migrated from the previous Maven implementation.
+// The primary Fabric mod JAR stays platform-neutral. Each Rust cdylib is
+// distributed in a separate platform-classifier native JAR and extracted
+// before System.load; artifact hosting is intentionally provider-neutral.
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(25)
 }
