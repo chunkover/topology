@@ -1,5 +1,6 @@
 package dev.chunkover.topology.paper
 
+import dev.chunkover.topology.loader.NativeArtifactResolver
 import dev.chunkover.topology.loader.NativeFfmRuntimeControl
 import dev.chunkover.topology.loader.NativeRuntimeBridge
 import dev.chunkover.topology.loader.RuntimeLifecycle
@@ -10,18 +11,11 @@ import org.bukkit.event.world.ChunkUnloadEvent
 import org.bukkit.event.world.WorldLoadEvent
 import org.bukkit.event.world.WorldUnloadEvent
 import org.bukkit.plugin.java.JavaPlugin
-import java.nio.file.Files
-import java.nio.file.Path
 import java.util.logging.Level
 
 /**
- * Paper-specific server adapter.
- *
- * Native artifact resolution is intentionally explicit for this first
- * integration milestone: configure -Dtopology.native.library=<absolute path>.
- * This avoids downloading an unverified artifact or querying a distribution
- * API at runtime. The release-manifest resolver will be shared with Fabric
- * before end-user Paper distribution is advertised.
+ * Paper-specific server adapter using the shared, SHA-512-verified native
+ * artifact resolver. It never queries Modrinth's API at runtime.
  */
 public class TopologyPaperPlugin : JavaPlugin(), Listener {
     private var worldLifecycle: PaperWorldLifecycleAdapter? = null
@@ -29,10 +23,11 @@ public class TopologyPaperPlugin : JavaPlugin(), Listener {
     override fun onEnable() {
         try {
             saveDefaultConfig()
-            val libraryPath = nativeLibraryPath()
-            check(Files.isRegularFile(libraryPath)) {
-                "Topology native library does not exist or is not a file: $libraryPath"
-            }
+            val libraryPath = NativeArtifactResolver.resolve(
+                cacheRoot = dataFolder.toPath().resolve("native"),
+                expectedAbiVersion = EXPECTED_ABI_VERSION,
+                overrideProperty = NATIVE_LIBRARY_PROPERTY,
+            )
             val api = NativeFfmRuntimeControl(libraryPath)
             val maximumWorkers = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
             val workerCount = System.getProperty("topology.worker-count")
@@ -88,16 +83,6 @@ public class TopologyPaperPlugin : JavaPlugin(), Listener {
     @EventHandler
     public fun onChunkUnload(event: ChunkUnloadEvent) {
         worldLifecycle?.chunkUnloaded(event)
-    }
-
-    private fun nativeLibraryPath(): Path {
-        val configured = System.getProperty(NATIVE_LIBRARY_PROPERTY)
-            ?.takeIf(String::isNotBlank)
-            ?: config.getString("native-library")?.takeIf(String::isNotBlank)
-            ?: throw IllegalStateException(
-                "Set -D$NATIVE_LIBRARY_PROPERTY=<absolute path> or plugins/Topology/config.yml native-library.",
-            )
-        return Path.of(configured).toAbsolutePath().normalize()
     }
 
     private companion object {
