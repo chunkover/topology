@@ -28,20 +28,12 @@ A single `MinecraftServer` maps to one Topology Runtime and one synthetic World 
 
 ## Native runtime distribution
 
-The Modrinth-facing Fabric JAR is platform-neutral: it does not contain every OS/CPU binary. On first native initialization, Topology detects the host platform and resolves one Maven-classified artifact:
+The primary Modrinth Fabric JAR is platform-neutral. Rust `cdylib` binaries are packaged separately by OS/CPU and downloaded only for the current host. Cargo is required only for development and CI; end users do not install Rust.
 
-`dev.chunkover.topology:topology-native:0.1.0:<platform>`
+The runtime resolver consumes a release-generated properties manifest. Each platform entry pins a direct HTTPS artifact URL, SHA-512, archive filename, and exact library entry; the manifest also pins the native runtime version and ABI version. The resolver never queries the Modrinth API. It verifies the archive, extracts the expected library, and caches it under the instance game directory. A manifest URL can be supplied with `-Dtopology.native.manifest=<HTTPS URL>`; a release build is expected to embed the generated manifest. Local native development can continue to use `-Dtopology.native.library=/absolute/path/to/library`.
 
-The supported classifiers are `linux-x86_64`, `linux-aarch64`, `windows-x86_64`, `macos-aarch64`, and `macos-x86_64`. The default repository is Maven Central; a compatible HTTPS repository can be selected with `-Dtopology.native.repository=<repository-url>`.
+**Distribution policy constraint:** Modrinth's Additional Files guidance limits additional files to designated cases such as source/Javadoc JARs and configuration templates. Arbitrary native runtime archives are not explicitly permitted, so this repository does not mislabel them or automate supplementary-file publication. The CDN/provider decision remains gated on a policy-compliant Modrinth distribution arrangement. The resolver itself is provider-neutral and accepts direct HTTPS URLs.
 
-The resolver constructs the standard Maven artifact path, downloads only the matching platform JAR, verifies its SHA-256 sidecar, extracts the expected native library entry, and caches the result under the instance game directory. Downloads have bounded size and connection/read timeouts. Users do not need Rust or Cargo. For local development, `-Dtopology.native.library=/absolute/path/to/library` overrides repository resolution.
-
-The `:native-distribution` Gradle module packages a built native library as a platform-classified Maven artifact. Publish with `gradle :native-distribution:publish` and the properties `topologyNativeVersion`, `nativeClassifier`, `nativeLibraryFile`, and `topologyNativeRepositoryUrl`; optional repository credentials use `topologyNativeRepositoryUsername` and `topologyNativeRepositoryPassword`.
-
-The `Native ABI Maven Distribution` workflow builds the five supported platform artifacts when a `native-v*` tag is pushed. If the repository variable `TOPOLOGY_MAVEN_REPOSITORY_URL` is configured, it also publishes the artifacts; credentials are read from `TOPOLOGY_MAVEN_REPOSITORY_USERNAME` and `TOPOLOGY_MAVEN_REPOSITORY_PASSWORD` secrets. Without a configured repository URL, it only uploads the built binaries as temporary workflow artifacts.
-
-The native Maven artifact must be published to the configured repository before automatic runtime resolution can work for end users. The current resolver pins native ABI artifact version `0.1.0`; changing the native ABI release version requires updating that resolver constant and publishing the matching classifier artifacts.
- 
 ## Native access and FFM
 
 On Java 25, the current classpath-based FFM setup requires:
