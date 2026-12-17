@@ -19,6 +19,7 @@ import java.util.logging.Level
  */
 public class TopologyPaperPlugin : JavaPlugin(), Listener {
     private var worldLifecycle: PaperWorldLifecycleAdapter? = null
+    private var workloads: TopologyPaperWorkloads? = null
 
     override fun onEnable() {
         try {
@@ -43,6 +44,7 @@ public class TopologyPaperPlugin : JavaPlugin(), Listener {
             val lifecycle = RuntimeLifecycle(bridge)
             val adapter = PaperWorldLifecycleAdapter(lifecycle)
             worldLifecycle = adapter
+            workloads = TopologyPaperWorkloads(this, api, workerCount)
 
             server.pluginManager.registerEvents(this, this)
             server.worlds.forEach(adapter::worldLoaded)
@@ -60,11 +62,19 @@ public class TopologyPaperPlugin : JavaPlugin(), Listener {
     }
 
     override fun onDisable() {
-        val adapter = worldLifecycle ?: return
+        val workloadRuntime = workloads
+        workloads = null
+        runCatching { workloadRuntime?.close() }
+            .onFailure { logger.log(Level.SEVERE, "Topology Paper workload shutdown failed.", it) }
+        val adapter = worldLifecycle
         worldLifecycle = null
-        runCatching { adapter.close() }
+        runCatching { adapter?.close() }
             .onFailure { logger.log(Level.SEVERE, "Topology Paper runtime shutdown failed.", it) }
     }
+
+    /** Returns the opt-in Paper workload API after native initialization. */
+    public fun workloads(): TopologyPaperWorkloads =
+        checkNotNull(workloads) { "Topology Paper workload runtime is not initialized" }
 
     @EventHandler
     public fun onWorldLoad(event: WorldLoadEvent) {
