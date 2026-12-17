@@ -1,0 +1,4 @@
+# The verified native ABI library path. Native artifact auto-resolution is not
+# available in this development adapter yet; leave blank only when using the
+# -Dtopology.native.library JVM property.
+native-library: ""
