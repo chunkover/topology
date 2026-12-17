@@ -1,6 +1,9 @@
 package dev.chunkover.topology.fabric
 
 import dev.chunkover.topology.loader.ClientWorkloadRuntime
+import dev.chunkover.topology.loader.NativeRuntimeBridge
+import dev.chunkover.topology.loader.RuntimeLifecycle
+import dev.chunkover.topology.loader.SharedNativeRuntimePool
 import dev.chunkover.topology.loader.WorkloadDefinition
 import dev.chunkover.topology.loader.WorkloadDescriptor
 import dev.chunkover.topology.loader.WorkloadExecutionBinding
@@ -96,14 +99,32 @@ public class TopologyClientEntrypoint : ClientModInitializer {
             TopologyClientWorkloadEvents.registerInto(clientRegistry) { failure ->
                 LOGGER.log(Level.WARNING, "A MOD client workload registration callback failed", failure)
             }
+            val workerCount = configuredWorkerCount()
+            var nativeLease: SharedNativeRuntimePool.Lease? = null
+            var nativeLifecycle: RuntimeLifecycle? = null
+            try {
+                val lease = TopologyNativeRuntimePool.acquire()
+                nativeLease = lease
+                val bridge = NativeRuntimeBridge(
+                    lease.api,
+                    workerCount,
+                    TopologyFabricEntrypoint.EXPECTED_ABI_VERSION,
+                    closeApiOnClose = false,
+                )
+                nativeLifecycle = RuntimeLifecycle(bridge).also { it.worldLoaded(CLIENT_WORLD_ID) }
+            } catch (failure: Throwable) {
+                runCatching { nativeLease?.close() }.onFailure(failure::addSuppressed)
+                nativeLease = null
+                LOGGER.log(Level.WARNING, "Topology native client runtime is unavailable; keeping the JVM client executor active", failure)
+            }
             val runtime = ClientWorkloadRuntime(
                 ownerThread = Thread.currentThread(),
                 registry = registry,
-                workerCount = configuredWorkerCount(),
+                workerCount = workerCount,
                 queueCapacity = 16,
                 maximumPendingBatches = 16,
             )
-            state = ClientState(Thread.currentThread(), registry, runtime)
+            state = ClientState(Thread.currentThread(), registry, runtime, nativeLifecycle, nativeLease)
             LOGGER.info(
                 "Topology client workload runtime initialized with " +
                     "${clientRegistry.snapshot().size} client-local declarations",
@@ -131,13 +152,25 @@ public class TopologyClientEntrypoint : ClientModInitializer {
         private val ownerThread: Thread,
         private val registry: WorkloadRegistry,
         val runtime: ClientWorkloadRuntime,
+        private val nativeLifecycle: RuntimeLifecycle?,
+        private val nativeLease: SharedNativeRuntimePool.Lease?,
     ) : AutoCloseable {
         override fun close() {
             check(Thread.currentThread() === ownerThread) {
                 "Topology client runtime must be closed on its owner thread"
             }
-            runtime.close()
-            registry.close()
+            var failure: Throwable? = null
+            runCatching { runtime.close() }.onFailure { failure = it }
+            runCatching { nativeLifecycle?.close() }.onFailure {
+                if (failure == null) failure = it else failure.addSuppressed(it)
+            }
+            runCatching { nativeLease?.close() }.onFailure {
+                if (failure == null) failure = it else failure.addSuppressed(it)
+            }
+            runCatching { registry.close() }.onFailure {
+                if (failure == null) failure = it else failure.addSuppressed(it)
+            }
+            failure?.let { throw IllegalStateException("failed to close Topology client state", it) }
         }
     }
 
