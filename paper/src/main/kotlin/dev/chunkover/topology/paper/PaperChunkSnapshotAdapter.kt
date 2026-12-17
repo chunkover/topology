@@ -1,7 +1,5 @@
 package dev.chunkover.topology.paper
 
-import dev.chunkover.topology.loader.ChunkSnapshotRevision
-import dev.chunkover.topology.loader.CompositeChunkRevision
 import org.bukkit.Chunk
 import org.bukkit.Material
 import org.bukkit.World
@@ -21,13 +19,10 @@ public class PaperChunkSnapshot internal constructor(
     public val minY: Int,
     public val height: Int,
     public val generation: Long,
-    internal val blockStateIds: IntArray,
+    internal val materialIds: IntArray,
 ) {
-    public val revision: CompositeChunkRevision =
-        CompositeChunkRevision.of(ChunkSnapshotRevision(generation, blockStateIds))
-
     /** Returns a defensive copy suitable for detached worker computation. */
-    public fun copyBlockStateIds(): IntArray = blockStateIds.copyOf()
+    public fun copyMaterialIds(): IntArray = materialIds.copyOf()
 }
 
 /**
@@ -90,7 +85,7 @@ internal object PaperChunkSnapshotAdapter {
             minY = minY,
             height = height,
             generation = generation,
-            blockStateIds = ids,
+            materialIds = ids,
         )
     }
 
@@ -111,6 +106,6 @@ internal object PaperChunkSnapshotAdapter {
         if (world.minHeight != snapshot.minY) return false
         if (world.maxHeight - world.minHeight != snapshot.height) return false
         return capture(world, chunk, snapshot.generation, ownerThread)
-            .blockStateIds.contentEquals(snapshot.blockStateIds)
+            .blockStateIds.contentEquals(snapshot.materialIds)
     }
 }
