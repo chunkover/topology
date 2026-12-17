@@ -108,13 +108,17 @@ jobs:
               source="native-binaries/native-binary-$platform/$asset"
               test -s "$source"
               archive="topology-native-$version-$platform.jar"
-              mkdir -p "release/staging-$platform"
-              cp "$source" "release/staging-$platform/$asset"
-              jar --create --file "release/$archive" -C "release/staging-$platform" "$asset"
+              mkdir -p "release/staging-$platform/native/$platform"
+              cp "$source" "release/staging-$platform/native/$platform/$asset"
+              jar --create --file "release/$archive" -C "release/staging-$platform" .
+              expected_entry="native/$platform/$asset"
+              jar --list --file "release/$archive" | grep -Fx "$expected_entry"
+              entry_count="$(jar --list --file "release/$archive" | grep -c "^native/")"
+              test "$entry_count" -eq 1
               sha512="$(sha512sum "release/$archive" | cut -d ' ' -f1)"
               printf 'platform.%s.fileName=%s\n' "$platform" "$archive"
               printf 'platform.%s.sha512=%s\n' "$platform" "$sha512"
-              printf 'platform.%s.libraryEntry=%s\n' "$platform" "$asset"
+              printf 'platform.%s.libraryEntry=native/%s/%s\n' "$platform" "$platform" "$asset"
               printf 'platform.%s.url=REPLACE_WITH_VERIFIED_DIRECT_HTTPS_URL\n' "$platform"
             done
           } > release/topology-native-manifest.template.properties
