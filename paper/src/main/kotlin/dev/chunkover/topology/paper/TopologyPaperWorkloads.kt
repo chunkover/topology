@@ -77,8 +77,8 @@ public class TopologyPaperWorkloads internal constructor(
     ): WorkloadSubmission<R> {
         checkOwnerThread()
         checkOpen()
-        require(registry.find(definition.descriptor.id) == definition.descriptor) {
-            "workload definition must be registered before submission"
+        require(registry.findDefinition(definition.descriptor.id) === definition) {
+            "the exact workload definition instance must be registered before submission"
         }
         return coordinator.submitWithDeferredValidation(
             definition = definition,
