@@ -54,6 +54,9 @@ public class TopologyPaperPlugin : JavaPlugin(), Listener {
             )
         } catch (failure: Throwable) {
             logger.log(Level.SEVERE, "Topology failed to initialize its Paper runtime; disabling plugin.", failure)
+            runCatching { workloads?.close() }
+                .onFailure { logger.log(Level.SEVERE, "Topology workload cleanup after failed initialization also failed.", it) }
+            workloads = null
             runCatching { worldLifecycle?.close() }
                 .onFailure { logger.log(Level.SEVERE, "Topology cleanup after failed initialization also failed.", it) }
             worldLifecycle = null
