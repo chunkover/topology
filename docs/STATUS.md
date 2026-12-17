@@ -59,6 +59,11 @@ The release workflow currently builds and packages the five native JARs and emit
 - Complete failure-path validation, documented supported fault boundaries, and cross-platform JVM FFM runtime validation.
 - Client hooks, general mod compatibility, ASM transformation, and metadata/dependency lifecycle.
 
+
+### Fabric client workload execution
+
+The client adapter now owns an independent bounded ClientWorkloadRuntime: client-thread snapshot/admission, a bounded worker executor, a bounded FIFO batch queue, a per-client-tick cooperative pump, owner-thread validation/publication, and client-stop cancellation/drain. Client MODs register CLIENT_LOCAL definitions through TopologyClientWorkloadEvents and submit finite executable batches through TopologyClientWorkloadExecutionEvents. The runtime rejects server-authoritative or unregistered descriptors and does not share server registries, queues, or authority. This is a generic client-side execution path for MOD-supplied detached workloads; it does not yet load the Rust native runtime, provide built-in vanilla client workloads, or establish integrated-singleplayer lifecycle/native-library sharing. Live client launch and mixed client/server deployment tests remain required.
+
 ## Client, server, and plugin deployment direction
 
 ADR-0009 defines three required installation modes: client-only, server-only, and client+server. It also establishes separate Fabric Mod and Paper Plugin adapters over the platform-neutral loader/runtime contracts. These are accepted product requirements, not completed support claims.
