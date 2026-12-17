@@ -145,7 +145,7 @@ public class TopologyClientEntrypoint : ClientModInitializer {
         System.getProperty("topology.client.workers")?.toIntOrNull()?.coerceIn(1, 16)
             ?: (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 4)
 
-    private companion object {
+    public companion object {
         val LOGGER: Logger = Logger.getLogger("Topology/Client")
         val lock = Any()
         var state: ClientState? = null
