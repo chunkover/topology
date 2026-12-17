@@ -12,6 +12,12 @@ dependencies {
     implementation(project(":loader"))
 }
 
+tasks.processResources {
+    filesMatching("paper-plugin.yml") {
+        expand("version" to project.version)
+    }
+}
+
 tasks.jar {
     archiveBaseName.set("topology-paper")
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
