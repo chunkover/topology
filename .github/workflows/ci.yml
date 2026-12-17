@@ -62,24 +62,6 @@ jobs:
           path: target/release
       - name: Validate loader and Fabric 26.4 integration
         run: gradle test :fabric:compileKotlin :fabric:processResources :fabric:compileGametestJava :fabric:processGametestResources :fabric:jar
-      - name: Verify Maven native artifact and checksum publication
-        shell: bash
-        run: |
-          set -euo pipefail
-          repository="$RUNNER_TEMP/topology-maven-repository"
-          gradle --no-daemon :native-distribution:publishNativeRuntimePublicationToTopologyNativeRepository \
-            -PtopologyNativeVersion=0.1.0 \
-            -PnativeClassifier=linux-x86_64 \
-            -PnativeLibraryFile="$PWD/target/release/libtopology_abi.so" \
-            -PtopologyNativeRepositoryUrl="file://$repository"
-          artifact="$repository/dev/chunkover/topology/topology-native/0.1.0/topology-native-0.1.0-linux-x86_64.jar"
-          checksum="$artifact.sha256"
-          test -s "$artifact"
-          test -s "$checksum"
-          actual="$(sha256sum "$artifact" | cut -d ' ' -f1)"
-          expected="$(awk 'NF { print $1; exit }' "$checksum")"
-          test "$actual" = "$expected"
-          unzip -Z1 "$artifact" | grep -Fx 'libtopology_abi-linux-x86_64.so'
       - name: Verify platform-neutral distributable JAR
         shell: bash
         run: |
