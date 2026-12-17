@@ -76,7 +76,9 @@ jobs:
           checksum="$artifact.sha256"
           test -s "$artifact"
           test -s "$checksum"
-          (cd "$(dirname "$artifact")" && sha256sum -c "$(basename "$checksum")")
+          actual="$(sha256sum "$artifact" | cut -d ' ' -f1)"
+          expected="$(awk 'NF { print $1; exit }' "$checksum")"
+          test "$actual" = "$expected"
           unzip -Z1 "$artifact" | grep -Fx 'libtopology_abi-linux-x86_64.so'
       - name: Verify platform-neutral distributable JAR
         shell: bash
